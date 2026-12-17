@@ -1,0 +1,215 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Device is a monitored network element.
+type Device struct {
+	ID               int64           `json:"id" db:"id"`
+	TenantID         int64           `json:"tenant_id" db:"tenant_id"`
+	Hostname         string          `json:"hostname" db:"hostname"`
+	IP               string          `json:"ip" db:"ip"`
+	SNMPCredentialID *int64          `json:"snmp_credential_id" db:"snmp_credential_id"`
+	ParentID         *int64          `json:"parent_id" db:"parent_id"`
+	Vendor           string          `json:"vendor" db:"vendor"`
+	OS               string          `json:"os" db:"os"`
+	Model            string          `json:"model" db:"model"`
+	Version          string          `json:"version" db:"version"`
+	Serial           string          `json:"serial" db:"serial"`
+	SysName          string          `json:"sys_name" db:"sys_name"`
+	SysDescr         string          `json:"sys_descr" db:"sys_descr"`
+	SysObjectID      string          `json:"sys_object_id" db:"sys_object_id"`
+	Location         string          `json:"location" db:"location"`
+	Status           string          `json:"status" db:"status"`
+	StatusReason     string          `json:"status_reason" db:"status_reason"`
+	StatusState      json.RawMessage `json:"-" db:"status_state"`
+	LastPolledAt     *time.Time      `json:"last_polled_at" db:"last_polled_at"`
+	LastPollMs       int             `json:"last_poll_ms" db:"last_poll_ms"`
+	UptimeS          int64           `json:"uptime_s" db:"uptime_s"`
+	ICMPRTTms        float64         `json:"icmp_rtt_ms" db:"icmp_rtt_ms"`
+	ICMPLoss         float64         `json:"icmp_loss" db:"icmp_loss"`
+	Disabled         bool            `json:"disabled" db:"disabled"`
+	Tags             []string        `json:"tags" db:"tags"`
+	CreatedAt        time.Time       `json:"created_at" db:"created_at"`
+	TenantName       string          `json:"tenant_name" db:"tenant_name"`
+}
+
+// DeviceFilter narrows Devices.List.
+type DeviceFilter struct {
+	Status   string
+	Query    string // matches hostname, ip, sys_name, vendor (case-insensitive)
+	TenantID int64  // optional, still intersected with the scope
+}
+
+// DeviceIdentity is what SNMP tells us about a device.
+type DeviceIdentity struct {
+	Vendor, OS, Model, Version, Serial, SysName, SysDescr, SysObjectID, Location string
+}
+
+// StatusUpdate is written after each poll.
+type StatusUpdate struct {
+	Status   string
+	Reason   string
+	State    json.RawMessage
+	PolledAt time.Time
+	PollMs   int
+	UptimeS  int64
+	RTTms    float64
+	Loss     float64
+	Identity *DeviceIdentity // nil when SNMP did not answer
+}
+
+// Devices is the device repository.
+type Devices struct{ pool *pgxpool.Pool }
+
+const deviceCols = `d.id, d.tenant_id, d.hostname, d.ip, d.snmp_credential_id, d.parent_id, d.vendor, d.os, d.model,
+	d.version, d.serial, d.sys_name, d.sys_descr, d.sys_object_id, d.location, d.status, d.status_reason,
+	d.status_state, d.last_polled_at, d.last_poll_ms, d.uptime_s, d.icmp_rtt_ms, d.icmp_loss, d.disabled, d.tags,
+	d.created_at, t.name AS tenant_name`
+
+const deviceFrom = " FROM devices d JOIN tenants t ON t.id = d.tenant_id "
+
+func (r *Devices) checkRefs(ctx context.Context, d Device) error {
+	if d.ParentID != nil {
+		var ok bool
+		if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE id=$1 AND tenant_id=$2 AND id <> $3)",
+			*d.ParentID, d.TenantID, d.ID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrInvalid
+		}
+	}
+	if d.SNMPCredentialID != nil {
+		var ok bool
+		if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM snmp_credentials WHERE id=$1 AND tenant_id=$2)",
+			*d.SNMPCredentialID, d.TenantID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrInvalid
+		}
+	}
+	return nil
+}
+
+// Create inserts a device into a tenant inside the scope.
+func (r *Devices) Create(ctx context.Context, sc Scope, d Device) (Device, error) {
+	if !sc.Allows(d.TenantID) {
+		return Device{}, ErrNotFound
+	}
+	d.Hostname, d.IP = strings.TrimSpace(d.Hostname), strings.TrimSpace(d.IP)
+	if d.IP == "" {
+		return Device{}, ErrInvalid
+	}
+	if d.Hostname == "" {
+		d.Hostname = d.IP
+	}
+	if d.Tags == nil {
+		d.Tags = []string{}
+	}
+	if err := r.checkRefs(ctx, d); err != nil {
+		return Device{}, err
+	}
+	var id int64
+	if err := r.pool.QueryRow(ctx, `INSERT INTO devices(tenant_id, hostname, ip, snmp_credential_id, parent_id, location, disabled, tags)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		d.TenantID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags).Scan(&id); err != nil {
+		return Device{}, err
+	}
+	return r.Get(ctx, sc, id)
+}
+
+// Get returns a device inside the scope.
+func (r *Devices) Get(ctx context.Context, sc Scope, id int64) (Device, error) {
+	all, ids := sc.args()
+	return one[Device](r.pool.Query(ctx, "SELECT "+deviceCols+deviceFrom+
+		"WHERE d.id=$1 AND ($2::bool OR d.tenant_id = ANY($3))", id, all, ids))
+}
+
+// List returns devices inside the scope matching the filter.
+func (r *Devices) List(ctx context.Context, sc Scope, f DeviceFilter) ([]Device, error) {
+	all, ids := sc.args()
+	q := "%" + strings.ToLower(strings.TrimSpace(f.Query)) + "%"
+	return many[Device](r.pool.Query(ctx, "SELECT "+deviceCols+deviceFrom+`
+		WHERE ($1::bool OR d.tenant_id = ANY($2))
+		  AND ($3 = '' OR d.status = $3)
+		  AND ($4 = 0 OR d.tenant_id = $4)
+		  AND (lower(d.hostname) LIKE $5 OR d.ip LIKE $5 OR lower(d.sys_name) LIKE $5 OR lower(d.vendor) LIKE $5)
+		ORDER BY t.name, d.hostname`, all, ids, f.Status, f.TenantID, q))
+}
+
+// Update changes the editable fields of a device inside the scope.
+func (r *Devices) Update(ctx context.Context, sc Scope, d Device) (Device, error) {
+	cur, err := r.Get(ctx, sc, d.ID)
+	if err != nil {
+		return Device{}, err
+	}
+	d.TenantID = cur.TenantID
+	if d.Tags == nil {
+		d.Tags = []string{}
+	}
+	if err := r.checkRefs(ctx, d); err != nil {
+		return Device{}, err
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE devices SET hostname=$2, ip=$3, snmp_credential_id=$4, parent_id=$5,
+		location=$6, disabled=$7, tags=$8 WHERE id=$1`,
+		d.ID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags); err != nil {
+		return Device{}, err
+	}
+	return r.Get(ctx, sc, d.ID)
+}
+
+// Delete removes a device inside the scope.
+func (r *Devices) Delete(ctx context.Context, sc Scope, id int64) error {
+	all, ids := sc.args()
+	tag, err := r.pool.Exec(ctx, "DELETE FROM devices WHERE id=$1 AND ($2::bool OR tenant_id = ANY($3))", id, all, ids)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// AllActive returns every enabled device across tenants (poller only).
+func (r *Devices) AllActive(ctx context.Context) ([]Device, error) {
+	return many[Device](r.pool.Query(ctx, "SELECT "+deviceCols+deviceFrom+"WHERE NOT d.disabled ORDER BY d.id"))
+}
+
+// ByID returns a device regardless of scope (poller only).
+func (r *Devices) ByID(ctx context.Context, id int64) (Device, error) {
+	return one[Device](r.pool.Query(ctx, "SELECT "+deviceCols+deviceFrom+"WHERE d.id=$1", id))
+}
+
+// SaveStatus persists the outcome of one poll.
+func (r *Devices) SaveStatus(ctx context.Context, id int64, u StatusUpdate) error {
+	if u.State == nil {
+		u.State = json.RawMessage("{}")
+	}
+	_, err := r.pool.Exec(ctx, `UPDATE devices SET status=$2, status_reason=$3, status_state=$4, last_polled_at=$5,
+		last_poll_ms=$6, uptime_s=$7, icmp_rtt_ms=$8, icmp_loss=$9 WHERE id=$1`,
+		id, u.Status, u.Reason, u.State, u.PolledAt, u.PollMs, u.UptimeS, u.RTTms, u.Loss)
+	if err != nil || u.Identity == nil {
+		return err
+	}
+	i := u.Identity
+	_, err = r.pool.Exec(ctx, `UPDATE devices SET vendor=$2, os=$3, model=$4, version=$5, serial=$6, sys_name=$7,
+		sys_descr=$8, sys_object_id=$9, location=CASE WHEN location='' THEN $10 ELSE location END WHERE id=$1`,
+		id, i.Vendor, i.OS, i.Model, i.Version, i.Serial, i.SysName, i.SysDescr, i.SysObjectID, i.Location)
+	return err
+}
+
+// ExistsIP reports whether a tenant already monitors an IP (discovery dedup).
+func (r *Devices) ExistsIP(ctx context.Context, tenantID int64, ip string) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE tenant_id=$1 AND ip=$2)", tenantID, ip).Scan(&ok)
+	return ok, err
+}

@@ -1,0 +1,65 @@
+package store
+
+import (
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gncnms/internal/secret"
+)
+
+// Store groups the repositories.
+type Store struct {
+	pool        *pgxpool.Pool
+	Tenants     *Tenants
+	Users       *Users
+	Credentials *Credentials
+	Devices     *Devices
+	Ports       *Ports
+	Sensors     *Sensors
+	Events      *Events
+}
+
+// New builds a Store. box encrypts secrets at rest.
+func New(pool *pgxpool.Pool, box *secret.Box) *Store {
+	s := &Store{pool: pool}
+	s.Tenants = &Tenants{pool: pool}
+	s.Users = &Users{pool: pool}
+	s.Credentials = &Credentials{pool: pool, box: box}
+	s.Devices = &Devices{pool: pool}
+	s.Ports = &Ports{pool: pool}
+	s.Sensors = &Sensors{pool: pool}
+	s.Events = &Events{pool: pool}
+	return s
+}
+
+// Pool exposes the underlying pool (tests, transactions in other packages).
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
+func notFound(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+func one[T any](rows pgx.Rows, err error) (T, error) {
+	var zero T
+	if err != nil {
+		return zero, err
+	}
+	v, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByNameLax[T])
+	return v, notFound(err)
+}
+
+func many[T any](rows pgx.Rows, err error) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByNameLax[T])
+	if out == nil {
+		out = []T{}
+	}
+	return out, err
+}
