@@ -7,6 +7,7 @@ import { api, qs, type Series } from "../api";
 import { useI18n, type Key } from "../i18n";
 import { fmtBps, fmtNum } from "../format";
 import { colors } from "../theme";
+import { align } from "./chartData";
 
 export type RangeKey = "1h" | "6h" | "24h" | "7d" | "30d";
 export const RANGES: RangeKey[] = ["1h", "6h", "24h", "7d", "30d"];
@@ -44,27 +45,6 @@ function wibFormat(locale: string, long: boolean) {
     ...(long ? { day: "numeric", month: "short" } : { hour: "2-digit", minute: "2-digit" }),
   });
   return (ts: number) => f.format(new Date(ts * 1000));
-}
-
-/**
- * align merges series that may have different timestamps into uPlot
- * columns. With a window [from, to] it pads both ends with empty points so
- * the x axis always spans the requested range, even with one sample.
- */
-export function align(series: Series[], from?: number, to?: number): uPlot.AlignedData {
-  const ts = new Set(series.flatMap((s) => s.points.map((p) => p[0])));
-  if (from !== undefined && to !== undefined) {
-    ts.add(from);
-    ts.add(to);
-  }
-  const xs = Array.from(ts).sort((a, b) => a - b);
-  const index = new Map(xs.map((x, i) => [x, i]));
-  const cols = series.map((s) => {
-    const col: (number | null)[] = new Array(xs.length).fill(null);
-    for (const [x, y] of s.points) col[index.get(x)!] = y;
-    return col;
-  });
-  return [xs, ...cols] as uPlot.AlignedData;
 }
 
 export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: { deviceId: number; kind: string; range: RangeKey; ifIndex?: number; title?: string; height?: number }) {
@@ -148,7 +128,7 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: {
       ],
     };
     const to = loadedAt.current;
-    plot.current = new uPlot(opts, align(series, to - SPAN[range], to), el);
+    plot.current = new uPlot(opts, align(series, to - SPAN[range], to) as uPlot.AlignedData, el);
     const ro = new ResizeObserver(() => plot.current?.setSize({ width: el.clientWidth, height }));
     ro.observe(el);
     return () => {

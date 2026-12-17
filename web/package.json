@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --no-warnings --test src/components/chartData.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",
