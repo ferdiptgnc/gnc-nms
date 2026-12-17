@@ -1,0 +1,100 @@
+package metrics
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestWriteFormat(t *testing.T) {
+	var body, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body, path = string(b), r.URL.Path
+		w.WriteHeader(204)
+	}))
+	defer srv.Close()
+	ts := time.UnixMilli(1700000000000)
+	err := NewVM(srv.URL).Write(context.Background(), []Sample{
+		{Name: "gnc_cpu_percent", Labels: map[string]string{"tenant": "2", "device": "5", "sensor": "0"}, Value: 23, TS: ts},
+		{Name: "gnc_temperature_celsius", Labels: map[string]string{"tenant": "2", "descr": `Inlet "A"\x`}, Value: 41.5, TS: ts},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/api/v1/import/prometheus" {
+		t.Fatalf("path %s", path)
+	}
+	want := "gnc_cpu_percent{device=\"5\",sensor=\"0\",tenant=\"2\"} 23 1700000000000\n" +
+		"gnc_temperature_celsius{descr=\"Inlet \\\"A\\\"\\\\x\",tenant=\"2\"} 41.5 1700000000000\n"
+	if body != want {
+		t.Fatalf("body:\n%s\nwant:\n%s", body, want)
+	}
+}
+
+func TestWriteReportsServerError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+	defer srv.Close()
+	err := NewVM(srv.URL).Write(context.Background(), []Sample{{Name: "x", Value: 1, TS: time.Now()}})
+	if err == nil {
+		t.Fatal("expected error on 500")
+	}
+}
+
+func TestBuildPromQLInjectsTenant(t *testing.T) {
+	for _, kind := range Kinds {
+		exprs, err := BuildPromQL(Query{TenantID: 2, DeviceID: 5, Kind: kind, IfIndex: 3, Step: time.Minute})
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		for _, e := range exprs {
+			if !strings.Contains(e.PromQL, `tenant="2"`) || !strings.Contains(e.PromQL, `device="5"`) {
+				t.Fatalf("%s: tenant/device filter missing: %s", kind, e.PromQL)
+			}
+		}
+	}
+	exprs, _ := BuildPromQL(Query{TenantID: 2, DeviceID: 5, Kind: "traffic", IfIndex: 3, Step: time.Minute})
+	if len(exprs) != 2 || !strings.Contains(exprs[0].PromQL, `ifindex="3"`) || exprs[0].Label != "in" || exprs[1].Label != "out" {
+		t.Fatalf("traffic exprs %+v", exprs)
+	}
+	if _, err := BuildPromQL(Query{TenantID: 2, DeviceID: 5, Kind: "drop table"}); err == nil {
+		t.Fatal("unknown kind must error")
+	}
+	if _, err := BuildPromQL(Query{DeviceID: 5, Kind: "cpu"}); err == nil {
+		t.Fatal("missing tenant must error")
+	}
+}
+
+func TestRangeParses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/query_range" || r.URL.Query().Get("step") != "60" {
+			t.Errorf("bad request %s", r.URL)
+		}
+		io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[
+		 {"metric":{"sensor":"1","descr":"CPU 1"},"values":[[1700000000,"12.5"],[1700000060,"NaN"],[1700000120,"14"]]}]}}`)
+	}))
+	defer srv.Close()
+	now := time.Unix(1700000200, 0)
+	series, err := NewVM(srv.URL).Range(context.Background(), Query{TenantID: 1, DeviceID: 1, Kind: "cpu", Start: now.Add(-time.Hour), End: now, Step: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(series) != 1 || series[0].Label != "CPU 1" || len(series[0].Points) != 2 || series[0].Points[1] != [2]float64{1700000120, 14} {
+		t.Fatalf("series %+v", series)
+	}
+}
+
+func TestRangeFor(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	s, e, step, err := RangeFor("24h", now)
+	if err != nil || e != now || s != now.Add(-24*time.Hour) || step != 5*time.Minute {
+		t.Fatalf("24h: %v %v %v %v", s, e, step, err)
+	}
+	if _, _, _, err := RangeFor("99y", now); err == nil {
+		t.Fatal("unknown range must error")
+	}
+}

@@ -1,0 +1,237 @@
+// Package metrics writes and reads time series in VictoriaMetrics.
+//
+// Clients never send PromQL: BuildPromQL turns a typed Query into expressions
+// that always carry the tenant and device label filters.
+package metrics
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Sample is one data point.
+type Sample struct {
+	Name   string
+	Labels map[string]string
+	Value  float64
+	TS     time.Time
+}
+
+// Query asks for one chart's worth of data.
+type Query struct {
+	TenantID, DeviceID int64
+	Kind               string
+	IfIndex            int
+	Start, End         time.Time
+	Step               time.Duration
+}
+
+// Series is one line on a chart. Points are [unix seconds, value].
+type Series struct {
+	Label  string       `json:"label"`
+	Points [][2]float64 `json:"points"`
+}
+
+// Expr is one PromQL expression with the label its series get.
+type Expr struct {
+	Label  string
+	PromQL string
+}
+
+// Kinds lists the chart kinds the API accepts.
+var Kinds = []string{"traffic", "errors", "cpu", "memory", "temperature", "voltage", "sessions", "rtt", "loss", "poll"}
+
+// VM is a VictoriaMetrics single-node client.
+type VM struct {
+	base string
+	hc   *http.Client
+}
+
+// NewVM returns a client for baseURL (e.g. http://127.0.0.1:8428).
+func NewVM(baseURL string) *VM {
+	return &VM{base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: 15 * time.Second}}
+}
+
+func escape(v string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(v)
+}
+
+// Write sends samples in Prometheus exposition format with millisecond timestamps.
+func (v *VM) Write(ctx context.Context, samples []Sample) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	var buf bytes.Buffer
+	for _, s := range samples {
+		if math.IsNaN(s.Value) || math.IsInf(s.Value, 0) {
+			continue
+		}
+		buf.WriteString(s.Name)
+		if len(s.Labels) > 0 {
+			keys := make([]string, 0, len(s.Labels))
+			for k := range s.Labels {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			buf.WriteByte('{')
+			for i, k := range keys {
+				if i > 0 {
+					buf.WriteByte(',')
+				}
+				fmt.Fprintf(&buf, `%s="%s"`, k, escape(s.Labels[k]))
+			}
+			buf.WriteByte('}')
+		}
+		fmt.Fprintf(&buf, " %s %d\n", strconv.FormatFloat(s.Value, 'f', -1, 64), s.TS.UnixMilli())
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, v.base+"/api/v1/import/prometheus", &buf)
+	if err != nil {
+		return err
+	}
+	resp, err := v.hc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("victoriametrics import: %s: %s", resp.Status, b)
+	}
+	return nil
+}
+
+// BuildPromQL returns the expressions for a chart kind.
+func BuildPromQL(q Query) ([]Expr, error) {
+	if q.TenantID <= 0 || q.DeviceID <= 0 {
+		return nil, errors.New("tenant and device are required")
+	}
+	if !slices.Contains(Kinds, q.Kind) {
+		return nil, fmt.Errorf("unknown chart kind %q", q.Kind)
+	}
+	sel := fmt.Sprintf(`tenant="%d",device="%d"`, q.TenantID, q.DeviceID)
+	win := max(2*q.Step, 3*time.Minute)
+	w := fmt.Sprintf("%ds", int(win.Seconds()))
+	ifsel := fmt.Sprintf(`%s,ifindex="%d"`, sel, q.IfIndex)
+	switch q.Kind {
+	case "traffic":
+		return []Expr{
+			{"in", fmt.Sprintf(`rate(gnc_if_in_octets_total{%s}[%s]) * 8`, ifsel, w)},
+			{"out", fmt.Sprintf(`rate(gnc_if_out_octets_total{%s}[%s]) * 8`, ifsel, w)},
+		}, nil
+	case "errors":
+		return []Expr{
+			{"in", fmt.Sprintf(`rate(gnc_if_in_errors_total{%s}[%s]) * 60`, ifsel, w)},
+			{"out", fmt.Sprintf(`rate(gnc_if_out_errors_total{%s}[%s]) * 60`, ifsel, w)},
+		}, nil
+	case "cpu":
+		return []Expr{{"", fmt.Sprintf(`gnc_cpu_percent{%s}`, sel)}}, nil
+	case "memory":
+		return []Expr{{"", fmt.Sprintf(`gnc_mem_used_percent{%s}`, sel)}}, nil
+	case "temperature":
+		return []Expr{{"", fmt.Sprintf(`gnc_temperature_celsius{%s}`, sel)}}, nil
+	case "voltage":
+		return []Expr{{"", fmt.Sprintf(`gnc_voltage_volts{%s}`, sel)}}, nil
+	case "sessions":
+		return []Expr{{"", fmt.Sprintf(`gnc_sessions{%s}`, sel)}}, nil
+	case "rtt":
+		return []Expr{{"rtt", fmt.Sprintf(`gnc_icmp_rtt_ms{%s}`, sel)}}, nil
+	case "loss":
+		return []Expr{{"loss", fmt.Sprintf(`gnc_icmp_loss_ratio{%s} * 100`, sel)}}, nil
+	default: // poll
+		return []Expr{{"poll", fmt.Sprintf(`gnc_poll_duration_ms{%s}`, sel)}}, nil
+	}
+}
+
+type rangeResp struct {
+	Status string `json:"status"`
+	Error  string `json:"error"`
+	Data   struct {
+		Result []struct {
+			Metric map[string]string `json:"metric"`
+			Values [][2]any          `json:"values"`
+		} `json:"result"`
+	} `json:"data"`
+}
+
+// Range runs the chart's expressions over [Start, End] with Step.
+func (v *VM) Range(ctx context.Context, q Query) ([]Series, error) {
+	exprs, err := BuildPromQL(q)
+	if err != nil {
+		return nil, err
+	}
+	out := []Series{}
+	for _, e := range exprs {
+		u := fmt.Sprintf("%s/api/v1/query_range?%s", v.base, url.Values{
+			"query": {e.PromQL},
+			"start": {strconv.FormatInt(q.Start.Unix(), 10)},
+			"end":   {strconv.FormatInt(q.End.Unix(), 10)},
+			"step":  {strconv.Itoa(int(q.Step.Seconds()))},
+		}.Encode())
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := v.hc.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		var rr rangeResp
+		err = json.NewDecoder(resp.Body).Decode(&rr)
+		resp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		if rr.Status != "success" {
+			return nil, fmt.Errorf("victoriametrics query: %s", rr.Error)
+		}
+		for _, r := range rr.Data.Result {
+			s := Series{Label: e.Label, Points: [][2]float64{}}
+			if s.Label == "" {
+				s.Label = r.Metric["descr"]
+				if s.Label == "" {
+					s.Label = r.Metric["sensor"]
+				}
+			}
+			for _, p := range r.Values {
+				ts, _ := p[0].(float64)
+				vs, _ := p[1].(string)
+				f, err := strconv.ParseFloat(vs, 64)
+				if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+					continue
+				}
+				s.Points = append(s.Points, [2]float64{ts, f})
+			}
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+var ranges = map[string]struct{ span, step time.Duration }{
+	"1h":  {time.Hour, time.Minute},
+	"6h":  {6 * time.Hour, 2 * time.Minute},
+	"24h": {24 * time.Hour, 5 * time.Minute},
+	"7d":  {7 * 24 * time.Hour, 30 * time.Minute},
+	"30d": {30 * 24 * time.Hour, 2 * time.Hour},
+}
+
+// RangeFor maps a preset ("1h", "6h", "24h", "7d", "30d") to start, end and step.
+func RangeFor(preset string, now time.Time) (time.Time, time.Time, time.Duration, error) {
+	r, ok := ranges[preset]
+	if !ok {
+		return time.Time{}, time.Time{}, 0, fmt.Errorf("unknown range %q", preset)
+	}
+	return now.Add(-r.span), now, r.step, nil
+}
