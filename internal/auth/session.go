@@ -1,0 +1,91 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gncnms/internal/store"
+)
+
+// SessionTTL is how long a login lasts.
+const SessionTTL = 7 * 24 * time.Hour
+
+// ErrNoSession is returned for unknown, expired or deleted tokens.
+var ErrNoSession = errors.New("no valid session")
+
+// Sessions stores login sessions and API tokens as SHA-256 hashes.
+type Sessions struct{ pool *pgxpool.Pool }
+
+// NewSessions returns a session store.
+func NewSessions(pool *pgxpool.Pool) *Sessions { return &Sessions{pool: pool} }
+
+func newToken() (string, []byte, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", nil, err
+	}
+	tok := base64.RawURLEncoding.EncodeToString(b)
+	return tok, hashToken(tok), nil
+}
+
+func hashToken(tok string) []byte {
+	h := sha256.Sum256([]byte(tok))
+	return h[:]
+}
+
+// Create starts a session for a user and returns its token.
+func (s *Sessions) Create(ctx context.Context, userID int64) (string, error) {
+	tok, h, err := newToken()
+	if err != nil {
+		return "", err
+	}
+	_, err = s.pool.Exec(ctx, "INSERT INTO sessions(token_hash, user_id, expires_at) VALUES($1,$2,$3)",
+		h, userID, time.Now().Add(SessionTTL))
+	return tok, err
+}
+
+// Lookup returns the user id of a valid session.
+func (s *Sessions) Lookup(ctx context.Context, tok string) (store.User, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, "SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at > now()", hashToken(tok)).Scan(&id)
+	if err != nil {
+		return store.User{}, ErrNoSession
+	}
+	return store.User{ID: id}, nil
+}
+
+// Delete ends a session.
+func (s *Sessions) Delete(ctx context.Context, tok string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM sessions WHERE token_hash=$1", hashToken(tok))
+	return err
+}
+
+// CreateAPIToken issues a long-lived bearer token for integrations.
+func (s *Sessions) CreateAPIToken(ctx context.Context, userID int64, name string) (string, error) {
+	tok, h, err := newToken()
+	if err != nil {
+		return "", err
+	}
+	_, err = s.pool.Exec(ctx, "INSERT INTO api_tokens(user_id, name, token_hash) VALUES($1,$2,$3)", userID, name, h)
+	return "gnc_" + tok, err
+}
+
+// LookupAPIToken resolves a bearer token to a user id.
+func (s *Sessions) LookupAPIToken(ctx context.Context, tok string) (int64, error) {
+	if len(tok) < 4 || tok[:4] != "gnc_" {
+		return 0, ErrNoSession
+	}
+	var id int64
+	err := s.pool.QueryRow(ctx, "UPDATE api_tokens SET last_used_at=now() WHERE token_hash=$1 RETURNING user_id",
+		hashToken(tok[4:])).Scan(&id)
+	if err != nil {
+		return 0, ErrNoSession
+	}
+	return id, nil
+}
