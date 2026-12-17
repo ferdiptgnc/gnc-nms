@@ -21,6 +21,9 @@ type Store struct {
 	Sensors     *Sensors
 	Events      *Events
 	Discovery   *DiscoveryJobs
+	Rules       *Rules
+	Alerts      *Alerts
+	Channels    *Channels
 }
 
 // New builds a Store. box encrypts secrets at rest.
@@ -34,6 +37,9 @@ func New(pool *pgxpool.Pool, box *secret.Box) *Store {
 	s.Sensors = &Sensors{pool: pool}
 	s.Events = &Events{pool: pool}
 	s.Discovery = &DiscoveryJobs{pool: pool}
+	s.Rules = &Rules{pool: pool}
+	s.Alerts = &Alerts{pool: pool}
+	s.Channels = &Channels{pool: pool, box: box}
 	return s
 }
 
@@ -45,6 +51,15 @@ func conflict(err error) error {
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return ErrConflict
+	}
+	return err
+}
+
+// invalidOnCheck maps a PostgreSQL check violation to ErrInvalid.
+func invalidOnCheck(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23514" {
+		return ErrInvalid
 	}
 	return err
 }
