@@ -32,15 +32,15 @@ func TestInterfacesFallback32Bit(t *testing.T) {
 
 func TestInterfacesHC(t *testing.T) {
 	c := snmpx.NewFake(map[string]snmpx.Value{
-		".1.3.6.1.2.1.2.2.1.2.5":      snmpx.Str("sfp-sfpplus1"),
-		".1.3.6.1.2.1.2.2.1.5.5":      snmpx.Uint(4294967295),
-		".1.3.6.1.2.1.2.2.1.8.5":      snmpx.Int(2),
-		".1.3.6.1.2.1.2.2.1.10.5":     snmpx.Uint(10),
-		".1.3.6.1.2.1.31.1.1.1.1.5":   snmpx.Str("sfp1"),
-		".1.3.6.1.2.1.31.1.1.1.6.5":   snmpx.Uint(5000000000000),
-		".1.3.6.1.2.1.31.1.1.1.10.5":  snmpx.Uint(6000000000000),
-		".1.3.6.1.2.1.31.1.1.1.15.5":  snmpx.Uint(10000),
-		".1.3.6.1.2.1.31.1.1.1.18.5":  snmpx.Str("Uplink ke ISP"),
+		".1.3.6.1.2.1.2.2.1.2.5":     snmpx.Str("sfp-sfpplus1"),
+		".1.3.6.1.2.1.2.2.1.5.5":     snmpx.Uint(4294967295),
+		".1.3.6.1.2.1.2.2.1.8.5":     snmpx.Int(2),
+		".1.3.6.1.2.1.2.2.1.10.5":    snmpx.Uint(10),
+		".1.3.6.1.2.1.31.1.1.1.1.5":  snmpx.Str("sfp1"),
+		".1.3.6.1.2.1.31.1.1.1.6.5":  snmpx.Uint(5000000000000),
+		".1.3.6.1.2.1.31.1.1.1.10.5": snmpx.Uint(6000000000000),
+		".1.3.6.1.2.1.31.1.1.1.15.5": snmpx.Uint(10000),
+		".1.3.6.1.2.1.31.1.1.1.18.5": snmpx.Str("Uplink ke ISP"),
 	})
 	ifs, _ := ReadInterfaces(context.Background(), c)
 	i := ifs[0]

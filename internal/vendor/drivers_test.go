@@ -91,13 +91,13 @@ func TestMikrotikLegacyHealth(t *testing.T) {
 
 func TestRuijieHealth(t *testing.T) {
 	c := snmpx.NewFake(V{
-		".1.3.6.1.4.1.4881.1.1.10.2.36.1.2.1.2.1":  snmpx.Str("CPU"),
-		".1.3.6.1.4.1.4881.1.1.10.2.36.1.2.1.5.1":  snmpx.Int(17),
-		".1.3.6.1.4.1.4881.1.1.10.2.35.1.1.1.2.1":  snmpx.Str("Memory"),
-		".1.3.6.1.4.1.4881.1.1.10.2.35.1.1.1.6.1":  snmpx.Uint(1000),
-		".1.3.6.1.4.1.4881.1.1.10.2.35.1.1.1.7.1":  snmpx.Uint(250),
-		".1.3.6.1.4.1.4881.1.1.10.2.1.1.44.1.4.1":  snmpx.Str("Board"),
-		".1.3.6.1.4.1.4881.1.1.10.2.1.1.44.1.5.1":  snmpx.Int(39),
+		".1.3.6.1.4.1.4881.1.1.10.2.36.1.2.1.2.1": snmpx.Str("CPU"),
+		".1.3.6.1.4.1.4881.1.1.10.2.36.1.2.1.5.1": snmpx.Int(17),
+		".1.3.6.1.4.1.4881.1.1.10.2.35.1.1.1.2.1": snmpx.Str("Memory"),
+		".1.3.6.1.4.1.4881.1.1.10.2.35.1.1.1.6.1": snmpx.Uint(1000),
+		".1.3.6.1.4.1.4881.1.1.10.2.35.1.1.1.7.1": snmpx.Uint(250),
+		".1.3.6.1.4.1.4881.1.1.10.2.1.1.44.1.4.1": snmpx.Str("Board"),
+		".1.3.6.1.4.1.4881.1.1.10.2.1.1.44.1.5.1": snmpx.Int(39),
 	})
 	rs := Detect(".1.3.6.1.4.1.4881.1.1.10.1.1", "Ruijie").Health(context.Background(), c)
 	if find(t, rs, "cpu", "1").Value != 17 {
@@ -170,5 +170,16 @@ func TestIdentify(t *testing.T) {
 	id = Detect(".1.3.6.1.4.1.9.1.1745", "").Identify(ctx, cisco, System{Descr: "Cisco IOS XE Software, Version 17.03.04, RELEASE"})
 	if id.Model != "C9300-48P" || id.Serial != "FOC1234X" || id.Version != "17.03.04" || id.OS != "iosxe" {
 		t.Fatalf("cisco identity %+v", id)
+	}
+}
+
+func TestRuijieModelFromDescr(t *testing.T) {
+	sys := System{
+		Descr:    "Ruijie Full Gigabit Layer 3 Switch (S5750C-28GT4XS-H) By Ruijie Networks, RGOS 11.4(1)B12P20",
+		ObjectID: ".1.3.6.1.4.1.4881.1.1.10.1.268",
+	}
+	id := Detect(sys.ObjectID, sys.Descr).Identify(context.Background(), snmpx.NewFake(nil), sys)
+	if id.Model != "S5750C-28GT4XS-H" {
+		t.Fatalf("model = %q, want S5750C-28GT4XS-H", id.Model)
 	}
 }

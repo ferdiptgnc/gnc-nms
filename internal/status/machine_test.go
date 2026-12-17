@@ -37,7 +37,9 @@ func (r *run) obs(o Observation) []Event {
 	return evs
 }
 
-func up(at time.Time) Observation   { return Observation{At: at, ICMPOK: true, SNMPOK: true, SNMPEnabled: true, Uptime: 100000} }
+func up(at time.Time) Observation {
+	return Observation{At: at, ICMPOK: true, SNMPOK: true, SNMPEnabled: true, Uptime: 100000}
+}
 func down(at time.Time) Observation { return Observation{At: at, SNMPEnabled: true} }
 
 func TestConfirmDown(t *testing.T) {

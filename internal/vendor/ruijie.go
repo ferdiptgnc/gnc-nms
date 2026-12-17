@@ -2,6 +2,7 @@ package vendor
 
 import (
 	"context"
+	"regexp"
 
 	"gncnms/internal/snmpx"
 )
@@ -20,6 +21,9 @@ const (
 
 type ruijie struct{ base }
 
+// Ruijie sysDescr carries the model in parentheses: "... Switch (S5750C-28GT4XS-H) By Ruijie ...".
+var reRuijieModel = regexp.MustCompile(`\(([A-Z0-9][A-Za-z0-9-]+)\)`)
+
 func (d ruijie) Identify(ctx context.Context, c snmpx.Client, sys System) Identity {
 	id := d.identifyEntity(ctx, c, sys)
 	v, _ := c.Get(ctx, oidRjSWVersion, oidRjSerial)
@@ -28,6 +32,9 @@ func (d ruijie) Identify(ctx context.Context, c snmpx.Client, sys System) Identi
 	}
 	if s := v[oidRjSerial].String(); s != "" {
 		id.Serial = s
+	}
+	if m := reRuijieModel.FindStringSubmatch(sys.Descr); m != nil && id.Model == "" {
+		id.Model = m[1]
 	}
 	return id
 }
