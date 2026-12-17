@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"gncnms/internal/secret"
@@ -19,6 +20,7 @@ type Store struct {
 	Ports       *Ports
 	Sensors     *Sensors
 	Events      *Events
+	Discovery   *DiscoveryJobs
 }
 
 // New builds a Store. box encrypts secrets at rest.
@@ -31,11 +33,21 @@ func New(pool *pgxpool.Pool, box *secret.Box) *Store {
 	s.Ports = &Ports{pool: pool}
 	s.Sensors = &Sensors{pool: pool}
 	s.Events = &Events{pool: pool}
+	s.Discovery = &DiscoveryJobs{pool: pool}
 	return s
 }
 
 // Pool exposes the underlying pool (tests, transactions in other packages).
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
+// conflict maps a PostgreSQL unique violation to ErrConflict.
+func conflict(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "23505" {
+		return ErrConflict
+	}
+	return err
+}
 
 func notFound(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {

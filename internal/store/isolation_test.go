@@ -140,3 +140,16 @@ func TestTenantDeleteCascades(t *testing.T) {
 		t.Fatalf("devices survived tenant delete: %+v", all)
 	}
 }
+
+func TestDeviceDuplicateIPConflict(t *testing.T) {
+	s := newStore(t)
+	a, _ := twoTenants(t, s)
+	ctx := context.Background()
+	sc := store.Scope{TenantIDs: []int64{a.ID}}
+	if _, err := s.Devices.Create(ctx, sc, store.Device{TenantID: a.ID, IP: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Devices.Create(ctx, sc, store.Device{TenantID: a.ID, IP: "10.0.0.1"}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("duplicate IP: %v, want ErrConflict", err)
+	}
+}

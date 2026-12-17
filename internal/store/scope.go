@@ -16,6 +16,9 @@ var ErrNotFound = errors.New("not found")
 // ErrInvalid is returned for input that violates a store rule.
 var ErrInvalid = errors.New("invalid input")
 
+// ErrConflict is returned when a unique rule is violated (e.g. duplicate device IP in a tenant).
+var ErrConflict = errors.New("conflict")
+
 // Scope lists the tenants a caller may access.
 type Scope struct {
 	All       bool

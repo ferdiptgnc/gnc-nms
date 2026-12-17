@@ -123,10 +123,12 @@ func (r *Devices) Create(ctx context.Context, sc Scope, d Device) (Device, error
 		return Device{}, err
 	}
 	var id int64
-	if err := r.pool.QueryRow(ctx, `INSERT INTO devices(tenant_id, hostname, ip, snmp_credential_id, parent_id, location, disabled, tags, snmp_port)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-		d.TenantID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags, d.SNMPPort).Scan(&id); err != nil {
-		return Device{}, err
+	if err := r.pool.QueryRow(ctx, `INSERT INTO devices(tenant_id, hostname, ip, snmp_credential_id, parent_id, location, disabled, tags, snmp_port,
+		sys_name, sys_descr, sys_object_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+		d.TenantID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags, d.SNMPPort,
+		d.SysName, d.SysDescr, d.SysObjectID).Scan(&id); err != nil {
+		return Device{}, conflict(err)
 	}
 	return r.Get(ctx, sc, id)
 }
@@ -169,7 +171,7 @@ func (r *Devices) Update(ctx context.Context, sc Scope, d Device) (Device, error
 	if _, err := r.pool.Exec(ctx, `UPDATE devices SET hostname=$2, ip=$3, snmp_credential_id=$4, parent_id=$5,
 		location=$6, disabled=$7, tags=$8, snmp_port=$9 WHERE id=$1`,
 		d.ID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags, d.SNMPPort); err != nil {
-		return Device{}, err
+		return Device{}, conflict(err)
 	}
 	return r.Get(ctx, sc, d.ID)
 }
