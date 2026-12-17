@@ -5,8 +5,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,6 +22,8 @@ type Config struct {
 	AdminPassword string
 	PollInterval  time.Duration
 	PollWorkers   int
+	// NotifyAllowNets are internal networks notification channels may still reach.
+	NotifyAllowNets []netip.Prefix
 }
 
 func env(k, def string) string {
@@ -55,5 +59,30 @@ func Load() (Config, error) {
 	if c.PollWorkers, err = strconv.Atoi(env("GNC_POLL_WORKERS", "64")); err != nil || c.PollWorkers < 1 {
 		return c, fmt.Errorf("invalid GNC_POLL_WORKERS")
 	}
+	if c.NotifyAllowNets, err = notifyAllowNets(); err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+// notifyAllowNets parses GNC_NOTIFY_ALLOW_NETS: comma-separated CIDRs or
+// bare addresses.
+func notifyAllowNets() ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(env("GNC_NOTIFY_ALLOW_NETS", ""), ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(f); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("invalid GNC_NOTIFY_ALLOW_NETS entry %q", f)
+		}
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }

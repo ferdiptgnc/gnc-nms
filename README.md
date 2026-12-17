@@ -101,6 +101,7 @@ Semua data pengembangan ada di `.dev/` (tidak masuk git).
 | `GNC_ADMIN_EMAIL`, `GNC_ADMIN_PASSWORD` | | | Admin platform pertama, dibuat hanya jika belum ada pengguna sama sekali |
 | `GNC_POLL_INTERVAL` | | `60s` | Interval polling |
 | `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
+| `GNC_NOTIFY_ALLOW_NETS` | | kosong | CIDR/alamat internal yang tetap boleh dihubungi kanal notifikasi (mis. gateway WhatsApp di LAN). Tanpa ini, webhook/WhatsApp/Telegram/e-mail ke alamat privat, loopback, link-local, dan CGNAT ditolak agar pelanggan tidak bisa menembak layanan internal server. Jika server memakai proxy HTTP privat, masukkan juga alamat proxy-nya. |
 
 Migrasi database berjalan otomatis saat server mulai; bisa juga dijalankan
 terpisah dengan `gncnms migrate`.

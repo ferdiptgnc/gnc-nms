@@ -33,7 +33,7 @@ func (e Email) Send(ctx context.Context, m Message) error {
 		port = 587
 	}
 	addr := net.JoinHostPort(e.Host, strconv.Itoa(port))
-	var d net.Dialer
+	d := *dialer
 	var conn net.Conn
 	var err error
 	if port == 465 {

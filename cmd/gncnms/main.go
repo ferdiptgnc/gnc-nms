@@ -96,6 +96,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 		log.Warn("no users yet: set GNC_ADMIN_EMAIL and GNC_ADMIN_PASSWORD to create the first platform admin")
 	}
 
+	notify.AllowNetworks(cfg.NotifyAllowNets)
 	vm := metrics.NewVM(cfg.VMURL)
 	hub := api.NewHub()
 	deliver := alerting.Async(alerting.ChannelSender(st, log))

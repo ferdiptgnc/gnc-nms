@@ -24,6 +24,7 @@ services:
       GNC_ADMIN_PASSWORD: ${GNC_ADMIN_PASSWORD:?set GNC_ADMIN_PASSWORD in deploy/.env}
       GNC_POLL_INTERVAL: ${GNC_POLL_INTERVAL:-60s}
       GNC_POLL_WORKERS: ${GNC_POLL_WORKERS:-64}
+      GNC_NOTIFY_ALLOW_NETS: ${GNC_NOTIFY_ALLOW_NETS:-}
     sysctls:
       # Unprivileged ICMP for the non-root user (no NET_RAW needed).
       net.ipv4.ping_group_range: "0 2147483647"

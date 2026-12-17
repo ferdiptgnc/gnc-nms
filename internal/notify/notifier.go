@@ -135,8 +135,6 @@ func checkURL(s string) error {
 	return nil
 }
 
-var client = &http.Client{Timeout: 15 * time.Second}
-
 // do sends a request and turns transport errors and non-2xx answers into
 // errors. Secrets in the URL are replaced by "***" in error text.
 func do(ctx context.Context, method, rawURL string, headers map[string]string, body []byte, secrets ...string) error {
@@ -150,14 +148,14 @@ func do(ctx context.Context, method, rawURL string, headers map[string]string, b
 	}
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(body))
 	if err != nil {
-		return errors.New(redact(err.Error()))
+		return redactedError{redact(err.Error()), err}
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return errors.New(redact(err.Error()))
+		return redactedError{redact(err.Error()), err}
 	}
 	defer resp.Body.Close()
 	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
@@ -166,6 +164,16 @@ func do(ctx context.Context, method, rawURL string, headers map[string]string, b
 	}
 	return nil
 }
+
+// redactedError hides secrets in its text but still matches its cause with
+// errors.Is (it deliberately has no Unwrap, which would expose the raw text).
+type redactedError struct {
+	msg   string
+	cause error
+}
+
+func (e redactedError) Error() string        { return e.msg }
+func (e redactedError) Is(target error) bool { return errors.Is(e.cause, target) }
 
 func postJSON(ctx context.Context, rawURL string, headers map[string]string, v any, secrets ...string) error {
 	b, err := json.Marshal(v)

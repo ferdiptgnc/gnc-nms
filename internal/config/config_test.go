@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,5 +44,40 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if c.PollInterval != 30*time.Second || c.PollWorkers != 8 || c.Listen != ":9000" {
 		t.Fatalf("overrides wrong: %+v", c)
+	}
+}
+
+func TestLoadNotifyAllowNets(t *testing.T) {
+	t.Setenv("GNC_DATABASE_URL", "postgres://x")
+	t.Setenv("GNC_SECRET_KEY", key(32))
+	t.Setenv("GNC_NOTIFY_ALLOW_NETS", " 10.20.0.0/24, 192.168.5.10 ,fd00::/8")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"10.20.0.0/24", "192.168.5.10/32", "fd00::/8"}
+	if len(c.NotifyAllowNets) != len(want) {
+		t.Fatalf("got %v, want %v", c.NotifyAllowNets, want)
+	}
+	for i, w := range want {
+		if c.NotifyAllowNets[i].String() != w {
+			t.Errorf("net %d = %s, want %s", i, c.NotifyAllowNets[i], w)
+		}
+	}
+	t.Setenv("GNC_NOTIFY_ALLOW_NETS", "10.0.0.0/8,bukan-alamat")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GNC_NOTIFY_ALLOW_NETS") {
+		t.Fatalf("want GNC_NOTIFY_ALLOW_NETS error, got %v", err)
+	}
+}
+
+func TestLoadNotifyAllowNetsDefaultEmpty(t *testing.T) {
+	t.Setenv("GNC_DATABASE_URL", "postgres://x")
+	t.Setenv("GNC_SECRET_KEY", key(32))
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.NotifyAllowNets) != 0 {
+		t.Fatalf("default must open nothing, got %v", c.NotifyAllowNets)
 	}
 }
