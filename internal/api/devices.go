@@ -215,7 +215,7 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
-	es, err := s.Store.Events.List(r.Context(), principal(r).Scope, 0, min(max(queryInt(r, "limit", 100), 1), 500))
+	es, err := s.Store.Events.List(r.Context(), viewScope(r), 0, min(max(queryInt(r, "limit", 100), 1), 500))
 	if err != nil {
 		s.storeFail(w, err)
 		return
@@ -267,7 +267,7 @@ type dashboardResponse struct {
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	ctx, sc := r.Context(), principal(r).Scope
+	ctx, sc := r.Context(), viewScope(r)
 	var out dashboardResponse
 	var err error
 	if out.Devices, err = s.Store.Devices.StatusCounts(ctx, sc); err != nil {

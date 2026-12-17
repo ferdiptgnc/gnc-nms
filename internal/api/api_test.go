@@ -471,3 +471,46 @@ func TestBootstrapAdmin(t *testing.T) {
 		t.Fatalf("n=%d u=%+v err=%v", n, u, err)
 	}
 }
+
+// The staff tenant picker narrows lists with ?tenant=N; narrowing never
+// widens the caller's scope.
+func TestTenantQueryNarrowsLists(t *testing.T) {
+	e := newEnv(t)
+	dA, dB := e.device(e.tA.ID, "10.1.0.1"), e.device(e.tB.ID, "10.2.0.1")
+	e.alert(e.tA.ID, dA, "down A")
+	e.alert(e.tB.ID, dB, "down B")
+	_, admin := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+
+	var alerts []store.Alert
+	code, b := e.do(admin, "GET", fmt.Sprintf("/api/v1/alerts?tenant=%d", e.tA.ID), nil)
+	_ = json.Unmarshal(b, &alerts)
+	if code != 200 || len(alerts) != 1 || alerts[0].TenantID != e.tA.ID {
+		t.Fatalf("admin alerts narrowed: %d %s", code, b)
+	}
+	var dash struct {
+		Devices map[string]int `json:"devices"`
+	}
+	code, b = e.do(admin, "GET", fmt.Sprintf("/api/v1/dashboard?tenant=%d", e.tB.ID), nil)
+	_ = json.Unmarshal(b, &dash)
+	if code != 200 || dash.Devices["unknown"] != 1 {
+		t.Fatalf("admin dashboard narrowed: %d %s", code, b)
+	}
+	var rules []store.Rule
+	code, b = e.do(admin, "GET", fmt.Sprintf("/api/v1/rules?tenant=%d", e.tB.ID), nil)
+	_ = json.Unmarshal(b, &rules)
+	for _, r := range rules {
+		if r.TenantID != e.tB.ID {
+			t.Fatalf("rules narrowed leaked tenant %d: %s", r.TenantID, b)
+		}
+	}
+	if code != 200 || len(rules) == 0 {
+		t.Fatalf("rules narrowed: %d %s", code, b)
+	}
+
+	_, noc := e.user("noc@gnc.example", auth.RoleNOC, nil, e.tA.ID)
+	code, b = e.do(noc, "GET", fmt.Sprintf("/api/v1/alerts?tenant=%d", e.tB.ID), nil)
+	_ = json.Unmarshal(b, &alerts)
+	if code != 200 || len(alerts) != 0 {
+		t.Fatalf("noc must not see tenant B via ?tenant: %d %s", code, b)
+	}
+}

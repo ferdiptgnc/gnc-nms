@@ -209,6 +209,21 @@ func principal(r *http.Request) auth.Principal {
 	return p
 }
 
+// viewScope is the caller's scope for list endpoints, narrowed to the
+// tenant named by ?tenant=N (the staff tenant picker). Narrowing never
+// widens: a tenant outside the caller's scope yields an empty scope.
+func viewScope(r *http.Request) store.Scope {
+	sc := principal(r).Scope
+	tid, err := strconv.ParseInt(r.URL.Query().Get("tenant"), 10, 64)
+	if err != nil || tid <= 0 {
+		return sc
+	}
+	if !sc.Allows(tid) {
+		return store.Scope{TenantIDs: []int64{}}
+	}
+	return store.Scope{TenantIDs: []int64{tid}}
+}
+
 func forbidden(w http.ResponseWriter) { fail(w, http.StatusForbidden, "akses ditolak") }
 
 // tenantFor resolves the tenant of a new object: the requested one (must be

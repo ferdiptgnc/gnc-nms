@@ -21,7 +21,7 @@ import (
 // ---- SNMP credentials ----
 
 func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
-	cs, err := s.Store.Credentials.List(r.Context(), principal(r).Scope)
+	cs, err := s.Store.Credentials.List(r.Context(), viewScope(r))
 	if err != nil {
 		s.storeFail(w, err)
 		return
@@ -127,7 +127,7 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "state tidak dikenal")
 		return
 	}
-	as, err := s.Store.Alerts.List(r.Context(), principal(r).Scope, f)
+	as, err := s.Store.Alerts.List(r.Context(), viewScope(r), f)
 	if err != nil {
 		s.storeFail(w, err)
 		return
@@ -167,7 +167,7 @@ func (s *Server) ackAlert(w http.ResponseWriter, r *http.Request) {
 // ---- alert rules ----
 
 func (s *Server) listRules(w http.ResponseWriter, r *http.Request) {
-	rs, err := s.Store.Rules.List(r.Context(), principal(r).Scope)
+	rs, err := s.Store.Rules.List(r.Context(), viewScope(r))
 	if err != nil {
 		s.storeFail(w, err)
 		return
@@ -274,7 +274,7 @@ func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {
 // ---- notification channels ----
 
 func (s *Server) listChannels(w http.ResponseWriter, r *http.Request) {
-	cs, err := s.Store.Channels.List(r.Context(), principal(r).Scope)
+	cs, err := s.Store.Channels.List(r.Context(), viewScope(r))
 	if err != nil {
 		s.storeFail(w, err)
 		return
@@ -406,7 +406,7 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request) {
 // ---- discovery ----
 
 func (s *Server) listDiscovery(w http.ResponseWriter, r *http.Request) {
-	js, err := s.Store.Discovery.List(r.Context(), principal(r).Scope, 50)
+	js, err := s.Store.Discovery.List(r.Context(), viewScope(r), 50)
 	if err != nil {
 		s.storeFail(w, err)
 		return

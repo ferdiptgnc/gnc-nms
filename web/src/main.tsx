@@ -1,0 +1,87 @@
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import "@fontsource-variable/archivo/wdth.css";
+import "./styles.css";
+import { applyTheme } from "./theme";
+import { I18nProvider, useI18n } from "./i18n";
+import { SessionProvider, useSession } from "./session";
+import { api, qs, type Dashboard as Dash } from "./api";
+import { useLive } from "./live";
+import { ToastProvider, Loading } from "./components/ui";
+import { Layout } from "./components/Layout";
+import { Login } from "./pages/Login";
+import { Dashboard } from "./pages/Dashboard";
+import { Devices } from "./pages/Devices";
+import { DeviceDetail } from "./pages/DeviceDetail";
+import { AddDevice } from "./pages/AddDevice";
+import { Alerts } from "./pages/Alerts";
+import { Rules } from "./pages/Rules";
+import { Channels } from "./pages/Channels";
+import { Credentials } from "./pages/Credentials";
+import { Tenants } from "./pages/Tenants";
+import { Users } from "./pages/Users";
+import { Profile } from "./pages/Profile";
+
+applyTheme();
+
+function useOpenAlerts(): number {
+  const { me, scope } = useSession();
+  const [n, setN] = useState(0);
+  const key = JSON.stringify(scope);
+  const load = () => {
+    if (!me) return;
+    api
+      .get<Dash>(`/dashboard${qs(scope)}`)
+      .then((d) => setN(Object.values(d.alerts).reduce((a, b) => a + b, 0)))
+      .catch(() => {});
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [me, key]);
+  useLive(["alert"], load, 1500);
+  return n;
+}
+
+function App() {
+  const { me, loading } = useSession();
+  const { t } = useI18n();
+  const openAlerts = useOpenAlerts();
+  useEffect(() => {
+    document.documentElement.lang = me?.user.locale === "en" ? "en" : "id";
+  }, [me]);
+  if (loading) return <Loading />;
+  if (!me) return <Login />;
+  const role = me.user.role;
+  return (
+    <Routes>
+      <Route element={<Layout openAlerts={openAlerts} />}>
+        <Route index element={<Dashboard />} />
+        <Route path="devices" element={<Devices />} />
+        <Route path="devices/new" element={me.can_edit ? <AddDevice /> : <Navigate to="/devices" replace />} />
+        <Route path="devices/:id" element={<DeviceDetail />} />
+        <Route path="alerts" element={<Alerts />} />
+        <Route path="rules" element={<Rules />} />
+        <Route path="channels" element={<Channels />} />
+        <Route path="credentials" element={<Credentials />} />
+        <Route path="tenants" element={role === "platform_admin" || role === "noc" ? <Tenants /> : <Navigate to="/" replace />} />
+        <Route path="users" element={role === "platform_admin" || role === "tenant_admin" ? <Users /> : <Navigate to="/" replace />} />
+        <Route path="profile" element={<Profile />} />
+        <Route path="*" element={<p className="empty">{t("app.notFound")}</p>} />
+      </Route>
+    </Routes>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <I18nProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </ToastProvider>
+      </I18nProvider>
+    </BrowserRouter>
+  </StrictMode>,
+);

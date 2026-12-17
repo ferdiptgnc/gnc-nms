@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"gncnms/internal/secret"
 	"gncnms/internal/snmpx"
@@ -151,5 +152,32 @@ func TestDeviceDuplicateIPConflict(t *testing.T) {
 	}
 	if _, err := s.Devices.Create(ctx, sc, store.Device{TenantID: a.ID, IP: "10.0.0.1"}); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate IP: %v, want ErrConflict", err)
+	}
+}
+
+// A device added without a name shows its IP until SNMP reports a sysName;
+// a name the user typed is never overwritten.
+func TestSaveStatusAdoptsSysNameForUnnamedDevice(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, _ := twoTenants(t, s)
+	unnamed, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.1.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, _ := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.1.0.2", Hostname: "core-bks"})
+	id := &store.DeviceIdentity{Vendor: "mikrotik", SysName: "rtr-pop1"}
+	for _, d := range []store.Device{unnamed, named} {
+		if err := s.Devices.SaveStatus(ctx, d.ID, store.StatusUpdate{Status: "up", PolledAt: time.Now(), Identity: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := s.Devices.Get(ctx, only(a.ID), unnamed.ID)
+	if got.Hostname != "rtr-pop1" {
+		t.Fatalf("unnamed hostname = %q, want sysName", got.Hostname)
+	}
+	got, _ = s.Devices.Get(ctx, only(a.ID), named.ID)
+	if got.Hostname != "core-bks" {
+		t.Fatalf("named hostname = %q, want kept", got.Hostname)
 	}
 }

@@ -1,0 +1,212 @@
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ApiError, type Severity, type Status } from "../api";
+import { useI18n, type Key } from "../i18n";
+
+export function StatusBadge({ status, reason }: { status: Status | string; reason?: string }) {
+  const { t } = useI18n();
+  const label = t(`status.${status}` as Key);
+  const why = reason ? t(`reason.${reason}` as Key) : "";
+  return (
+    <span className={`badge st-${status}`} title={why && !why.startsWith("reason.") ? why : undefined}>
+      <span className="dot" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+export function SevBadge({ sev }: { sev: Severity | string }) {
+  const { t } = useI18n();
+  return <span className={`sev sev-${sev}`}>{t(`sev.${sev}` as Key)}</span>;
+}
+
+export function PageHead({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="page-head">
+      <div>
+        <h1>{title}</h1>
+        {sub && <p className="page-sub">{sub}</p>}
+      </div>
+      {children && <div className="page-actions">{children}</div>}
+    </header>
+  );
+}
+
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <p>{children}</p>
+      {action}
+    </div>
+  );
+}
+
+export function errText(e: unknown, t: (k: Key) => string): string {
+  if (e instanceof ApiError) return e.status === 0 ? t("err.network") : e.message;
+  return String(e);
+}
+
+export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const { t } = useI18n();
+  if (!error) return null;
+  return (
+    <div className="note note-err" role="alert">
+      <span>{errText(error, t)}</span>
+      {onRetry && (
+        <button type="button" className="btn btn-quiet" onClick={onRetry}>
+          {t("common.retry")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Loading() {
+  const { t } = useI18n();
+  return <p className="loading">{t("common.loading")}</p>;
+}
+
+export function Field({ label, help, children, wide }: { label: string; help?: string; children: (id: string) => ReactNode; wide?: boolean }) {
+  const id = useId();
+  return (
+    <div className={wide ? "field field-wide" : "field"}>
+      <label htmlFor={id}>{label}</label>
+      {children(id)}
+      {help && <small>{help}</small>}
+    </div>
+  );
+}
+
+export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { t } = useI18n();
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="modal"
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <header>
+        <h2>{title}</h2>
+        <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={onClose}>
+          ×
+        </button>
+      </header>
+      <div className="modal-body">{children}</div>
+      {footer && <footer>{footer}</footer>}
+    </dialog>
+  );
+}
+
+/** ConfirmDelete asks before deleting name; resolves via onConfirm. */
+export function ConfirmDelete({ name, onConfirm, onClose }: { name: string; onConfirm: () => Promise<void>; onClose: () => void }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  return (
+    <Modal
+      title={t("common.delete")}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-quiet" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm();
+                onClose();
+              } catch (e) {
+                setErr(e);
+                setBusy(false);
+              }
+            }}
+          >
+            {t("common.delete")}
+          </button>
+        </>
+      }
+    >
+      <p>{t("common.confirmDelete", { name })}</p>
+      <ErrorNote error={err} />
+    </Modal>
+  );
+}
+
+export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; count?: number }[] }) {
+  return (
+    <div className="tabs" role="tablist">
+      {items.map((it) => (
+        <button
+          key={it.id}
+          type="button"
+          role="tab"
+          aria-selected={value === it.id}
+          className={value === it.id ? "tab on" : "tab"}
+          onClick={() => onChange(it.id)}
+        >
+          {it.label}
+          {it.count !== undefined && <span className="tab-count">{it.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---- toasts ----
+
+type Toast = { id: number; text: string; kind: "ok" | "err" };
+const ToastContext = createContext<(text: string, kind?: Toast["kind"]) => void>(() => {});
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<Toast[]>([]);
+  const push = useCallback((text: string, kind: Toast["kind"] = "ok") => {
+    const id = Date.now() + Math.random();
+    setItems((xs) => [...xs, { id, text, kind }]);
+    window.setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 4000);
+  }, []);
+  return (
+    <ToastContext.Provider value={push}>
+      {children}
+      <div className="toasts" role="status" aria-live="polite">
+        {items.map((x) => (
+          <div key={x.id} className={`toast toast-${x.kind}`}>
+            {x.text}
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
+  );
+}
+
+export const useToast = () => useContext(ToastContext);
+
+/** TenantSelect lets staff choose the tenant a new object belongs to. */
+export function TenantSelect({ id, value, onChange, tenants }: { id: string; value: number; onChange: (v: number) => void; tenants: { id: number; name: string }[] }) {
+  const { t } = useI18n();
+  return (
+    <select id={id} value={value || ""} onChange={(e) => onChange(Number(e.target.value))} required>
+      <option value="" disabled>
+        {t("common.pickTenant")}
+      </option>
+      {tenants.map((x) => (
+        <option key={x.id} value={x.id}>
+          {x.name}
+        </option>
+      ))}
+    </select>
+  );
+}

@@ -1,0 +1,312 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { api, type Device, type Event, type Port, type Sensor } from "../api";
+import { useAsync } from "../hooks";
+import { useLive } from "../live";
+import { canEditTenant, useSession } from "../session";
+import { useI18n, type Key } from "../i18n";
+import { fmtAgo, fmtBps, fmtDuration, fmtNum, fmtSpeed, fmtTime } from "../format";
+import { Chart, RangePicker, type RangeKey } from "../components/Chart";
+import { DeviceForm, fromDevice } from "../components/DeviceForm";
+import { ConfirmDelete, Empty, ErrorNote, Loading, Modal, StatusBadge, Tabs, errText, useToast } from "../components/ui";
+
+type Tab = "graphs" | "ports" | "sensors" | "events";
+
+export function DeviceDetail() {
+  const { t, locale } = useI18n();
+  const { me, isStaff } = useSession();
+  const toast = useToast();
+  const nav = useNavigate();
+  const id = Number(useParams().id);
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("tab") as Tab) || "graphs";
+  const [range, setRange] = useState<RangeKey>("24h");
+  const [polling, setPolling] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const dev = useAsync(() => api.get<Device>(`/devices/${id}`), [id]);
+  const ports = useAsync(() => api.get<Port[]>(`/devices/${id}/ports`), [id]);
+  const sensors = useAsync(() => api.get<Sensor[]>(`/devices/${id}/sensors`), [id]);
+  const events = useAsync(() => api.get<Event[]>(`/devices/${id}/events?limit=100`), [id]);
+  useLive(["device"], (e) => {
+    if (e.data.id === id || e.data.device_id === id) {
+      dev.reload();
+      events.reload();
+    }
+  });
+
+  if (dev.error) return <ErrorNote error={dev.error} onRetry={dev.reload} />;
+  if (!dev.data) return <Loading />;
+  const d = dev.data;
+  const canEdit = canEditTenant(me, d.tenant_id);
+  const canPoll = me?.can_ack && (me.user.role !== "tenant_admin" || me.user.tenant_id === d.tenant_id);
+
+  const setTab = (x: Tab) => {
+    const next = new URLSearchParams(params);
+    next.set("tab", x);
+    if (x !== "ports") next.delete("port");
+    setParams(next, { replace: true });
+  };
+
+  const pollNow = async () => {
+    setPolling(true);
+    try {
+      dev.setData(await api.post<Device>(`/devices/${id}/poll`));
+      ports.reload();
+      sensors.reload();
+      events.reload();
+      toast(t("det.polled"));
+    } catch (e) {
+      toast(errText(e, t), "err");
+    } finally {
+      setPolling(false);
+    }
+  };
+
+  const facts: [Key, string][] = [
+    ["det.vendor", d.vendor],
+    ["det.model", d.model],
+    ["det.os", [d.os, d.version].filter(Boolean).join(" ")],
+    ["det.serial", d.serial],
+    ["det.uptime", d.uptime_s ? fmtDuration(d.uptime_s, t) : ""],
+    ["det.rtt", d.icmp_rtt_ms ? `${fmtNum(d.icmp_rtt_ms)} ms` : ""],
+    ["det.loss", d.last_polled_at ? `${fmtNum(d.icmp_loss * 100, 0)}%` : ""],
+    ["det.lastPoll", d.last_polled_at ? `${fmtTime(d.last_polled_at, locale)} (${fmtAgo(d.last_polled_at, t)})` : t("common.never")],
+    ["det.pollTime", d.last_poll_ms ? `${d.last_poll_ms} ms` : ""],
+    ["det.location", d.location],
+    ["det.tags", (d.tags ?? []).join(", ")],
+  ];
+  const kinds = new Set((sensors.data ?? []).map((s) => s.kind));
+
+  return (
+    <div>
+      <Link to="/devices" className="back">
+        {t("det.back")}
+      </Link>
+      <header className="dev-head">
+        <div>
+          <h1>{d.hostname}</h1>
+          <p className="dev-sub">
+            <StatusBadge status={d.status} reason={d.status_reason} />
+            <span className="num">{d.ip}</span>
+            {isStaff && <span>{d.tenant_name}</span>}
+            {d.sys_name && d.sys_name !== d.hostname && <span>sysName {d.sys_name}</span>}
+          </p>
+          {d.status_reason && t(`reason.${d.status_reason}` as Key) !== `reason.${d.status_reason}` && (
+            <p className="dev-reason">{t(`reason.${d.status_reason}` as Key)}</p>
+          )}
+        </div>
+        <div className="page-actions">
+          {canPoll && (
+            <button type="button" className="btn btn-primary" onClick={pollNow} disabled={polling}>
+              {polling ? t("det.polling") : t("det.pollNow")}
+            </button>
+          )}
+          {canEdit && (
+            <>
+              <button type="button" className="btn" onClick={() => setEditing(true)}>
+                {t("det.edit")}
+              </button>
+              <button type="button" className="btn btn-quiet danger" onClick={() => setDeleting(true)}>
+                {t("det.delete")}
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      <dl className="facts">
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <dt>{t(k)}</dt>
+            <dd className={k === "det.rtt" || k === "det.uptime" ? "num" : undefined}>{v || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <Tabs<Tab>
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: "graphs", label: t("det.tab.graphs") },
+          { id: "ports", label: t("det.tab.ports"), count: ports.data?.length },
+          { id: "sensors", label: t("det.tab.sensors"), count: sensors.data?.length },
+          { id: "events", label: t("det.tab.events") },
+        ]}
+      />
+
+      {tab === "graphs" && (
+        <section>
+          <div className="chart-bar">
+            <RangePicker value={range} onChange={setRange} />
+            <span className="muted small">{t("chart.hint")}</span>
+          </div>
+          <div className="chart-grid">
+            {kinds.has("cpu") && <Chart deviceId={id} kind="cpu" range={range} title={t("chart.cpu")} />}
+            {kinds.has("memory") && <Chart deviceId={id} kind="memory" range={range} title={t("chart.memory")} />}
+            <Chart deviceId={id} kind="rtt" range={range} title={t("chart.rtt")} />
+            <Chart deviceId={id} kind="loss" range={range} title={t("chart.loss")} />
+            {kinds.has("temperature") && <Chart deviceId={id} kind="temperature" range={range} title={t("chart.temperature")} />}
+            {kinds.has("voltage") && <Chart deviceId={id} kind="voltage" range={range} title={t("chart.voltage")} />}
+            {kinds.has("sessions") && <Chart deviceId={id} kind="sessions" range={range} title={t("chart.sessions")} />}
+            <Chart deviceId={id} kind="poll" range={range} title={t("chart.poll")} />
+          </div>
+        </section>
+      )}
+
+      {tab === "ports" && <PortsTab deviceId={id} ports={ports.data} error={ports.error} range={range} setRange={setRange} />}
+
+      {tab === "sensors" &&
+        (!sensors.data ? (
+          <Loading />
+        ) : sensors.data.length === 0 ? (
+          <Empty>{t("det.noSensors")}</Empty>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{t("col.sensor")}</th>
+                  <th>{t("ch.kind")}</th>
+                  <th className="r">{t("col.value")}</th>
+                  <th>{t("det.lastPoll")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sensors.data.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.descr || s.idx}</td>
+                    <td>{t(`chart.${s.kind}` as Key)}</td>
+                    <td className="r num">
+                      {fmtNum(s.value)} {s.unit}
+                    </td>
+                    <td>{fmtAgo(s.updated_at, t)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+
+      {tab === "events" &&
+        (!events.data ? (
+          <Loading />
+        ) : events.data.length === 0 ? (
+          <Empty>{t("det.noEvents")}</Empty>
+        ) : (
+          <ol className="timeline wide">
+            {events.data.map((e) => (
+              <li key={e.id} className={`ev ev-${e.kind}`}>
+                <time className="num">{fmtTime(e.created_at, locale)}</time>
+                <span>{e.message}</span>
+              </li>
+            ))}
+          </ol>
+        ))}
+
+      {editing && (
+        <Modal title={t("det.edit")} onClose={() => setEditing(false)}>
+          <DeviceForm
+            initial={fromDevice(d)}
+            editing={d.id}
+            submitLabel={t("common.save")}
+            onCancel={() => setEditing(false)}
+            onSubmit={async (v) => {
+              dev.setData(await api.patch<Device>(`/devices/${d.id}`, v));
+              setEditing(false);
+              toast(t("common.saved"));
+            }}
+          />
+        </Modal>
+      )}
+      {deleting && (
+        <ConfirmDelete
+          name={d.hostname}
+          onClose={() => setDeleting(false)}
+          onConfirm={async () => {
+            await api.del(`/devices/${d.id}`);
+            toast(t("common.deleted"));
+            nav("/devices");
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function PortsTab({ deviceId, ports, error, range, setRange }: { deviceId: number; ports?: Port[]; error: unknown; range: RangeKey; setRange: (r: RangeKey) => void }) {
+  const { t } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const sel = Number(params.get("port") || 0);
+  if (error) return <ErrorNote error={error} />;
+  if (!ports) return <Loading />;
+  if (ports.length === 0) return <Empty>{t("det.noPorts")}</Empty>;
+  const picked = ports.find((p) => p.if_index === sel);
+  const pick = (ifIndex: number) => {
+    const next = new URLSearchParams(params);
+    next.set("port", String(ifIndex));
+    setParams(next, { replace: true });
+  };
+  return (
+    <section className="ports">
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t("col.port")}</th>
+              <th>{t("col.alias")}</th>
+              <th>{t("col.status")}</th>
+              <th className="r">{t("col.speed")}</th>
+              <th className="r">{t("col.in")}</th>
+              <th className="r">{t("col.out")}</th>
+              <th className="r">{t("col.util")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ports.map((p) => {
+              const util = p.speed_bps > 0 ? Math.round((Math.max(p.in_bps, p.out_bps) / p.speed_bps) * 1000) / 10 : 0;
+              const st = p.admin_status === 2 ? "adminDown" : p.oper_status === 1 ? "up" : "down";
+              return (
+                <tr key={p.id} className={p.if_index === sel ? "row-on" : undefined}>
+                  <td>
+                    <button type="button" className="linkish" onClick={() => pick(p.if_index)} aria-pressed={p.if_index === sel}>
+                      {p.name || p.descr}
+                    </button>
+                  </td>
+                  <td>{p.alias || "—"}</td>
+                  <td>
+                    <span className={`pstat p-${st}`}>{t(`port.${st}` as Key)}</span>
+                  </td>
+                  <td className="r num">{fmtSpeed(p.speed_bps)}</td>
+                  <td className="r num">{fmtBps(p.in_bps)}</td>
+                  <td className="r num">{fmtBps(p.out_bps)}</td>
+                  <td className="r">
+                    <span className="util" title={`${fmtNum(util)}%`}>
+                      <span className="util-bar" style={{ width: `${Math.min(100, util)}%` }} />
+                      <span className="num">{fmtNum(util, util < 10 ? 1 : 0)}%</span>
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="port-chart">
+        {picked ? (
+          <>
+            <div className="chart-bar">
+              <h3>{t("det.portTraffic", { port: picked.name || picked.descr })}</h3>
+              <RangePicker value={range} onChange={setRange} />
+            </div>
+            <Chart deviceId={deviceId} kind="traffic" ifIndex={picked.if_index} range={range} height={240} />
+            <Chart deviceId={deviceId} kind="errors" ifIndex={picked.if_index} range={range} height={140} title={t("chart.errors")} />
+          </>
+        ) : (
+          <p className="muted">{t("det.pickPort")}</p>
+        )}
+      </div>
+    </section>
+  );
+}

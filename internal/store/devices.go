@@ -212,7 +212,8 @@ func (r *Devices) SaveStatus(ctx context.Context, id int64, u StatusUpdate) erro
 	}
 	i := u.Identity
 	_, err = r.pool.Exec(ctx, `UPDATE devices SET vendor=$2, os=$3, model=$4, version=$5, serial=$6, sys_name=$7,
-		sys_descr=$8, sys_object_id=$9, location=CASE WHEN location='' THEN $10 ELSE location END WHERE id=$1`,
+		sys_descr=$8, sys_object_id=$9, location=CASE WHEN location='' THEN $10 ELSE location END,
+		hostname=CASE WHEN hostname=ip::text AND $7<>'' THEN $7 ELSE hostname END WHERE id=$1`,
 		id, i.Vendor, i.OS, i.Model, i.Version, i.Serial, i.SysName, i.SysDescr, i.SysObjectID, i.Location)
 	return err
 }
