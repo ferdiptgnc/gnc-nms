@@ -30,8 +30,9 @@ func (r *Tenants) Create(ctx context.Context, t Tenant) (Tenant, error) {
 	if t.Name == "" || t.Slug == "" {
 		return Tenant{}, ErrInvalid
 	}
-	return one[Tenant](r.pool.Query(ctx,
+	out, err := one[Tenant](r.pool.Query(ctx,
 		"INSERT INTO tenants(name, slug, down_after) VALUES($1,$2,$3) RETURNING "+tenantCols, t.Name, t.Slug, t.DownAfter))
+	return out, invalidOnCheck(conflict(err))
 }
 
 // Get returns a tenant inside the scope.
@@ -50,8 +51,9 @@ func (r *Tenants) List(ctx context.Context, sc Scope) ([]Tenant, error) {
 
 // Update changes name and down_after.
 func (r *Tenants) Update(ctx context.Context, t Tenant) (Tenant, error) {
-	return one[Tenant](r.pool.Query(ctx,
+	out, err := one[Tenant](r.pool.Query(ctx,
 		"UPDATE tenants SET name=$2, down_after=$3 WHERE id=$1 RETURNING "+tenantCols, t.ID, t.Name, t.DownAfter))
+	return out, invalidOnCheck(err)
 }
 
 // Delete removes a tenant and, by cascade, all its data.

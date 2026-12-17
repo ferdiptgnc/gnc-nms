@@ -120,3 +120,23 @@ func (r *Alerts) Ack(ctx context.Context, sc Scope, id, userID int64) (Alert, er
 	}
 	return r.Get(ctx, sc, id)
 }
+
+// OpenBySeverity counts open alerts per severity inside the scope.
+func (r *Alerts) OpenBySeverity(ctx context.Context, sc Scope) (map[string]int, error) {
+	all, ids := sc.args()
+	rows, err := r.pool.Query(ctx, "SELECT severity, count(*) FROM alerts WHERE state <> 'resolved' AND ($1::bool OR tenant_id = ANY($2)) GROUP BY severity", all, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var s string
+		var n int
+		if err := rows.Scan(&s, &n); err != nil {
+			return nil, err
+		}
+		out[s] = n
+	}
+	return out, rows.Err()
+}

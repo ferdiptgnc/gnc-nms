@@ -1,6 +1,7 @@
 .superpowers/
 .dev/
 web/node_modules/
-web/dist/
+web/dist/*
+!web/dist/.gitkeep
 /gncnms
 *.log

@@ -1,9 +1,33 @@
 // Command gncnms is the GNC NMS server.
+//
+//	gncnms migrate   apply database migrations and exit
+//	gncnms server    run API, web UI, poller and alert engine
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"gncnms/internal/alerting"
+	"gncnms/internal/api"
+	"gncnms/internal/auth"
+	"gncnms/internal/config"
+	"gncnms/internal/db"
+	"gncnms/internal/discovery"
+	"gncnms/internal/metrics"
+	"gncnms/internal/notify"
+	"gncnms/internal/poller"
+	"gncnms/internal/secret"
+	"gncnms/internal/snmpx"
+	"gncnms/internal/store"
+	"gncnms/web"
 )
 
 func main() {
@@ -11,6 +35,115 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: gncnms <server|migrate>")
 		os.Exit(2)
 	}
-	fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
-	os.Exit(2)
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	switch os.Args[1] {
+	case "migrate":
+		err = migrate(ctx, log)
+	case "server":
+		err = server(ctx, log)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
+		os.Exit(2)
+	}
+	if err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func migrate(ctx context.Context, log *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	log.Info("migrations applied")
+	return nil
+}
+
+func server(ctx context.Context, log *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	box, err := secret.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	st := store.New(pool, box)
+	if err := api.Bootstrap(ctx, st, cfg.AdminEmail, cfg.AdminPassword); err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	}
+	if n, _ := st.Users.Count(ctx); n == 0 {
+		log.Warn("no users yet: set GNC_ADMIN_EMAIL and GNC_ADMIN_PASSWORD to create the first platform admin")
+	}
+
+	vm := metrics.NewVM(cfg.VMURL)
+	hub := api.NewHub()
+	deliver := alerting.Async(alerting.ChannelSender(st, log))
+	engine := alerting.New(st, func(ctx context.Context, tenantID, deviceID int64, m notify.Message) {
+		hub.Publish(api.Event{Type: "alert", TenantID: tenantID, Data: m})
+		deliver(ctx, tenantID, deviceID, m)
+	}, log)
+	if err := engine.Load(ctx); err != nil {
+		return fmt.Errorf("load open alerts: %w", err)
+	}
+
+	sched := poller.NewScheduler(poller.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Ping: poller.NewICMP(), Log: log},
+		cfg.PollInterval, cfg.PollWorkers)
+	sched.OnResult = func(o poller.Outcome) {
+		engine.HandleOutcome(ctx, o)
+		if len(o.Events) > 0 || o.Device.Status != o.State.Status {
+			hub.Publish(api.Event{Type: "device", TenantID: o.Device.TenantID, Data: map[string]any{
+				"id": o.Device.ID, "hostname": o.Device.Hostname, "ip": o.Device.IP,
+				"status": o.State.Status, "status_reason": o.State.Reason, "at": o.Result.At,
+			}})
+		}
+	}
+	runner := &discovery.Runner{Store: st, Probe: discovery.SNMPProbe(161, 2*time.Second), Log: log}
+
+	srv := &api.Server{
+		Store: st, Sessions: auth.NewSessions(pool), Graph: vm, Hub: hub, Static: web.Dist(), Log: log,
+		PollNow: func(ctx context.Context, id int64) error { _, err := sched.PollNow(ctx, id); return err },
+		Discover: func(job store.DiscoveryJob) {
+			go func() {
+				if err := runner.Execute(context.Background(), job); err != nil {
+					log.Warn("discovery", "job", job.ID, "err", err)
+				}
+			}()
+		},
+		RulesChanged: engine.Invalidate,
+	}
+	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
+
+	go sched.Run(ctx)
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = hs.Shutdown(sctx)
+	}()
+	log.Info("GNC NMS listening", "addr", cfg.Listen, "poll_interval", cfg.PollInterval, "workers", cfg.PollWorkers)
+	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }

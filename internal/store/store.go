@@ -24,6 +24,7 @@ type Store struct {
 	Rules       *Rules
 	Alerts      *Alerts
 	Channels    *Channels
+	Audit       *Audit
 }
 
 // New builds a Store. box encrypts secrets at rest.
@@ -40,6 +41,7 @@ func New(pool *pgxpool.Pool, box *secret.Box) *Store {
 	s.Rules = &Rules{pool: pool}
 	s.Alerts = &Alerts{pool: pool}
 	s.Channels = &Channels{pool: pool, box: box}
+	s.Audit = &Audit{pool: pool}
 	return s
 }
 

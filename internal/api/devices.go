@@ -1,0 +1,291 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+
+	"gncnms/internal/auth"
+	"gncnms/internal/metrics"
+	"gncnms/internal/store"
+)
+
+func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	tenant, _ := strconv.ParseInt(q.Get("tenant"), 10, 64)
+	ds, err := s.Store.Devices.List(r.Context(), principal(r).Scope, store.DeviceFilter{Status: q.Get("status"), Query: q.Get("q"), TenantID: tenant})
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(ds))
+}
+
+// validDevice normalises and checks user-editable device fields.
+func validDevice(w http.ResponseWriter, d *store.Device) bool {
+	d.IP, d.Hostname, d.Location = strings.TrimSpace(d.IP), strings.TrimSpace(d.Hostname), strings.TrimSpace(d.Location)
+	a, err := netip.ParseAddr(d.IP)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "alamat IP tidak valid")
+		return false
+	}
+	d.IP = a.Unmap().String()
+	if len(d.Hostname) > 255 || len(d.Location) > 255 || len(d.Tags) > 20 {
+		fail(w, http.StatusBadRequest, "nama, lokasi atau tag terlalu panjang")
+		return false
+	}
+	if d.SNMPPort < 0 || d.SNMPPort > 65535 {
+		fail(w, http.StatusBadRequest, "port SNMP tidak valid")
+		return false
+	}
+	for i, t := range d.Tags {
+		d.Tags[i] = strings.TrimSpace(t)
+		if d.Tags[i] == "" || len(d.Tags[i]) > 40 {
+			fail(w, http.StatusBadRequest, "tag tidak valid")
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	var in store.Device
+	if !decode(w, r, &in) {
+		return
+	}
+	tid, ok := tenantFor(w, p, in.TenantID)
+	if !ok {
+		return
+	}
+	if !auth.CanWrite(p, tid) {
+		forbidden(w)
+		return
+	}
+	d := store.Device{TenantID: tid, Hostname: in.Hostname, IP: in.IP, SNMPCredentialID: in.SNMPCredentialID, SNMPPort: in.SNMPPort,
+		ParentID: in.ParentID, Location: in.Location, Disabled: in.Disabled, Tags: in.Tags}
+	if !validDevice(w, &d) {
+		return
+	}
+	out, err := s.Store.Devices.Create(r.Context(), p.Scope, d)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	s.audit(r, tid, "device.create", target("device", out.ID, out.IP))
+	if s.PollNow != nil {
+		go func() { _ = s.PollNow(context.Background(), out.ID) }()
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+// device loads a device in the caller's scope or answers 404.
+func (s *Server) device(w http.ResponseWriter, r *http.Request) (store.Device, bool) {
+	id, ok := idParam(w, r)
+	if !ok {
+		return store.Device{}, false
+	}
+	d, err := s.Store.Devices.Get(r.Context(), principal(r).Scope, id)
+	if err != nil {
+		s.storeFail(w, err)
+		return store.Device{}, false
+	}
+	return d, true
+}
+
+func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
+	if d, ok := s.device(w, r); ok {
+		writeJSON(w, http.StatusOK, d)
+	}
+}
+
+func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	cur, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	if !auth.CanWrite(p, cur.TenantID) {
+		forbidden(w)
+		return
+	}
+	in := cur
+	if !decode(w, r, &in) {
+		return
+	}
+	in.ID, in.TenantID = cur.ID, cur.TenantID
+	if !validDevice(w, &in) {
+		return
+	}
+	out, err := s.Store.Devices.Update(r.Context(), p.Scope, in)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	s.audit(r, out.TenantID, "device.update", target("device", out.ID, out.IP))
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	cur, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	if !auth.CanWrite(p, cur.TenantID) {
+		forbidden(w)
+		return
+	}
+	if err := s.Store.Devices.Delete(r.Context(), p.Scope, cur.ID); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	s.audit(r, cur.TenantID, "device.delete", target("device", cur.ID, cur.IP))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) pollDevice(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	d, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	if !auth.CanAck(p, d.TenantID) {
+		forbidden(w)
+		return
+	}
+	if s.PollNow == nil {
+		fail(w, http.StatusServiceUnavailable, "poller tidak aktif")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := s.PollNow(ctx, d.ID); err != nil {
+		fail(w, http.StatusBadGateway, "polling gagal: "+err.Error())
+		return
+	}
+	out, err := s.Store.Devices.Get(r.Context(), p.Scope, d.ID)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) devicePorts(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	ps, err := s.Store.Ports.ListByDevice(r.Context(), principal(r).Scope, d.ID)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(ps))
+}
+
+func (s *Server) deviceSensors(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	ss, err := s.Store.Sensors.ListByDevice(r.Context(), principal(r).Scope, d.ID)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(ss))
+}
+
+func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	es, err := s.Store.Events.List(r.Context(), principal(r).Scope, d.ID, min(max(queryInt(r, "limit", 50), 1), 500))
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(es))
+}
+
+func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
+	es, err := s.Store.Events.List(r.Context(), principal(r).Scope, 0, min(max(queryInt(r, "limit", 100), 1), 500))
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(es))
+}
+
+// deviceGraph returns chart series. The client names a chart kind; the
+// server builds the query and always pins it to the device's tenant.
+func (s *Server) deviceGraph(w http.ResponseWriter, r *http.Request) {
+	d, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	qv := r.URL.Query()
+	preset := qv.Get("range")
+	if preset == "" {
+		preset = "24h"
+	}
+	start, end, step, err := metrics.RangeFor(preset, time.Now())
+	if err != nil {
+		fail(w, http.StatusBadRequest, "rentang waktu tidak dikenal")
+		return
+	}
+	q := metrics.Query{TenantID: d.TenantID, DeviceID: d.ID, Kind: qv.Get("kind"), IfIndex: queryInt(r, "ifindex", 0),
+		Start: start, End: end, Step: step}
+	if _, err := metrics.BuildPromQL(q); err != nil {
+		fail(w, http.StatusBadRequest, "jenis grafik tidak dikenal")
+		return
+	}
+	if s.Graph == nil {
+		fail(w, http.StatusServiceUnavailable, "penyimpanan metrik tidak aktif")
+		return
+	}
+	series, err := s.Graph.Range(r.Context(), q)
+	if err != nil {
+		s.log().Warn("graph", "device", d.ID, "kind", q.Kind, "err", err)
+		fail(w, http.StatusBadGateway, "gagal mengambil data grafik")
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(series))
+}
+
+type dashboardResponse struct {
+	Devices  map[string]int `json:"devices"`
+	Alerts   map[string]int `json:"alerts"`
+	TopPorts []store.Port   `json:"top_ports"`
+	Events   []store.Event  `json:"events"`
+}
+
+func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
+	ctx, sc := r.Context(), principal(r).Scope
+	var out dashboardResponse
+	var err error
+	if out.Devices, err = s.Store.Devices.StatusCounts(ctx, sc); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	if out.Alerts, err = s.Store.Alerts.OpenBySeverity(ctx, sc); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	if out.TopPorts, err = s.Store.Ports.Top(ctx, sc, 10); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	if out.Events, err = s.Store.Events.List(ctx, sc, 0, 15); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	out.TopPorts, out.Events = nonNil(out.TopPorts), nonNil(out.Events)
+	writeJSON(w, http.StatusOK, out)
+}

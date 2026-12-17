@@ -223,3 +223,23 @@ func (r *Devices) ExistsIP(ctx context.Context, tenantID int64, ip string) (bool
 	err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE tenant_id=$1 AND ip=$2)", tenantID, ip).Scan(&ok)
 	return ok, err
 }
+
+// StatusCounts returns the number of devices per status inside the scope.
+func (r *Devices) StatusCounts(ctx context.Context, sc Scope) (map[string]int, error) {
+	all, ids := sc.args()
+	rows, err := r.pool.Query(ctx, "SELECT status, count(*) FROM devices WHERE ($1::bool OR tenant_id = ANY($2)) GROUP BY status", all, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var s string
+		var n int
+		if err := rows.Scan(&s, &n); err != nil {
+			return nil, err
+		}
+		out[s] = n
+	}
+	return out, rows.Err()
+}

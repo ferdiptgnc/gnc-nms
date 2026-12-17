@@ -40,7 +40,7 @@ func (r *Users) Create(ctx context.Context, u User) (User, error) {
 	var id int64
 	if err := tx.QueryRow(ctx, `INSERT INTO users(email, name, password_hash, role, tenant_id, locale)
 		VALUES(lower($1),$2,$3,$4,$5,$6) RETURNING id`, u.Email, u.Name, u.PasswordHash, u.Role, u.TenantID, u.Locale).Scan(&id); err != nil {
-		return User{}, err
+		return User{}, invalidOnCheck(conflict(err))
 	}
 	for _, t := range u.AssignedTenants {
 		if _, err := tx.Exec(ctx, "INSERT INTO user_tenants(user_id, tenant_id) VALUES($1,$2)", id, t); err != nil {
@@ -89,7 +89,7 @@ func (r *Users) Update(ctx context.Context, sc Scope, u User) (User, error) {
 	if _, err := tx.Exec(ctx, `UPDATE users SET name=$2, role=$3, tenant_id=$4, locale=$5,
 		password_hash = CASE WHEN $6 = '' THEN password_hash ELSE $6 END WHERE id=$1`,
 		u.ID, u.Name, u.Role, u.TenantID, u.Locale, u.PasswordHash); err != nil {
-		return User{}, err
+		return User{}, invalidOnCheck(err)
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM user_tenants WHERE user_id=$1", u.ID); err != nil {
 		return User{}, err
