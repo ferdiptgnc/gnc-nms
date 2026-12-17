@@ -83,7 +83,7 @@ dijangkau, sehingga alert DOWN muncul setelah tiga siklus polling.
 
 ```bash
 make stop     # hentikan stack
-make test     # unit test + integrasi (PostgreSQL dan snmpsim)
+make test     # unit test + integrasi (PostgreSQL dan snmpsim) + tes web
 make smoke    # smoke test Playwright terhadap stack yang berjalan
 make build    # bangun UI dan binary ./gncnms
 ```
