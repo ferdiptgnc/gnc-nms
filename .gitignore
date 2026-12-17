@@ -1,0 +1,6 @@
+.superpowers/
+.dev/
+web/node_modules/
+web/dist/
+/gncnms
+*.log
