@@ -180,8 +180,23 @@ func (s *Server) updateMe(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	if u.PasswordHash != "" {
+		s.endSessions(r, u.ID)
+	}
 	s.audit(r, 0, "user.update_self", target("user", u.ID, u.Email))
 	writeJSON(w, http.StatusOK, s.meBody(r.Context(), out))
+}
+
+// endSessions signs a user out everywhere after a password change, except the
+// caller's own session when the user is the caller.
+func (s *Server) endSessions(r *http.Request, userID int64) {
+	keep := ""
+	if c, err := r.Cookie(auth.CookieName); err == nil && principal(r).User.ID == userID {
+		keep = c.Value
+	}
+	if err := s.Sessions.EndAllForUser(r.Context(), userID, keep); err != nil && s.Log != nil {
+		s.Log.Warn("end sessions after password change", "user", userID, "err", err)
+	}
 }
 
 // Bootstrap creates the first platform admin from the environment when the

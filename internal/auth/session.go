@@ -89,3 +89,10 @@ func (s *Sessions) LookupAPIToken(ctx context.Context, tok string) (int64, error
 	}
 	return id, nil
 }
+
+// EndAllForUser ends every session of a user except the one whose token is
+// keep (empty keeps none). Used after a password change or reset.
+func (s *Sessions) EndAllForUser(ctx context.Context, userID int64, keep string) error {
+	_, err := s.pool.Exec(ctx, "DELETE FROM sessions WHERE user_id=$1 AND token_hash <> $2", userID, hashToken(keep))
+	return err
+}

@@ -264,6 +264,9 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	if u.PasswordHash != "" {
+		s.endSessions(r, out.ID)
+	}
 	s.audit(r, deref(out.TenantID), "user.update", target("user", out.ID, out.Email))
 	writeJSON(w, http.StatusOK, out)
 }

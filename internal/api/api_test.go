@@ -514,3 +514,53 @@ func TestTenantQueryNarrowsLists(t *testing.T) {
 		t.Fatalf("noc must not see tenant B via ?tenant: %d %s", code, b)
 	}
 }
+
+func (e *env) login(email, password string) *http.Client {
+	e.t.Helper()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	if code, body := e.do(c, "POST", "/api/v1/auth/login", map[string]string{"email": email, "password": password}); code != 200 {
+		e.t.Fatalf("login %s: %d %s", email, code, body)
+	}
+	return c
+}
+
+func TestPasswordChangeEndsOtherSessions(t *testing.T) {
+	e := newEnv(t)
+	_, admin := e.user("admin@gnc.id", auth.RolePlatformAdmin, nil)
+	viewer, phone := e.user("viewer@alpha.id", auth.RoleTenantViewer, &e.tA.ID)
+	laptop := e.login("viewer@alpha.id", "rahasia123")
+
+	// changing your own password keeps this session and ends the others
+	if code, body := e.do(phone, "PATCH", "/api/v1/me", map[string]string{"password": "sandi-baru-1", "current_password": "rahasia123"}); code != 200 {
+		t.Fatalf("change own password: %d %s", code, body)
+	}
+	if code, _ := e.do(phone, "GET", "/api/v1/me", nil); code != 200 {
+		t.Fatalf("session that changed the password must stay signed in, got %d", code)
+	}
+	if code, _ := e.do(laptop, "GET", "/api/v1/me", nil); code != 401 {
+		t.Fatalf("other session must end after a password change, got %d", code)
+	}
+
+	// an admin reset ends every session of that user
+	if code, body := e.do(admin, "PATCH", fmt.Sprintf("/api/v1/users/%d", viewer.ID), map[string]string{"password": "sandi-reset-2"}); code != 200 {
+		t.Fatalf("admin reset: %d %s", code, body)
+	}
+	if code, _ := e.do(phone, "GET", "/api/v1/me", nil); code != 401 {
+		t.Fatalf("admin password reset must end the user's sessions, got %d", code)
+	}
+	if code, _ := e.do(admin, "GET", "/api/v1/me", nil); code != 200 {
+		t.Fatalf("admin must stay signed in, got %d", code)
+	}
+	e.login("viewer@alpha.id", "sandi-reset-2")
+
+	// a profile edit without a new password ends nothing
+	again := e.login("viewer@alpha.id", "sandi-reset-2")
+	other := e.login("viewer@alpha.id", "sandi-reset-2")
+	if code, _ := e.do(again, "PATCH", "/api/v1/me", map[string]string{"name": "Viewer"}); code != 200 {
+		t.Fatal("rename failed")
+	}
+	if code, _ := e.do(other, "GET", "/api/v1/me", nil); code != 200 {
+		t.Fatalf("name change must not end sessions, got %d", code)
+	}
+}
