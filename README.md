@@ -1,0 +1,153 @@
+# GNC NMS
+
+Sistem pemantauan jaringan multi-pelanggan untuk GNC. Satu instalasi melayani
+banyak pelanggan GNC: tiap pelanggan hanya melihat perangkatnya sendiri,
+sedangkan tim NOC GNC melihat semua pelanggan yang dipegangnya.
+
+GNC NMS terinspirasi dari fitur LibreNMS, tetapi dibangun ulang dari nol
+(Go, PostgreSQL, VictoriaMetrics, React) untuk memperbaiki kelemahan yang
+banyak dikeluhkan pengguna LibreNMS. Tidak ada kode LibreNMS yang disalin;
+yang dipakai hanya fakta OID vendor.
+
+| Keluhan umum pada LibreNMS | Di GNC NMS |
+|---|---|
+| Polling 5 menit dengan poller PHP yang sering terlambat, grafik bolong | Poller Go konkuren, interval 60 detik, durasi dan keterlambatan polling dicatat |
+| Data di RRD, makin lama makin kasar; grafik bagus perlu Grafana | VictoriaMetrics (retensi 13 bulan) dan grafik interaktif bawaan |
+| Rule alert berbasis SQL | Rule terstruktur: pilih kondisi, batas, durasi, tingkat |
+| Alert palsu saat reboot dan flapping | Konfirmasi 3 siklus sebelum DOWN, deteksi reboot via sysUpTime, deteksi flapping, dependensi induk-anak |
+| Multi-tenant terbatas | Pelanggan (tenant) adalah konsep inti; akses lintas pelanggan selalu 404 |
+| Tidak ada WhatsApp | Telegram, WhatsApp (Meta Cloud API atau gateway HTTP), e-mail, webhook |
+| Banyak halaman perlu di-refresh | Pembaruan langsung lewat Server-Sent Events |
+
+## Fitur versi ini
+
+- Login dengan empat peran (lihat [Peran](#peran)) dan isolasi data per pelanggan.
+- Tambah perangkat satu per satu atau pindai subnet (CIDR, maksimal /20).
+- Polling ICMP (latensi, packet loss) dan SNMP v1/v2c/v3 setiap 60 detik.
+- Deteksi vendor otomatis: Cisco (IOS, IOS-XE, NX-OS), MikroTik RouterOS,
+  Ruijie, FortiGate, Aruba; perangkat lain lewat SNMP generik.
+- Metrik: uptime, status dan trafik interface (counter 64-bit, cadangan 32-bit),
+  error, CPU, memori, suhu, tegangan, sesi FortiGate.
+- Grafik per perangkat dan per port dengan preset 1 jam sampai 30 hari,
+  seret untuk memperbesar, waktu dalam WIB.
+- Alert dengan anti-alert-palsu dan notifikasi Telegram, WhatsApp, e-mail, webhook.
+- Antarmuka berbahasa Indonesia (bisa diganti ke Inggris per pengguna).
+- Log audit untuk setiap perubahan konfigurasi.
+
+## Mulai cepat dengan Docker Compose
+
+Butuh Docker dengan Compose v2.
+
+```bash
+cp deploy/.env.example deploy/.env
+```
+
+Isi `deploy/.env`: `GNC_DB_PASSWORD` (huruf dan angka saja, misalnya dari
+`openssl rand -hex 16`), `GNC_SECRET_KEY` (dari `openssl rand -base64 32`),
+serta e-mail dan kata sandi admin pertama. Simpan `GNC_SECRET_KEY` baik-baik:
+tanpa kunci ini, community SNMP dan token notifikasi yang tersimpan tidak bisa
+dibaca lagi.
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+Buka `http://<server>:8080` lalu masuk dengan akun admin dari `deploy/.env`.
+Langkah berikutnya: buat pelanggan, tambahkan kredensial SNMP, lalu tambahkan
+perangkat atau pindai subnet.
+
+Untuk produksi, pasang reverse proxy HTTPS (misalnya Caddy atau Nginx) di depan
+port 8080. Cookie sesi otomatis bertanda `Secure` bila permintaan datang lewat
+HTTPS (`X-Forwarded-Proto: https`).
+
+## Lingkungan pengembangan
+
+Butuh Go 1.26, Node.js 22, Python 3 dan PostgreSQL 16 (`/usr/lib/postgresql/16/bin`).
+
+```bash
+make dev
+```
+
+Perintah ini menjalankan PostgreSQL lokal, mengunduh VictoriaMetrics, menjalankan
+simulator SNMP (snmpsim) untuk lima vendor di `127.0.0.11` sampai `127.0.0.15`
+port 1161, lalu menjalankan GNC NMS di `http://127.0.0.1:8080` dengan data demo:
+
+| Akun | Kata sandi | Peran |
+|---|---|---|
+| `admin@gnc.local` | `gnc-admin-123` | Admin platform |
+| `noc@gnc.local` | `gnc-noc-123` | NOC GNC (dua pelanggan demo) |
+| `viewer@demo.local` | `gnc-viewer-123` | Pemantau PT Demo Nusantara |
+
+Pelanggan "CV Contoh Jaya" berisi satu perangkat yang sengaja tidak bisa
+dijangkau, sehingga alert DOWN muncul setelah tiga siklus polling.
+
+```bash
+make stop     # hentikan stack
+make test     # unit test + integrasi (PostgreSQL dan snmpsim)
+make smoke    # smoke test Playwright terhadap stack yang berjalan
+make build    # bangun UI dan binary ./gncnms
+```
+
+Semua data pengembangan ada di `.dev/` (tidak masuk git).
+
+## Variabel lingkungan
+
+| Variabel | Wajib | Bawaan | Keterangan |
+|---|---|---|---|
+| `GNC_DATABASE_URL` | ya | | URL PostgreSQL, misalnya `postgres://gnc:rahasia@db:5432/gncnms?sslmode=disable` |
+| `GNC_SECRET_KEY` | ya | | 32 byte acak dalam base64; mengenkripsi community SNMP, kunci v3 dan konfigurasi kanal (AES-256-GCM) |
+| `GNC_VM_URL` | | `http://127.0.0.1:8428` | Alamat VictoriaMetrics |
+| `GNC_LISTEN` | | `:8080` | Alamat HTTP |
+| `GNC_ADMIN_EMAIL`, `GNC_ADMIN_PASSWORD` | | | Admin platform pertama, dibuat hanya jika belum ada pengguna sama sekali |
+| `GNC_POLL_INTERVAL` | | `60s` | Interval polling |
+| `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
+
+Migrasi database berjalan otomatis saat server mulai; bisa juga dijalankan
+terpisah dengan `gncnms migrate`.
+
+## Peran
+
+| Peran | Bisa melihat | Bisa mengubah |
+|---|---|---|
+| Admin platform | Semua pelanggan | Semua, termasuk pelanggan dan pengguna |
+| NOC GNC | Pelanggan yang ditugaskan | Menangani (ack) alert dan polling ulang; tidak mengubah konfigurasi |
+| Admin pelanggan | Pelanggannya sendiri | Perangkat, kredensial, aturan, kanal, dan pengguna pelanggannya |
+| Pemantau pelanggan | Pelanggannya sendiri | Tidak ada (hanya lihat) |
+
+## Mengganti identitas visual
+
+Nama produk, tanda logo dan warna ada di satu file: `web/src/theme.ts`.
+Ganti nilainya lalu jalankan `make build`.
+
+## Struktur kode
+
+```
+cmd/gncnms/          binary: perintah server dan migrate
+internal/api/        REST API, SSE, penyajian UI
+internal/poller/     polling ICMP/SNMP dan penjadwal
+internal/vendor/     deteksi dan driver per vendor
+internal/status/     mesin status (konfirmasi down, reboot, flapping, dependensi)
+internal/alerting/   mesin alert dan aturan
+internal/notify/     Telegram, WhatsApp, e-mail, webhook
+internal/store/      akses PostgreSQL, selalu dibatasi per pelanggan
+internal/metrics/    tulis dan query VictoriaMetrics
+web/                 aplikasi React (Vite, TypeScript, uPlot)
+deploy/              Dockerfile dan docker-compose.yml
+docs/superpowers/    desain dan rencana implementasi
+```
+
+## Roadmap
+
+- Collector remote (binary yang sama, mode `collector`) dengan buffer saat WAN putus.
+- Topologi otomatis (LLDP/CDP/MNDP) dan peta dengan warna utilisasi link.
+- Driver API vendor: RouterOS API (CAPsMAN, queue, PPPoE/hotspot), FortiGate
+  REST (SD-WAN, VPN), Aruba (AP dan client).
+- Backup konfigurasi dengan diff, NetFlow/sFlow/IPFIX, laporan SLA PDF,
+  eskalasi dan jadwal piket, branding per pelanggan, deteksi anomali.
+
+## Pertanyaan terbuka untuk GNC
+
+- Logo, warna resmi dan nama produk (saat ini nama kerja "GNC NMS").
+- Penyedia WhatsApp yang dipakai GNC (Meta Cloud API atau gateway tertentu).
+- Perkiraan jumlah perangkat per pelanggan dan total, untuk sizing server.
+- Lisensi produk. Sampai diputuskan, repositori ini tidak memuat file LICENSE.
