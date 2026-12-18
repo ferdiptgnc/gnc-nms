@@ -33,9 +33,9 @@ export function Login() {
         <p className="login-product">{productName}</p>
         <p className="login-pitch">{t("app.pitch")}</p>
         <div className="login-ribbon" aria-hidden="true">
-          <span style={{ flex: 46, background: "var(--st-up)" }} />
-          <span style={{ flex: 3, background: "var(--st-warning)" }} />
-          <span style={{ flex: 1, background: "var(--st-down)" }} />
+          <span style={{ flex: 46, background: "var(--led-up)" }} />
+          <span style={{ flex: 3, background: "var(--led-warning)" }} />
+          <span style={{ flex: 1, background: "var(--led-down)" }} />
         </div>
       </section>
       <section className="login-main">

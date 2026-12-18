@@ -2,14 +2,25 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import { ApiError, type Severity, type Status } from "../api";
 import { useI18n, type Key } from "../i18n";
 
+/** The status LED. Pass `label` when no status word is shown next to it. */
+export function Led({ status, label }: { status: Status | string; label?: string }) {
+  return label ? <span className={`led led-${status}`} role="img" aria-label={label} /> : <span className={`led led-${status}`} aria-hidden="true" />;
+}
+
+/** reasonText returns the translated status reason, or "" when there is none. */
+export function reasonText(reason: string | undefined, t: (k: Key) => string): string {
+  if (!reason) return "";
+  const why = t(`reason.${reason}` as Key);
+  return why.startsWith("reason.") ? "" : why;
+}
+
 export function StatusBadge({ status, reason }: { status: Status | string; reason?: string }) {
   const { t } = useI18n();
-  const label = t(`status.${status}` as Key);
-  const why = reason ? t(`reason.${reason}` as Key) : "";
+  const why = reasonText(reason, t);
   return (
-    <span className={`badge st-${status}`} title={why && !why.startsWith("reason.") ? why : undefined}>
-      <span className="dot" aria-hidden="true" />
-      {label}
+    <span className={`status st-${status}`} title={why || undefined}>
+      <Led status={status} />
+      {t(`status.${status}` as Key)}
     </span>
   );
 }

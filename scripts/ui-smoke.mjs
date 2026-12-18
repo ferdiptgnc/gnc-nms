@@ -35,7 +35,7 @@ try {
   await page.getByRole("button", { name: "Masuk" }).click();
 
   await page.getByRole("heading", { name: "Ringkasan jaringan" }).waitFor();
-  await page.locator(".ribbon span").first().waitFor();
+  await page.locator(".rack .port").first().waitFor();
   await page.waitForTimeout(800);
   await shot("02-dashboard");
 
@@ -69,7 +69,7 @@ try {
   const mp = await phone.newPage();
   mp.on("console", (m) => m.type() === "error" && errors.push(`console(mobile): ${m.text()}`));
   await mp.goto(base);
-  await mp.locator(".ribbon span").first().waitFor();
+  await mp.locator(".rack .port").first().waitFor();
   await mp.waitForTimeout(800);
   await mp.screenshot({ path: join(out, "07-dashboard-mobile.png"), fullPage: true });
 } finally {

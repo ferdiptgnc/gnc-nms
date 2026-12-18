@@ -8,10 +8,11 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --no-warnings --test src/components/chartData.test.mjs"
+    "test": "node --experimental-strip-types --no-warnings --test 'src/**/*.test.mjs'"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource/barlow": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",

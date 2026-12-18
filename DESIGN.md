@@ -1,0 +1,197 @@
+# DESIGN.md — GNC NMS
+
+The single source of truth for how the GNC NMS web UI looks and behaves.
+If `web/src/styles.css`, `web/src/theme.ts` or a component drifts from this
+file, this file wins.
+
+## Context
+
+- **Artifact:** operational dashboard and admin tool (NOC monitoring).
+- **Users:** GNC NOC engineers watching many customers at once; customer
+  network admins and viewers watching their own network. They know routers,
+  switches, patch panels and racks better than they know web apps.
+- **Primary job:** see within seconds which device is down and act on it
+  (open it, acknowledge the alert). Everything else is secondary.
+- **Language:** Indonesian first, English available. Times in WIB.
+- **Adjectives:** tegas (decisive), teknis (technical), tenang (calm),
+  terbaca sekejap (glanceable).
+- **Essence:** rack, label, lampu (rack, label, LED).
+
+## Aesthetic
+
+**Borrowed form: the patch panel in a network rack.** A charcoal 1U
+faceplate, rows of RJ45 jacks, one status LED per port and a white
+label-maker strip under each port with its hostname. Network engineers read
+this layout every day; here it is the status overview.
+
+It refuses the category default: no white rounded cards on grey, no
+big-number KPI row, no pill badges with a coloured side bar.
+
+**Signature move:** the dashboard opens with the rack. One faceplate per
+customer site (tenant + location). Each device is a port at a fixed
+position (sorted by hostname, never reordered by status), so the NOC learns
+where a device lives and spots a red LED in the same place every time.
+
+The LED is the one status mark across the whole product: rack ports,
+device tables, alert lists, the event log, the alert count in the
+navigation and the live connection indicator all use the same LED glyph
+next to the status word. The label-maker strip is the second motif: rack
+labels, the product name in the rail and the active navigation item (the
+page you are on is labelled, the way a port is).
+
+## Typography
+
+- **UI:** Barlow (OFL, self-hosted via `@fontsource/barlow`), weights 400,
+  500, 600. DIN-like proportions, the face of equipment labels and signage;
+  narrow enough for dense tables.
+- **Identifiers:** JetBrains Mono Variable (OFL, self-hosted) only for
+  values an engineer reads character by character or copies: IP addresses,
+  interface names, serial numbers, MAC addresses, OIDs, and the hostname on
+  rack labels. Never for headings or prose.
+- **Scale:** ratio 1.2 on a 14px base (dense dashboard): 12, 14, 17, 20, 24.
+  h1 24/1.2 600, h2 17/1.3 600, body 14/1.5 400, small 12/1.4.
+- Sentence case everywhere; no all-caps labels, no eyebrows above headings.
+- Figures use tabular numerals.
+
+## Color
+
+Authored in OKLCH; hex is what `theme.ts` and the chart canvas use.
+
+| Role | OKLCH | Hex | Use |
+|---|---|---|---|
+| page | 0.948 0.006 240 | #EAEEF1 | app background (aluminium) |
+| surface | 0.992 0.002 240 | #FBFDFE | tables, forms |
+| line | 0.865 0.008 240 | #CED3D7 | 1px rules and edges |
+| lineSoft | 0.925 0.006 240 | #E3E7EA | rules between table rows |
+| lineStrong | 0.78 0.008 240 | #B4BABF | input borders, hovered outlines |
+| sunken | 0.966 0.004 240 | #F3F5F7 | table heads, disabled fields, row hover |
+| hover | 0.912 0.008 240 | #DFE4E8 | hover fill of quiet controls |
+| ink | 0.235 0.012 250 | #1A1F24 | text |
+| muted | 0.50 0.012 250 | #5E646A | secondary text (5.1:1 on page) |
+| rack | 0.255 0.008 250 | #202327 | faceplates, navigation rail |
+| jack | 0.17 0.006 250 | #0D1012 | port openings |
+| rackInk | 0.86 0.01 250 | #CCD2D7 | text on rack |
+| rackMuted | 0.68 0.01 250 | #94999E | secondary text on rack |
+| label | 0.985 0 0 | #FAFAFA | label-maker strips |
+| accent | 0.53 0.10 185 | #007E73 | primary buttons, focus ring (GNC teal) |
+| accentInk | 0.47 0.095 185 | #006B62 | link text and accent hover (5.5:1 on page; accent itself is only 4.3:1 there) |
+
+Status uses two tones per state: a bright LED tone (on the dark rack) and a
+darker text tone (on light surfaces, ≥ 5:1).
+
+| State | LED | Text | LED behaviour |
+|---|---|---|---|
+| up | #4BC957 | #27762F | steady green |
+| warning | #FAB72A | #8C5D00 | steady amber |
+| down | #F54842 | #BE2323 | steady red |
+| flapping | #E652A3 | #A42C71 | blinks (static half-split with reduced motion) |
+| unreachable | #36383B | #5E646A | off, with a grey ring |
+| unknown | ring #82878C | #5E646A | hollow ring |
+
+Severity: critical = down red, warning = warning amber, info = #006C9D.
+
+Distribution: neutrals (page, surface, rack) carry ~90% of the screen;
+status colours appear only where they carry meaning; the teal accent only
+on actions. Colour is never the only signal: every LED sits next to a
+status word or has it in its accessible name, and non-up ports print the
+status on their label.
+
+## Spacing, radius, shadow
+
+- Spacing base 4px: 4, 8, 12, 16, 24, 32, 48. Tight inside a group (4–8),
+  generous between sections (24–32).
+- Radius: 2px (ports, labels, tags) and 4px (controls, panels). Nothing
+  rounder. LEDs are round because LEDs are round.
+- No drop shadows. Edges are 1px `line` rules; faceplates get a 1px darker
+  bottom edge like folded sheet metal.
+
+## Layout and composition
+
+- Shell: charcoal rail (216px) in the same material as the faceplates;
+  thin top bar with the customer picker and the live LED.
+- Dashboard (12 columns): page title with a one-line status sentence
+  ("1 perangkat down, 5 up, 1 alert terbuka" — each part links to its
+  filtered list) → the rack, full width → below it two balanced columns:
+  left 7 "Perlu tindakan" (deduplicated per device) and "Port tersibuk",
+  right 5 "Log kejadian" (consecutive identical events grouped).
+- Sections are separated by rules and whitespace, not by cards.
+- Mobile: the rack wraps its ports; columns stack in the order above.
+
+## Components and states
+
+- **Faceplate:** site name and "n dari m up" on the first line, customer
+  name below it when all customers are shown; rack-ear slots at both ends.
+  Faceplates share a rack shelf and grow by port count.
+- **Port:** jack + LED + label. The label reads hostname, then the IP when
+  up or the status word when not. States: default, hover (faint light fill),
+  focus (2px light ring around the whole port), disabled (dimmed label,
+  hollow LED, "nonaktif"). The port is a link to the device; accessible
+  name = hostname, IP, status.
+- **Needs-action row:** status, device (IP and customer below), problem
+  (severity tag, reason or alert title, "sejak … lalu"), and "Tangani" for
+  firing alerts. Rows, not a wide table, so they reflow on phones.
+- **Event log line:** time, an LED for the state the event moved the
+  device into (hollow for neutral events such as reboots), the message,
+  and the devices it happened to.
+- **Led:** `<Led status>` 10px circle; never used without text or an
+  accessible name.
+- **Buttons:** primary filled accent, secondary 1px outline, tertiary text.
+  Ranked by importance; destructive actions are tertiary red text with a
+  confirm dialog.
+- **Tables:** text left, numbers right with tabular numerals, 1px rules,
+  identifiers in mono.
+- **Severity tag:** severity word in its text colour on a faint tint of the
+  same hue, 2px radius. No side borders.
+- **Alert titles** are shown without the leading emoji that chat messages
+  carry (`plainTitle`).
+- Empty, loading and error states are written as directions, not mood.
+
+## Motion
+
+- Only the flapping LED blinks (state is genuinely changing), 1s steps.
+- Hover/focus colour changes 120ms ease-out; nothing slides or bounces.
+- `prefers-reduced-motion`: no blinking; flapping shows a split LED.
+
+## Iconography
+
+No icon set. Status is the LED; navigation is words. The only glyphs are
+the LED, the chevron of the back link and the menu button on mobile.
+
+## Imagery and illustration
+
+None. The rack is drawn with CSS from real device data; no illustrations,
+no stock imagery.
+
+## Dark mode
+
+Out of scope for now. The rack and rail are already dark; a full dark mode
+must be designed from these tokens (elevation by lightness), not inverted.
+
+## Accessibility
+
+WCAG 2.2 AA: text pairs above are ≥ 4.5:1; focus is a visible 2px ring
+(light on the rack, accent on light surfaces); every port and LED has an
+accessible name with the status word; targets ≥ 24px; keyboard order
+follows the rack left to right, top to bottom.
+
+## Tokens (source of truth)
+
+`web/src/theme.ts` (hex values pushed into CSS custom properties) and the
+`:root` block of `web/src/styles.css` (font, spacing, radius).
+
+## Implementation notes
+
+- Fonts ship as files (Vite `assetsInlineLimit: 0`): the server CSP
+  refuses `data:` URLs.
+
+## Slop audit
+
+Pending — filled in after the dashboard and every page are converted.
+
+## Changelog
+
+- 2026-12-18: direction A (patch panel) chosen by the user; tokens,
+  typography and dashboard defined.
+- 2026-12-18: dashboard built. Link text moved to accentInk and warning
+  text to #8C5D00 for contrast on page; neutral tokens added; active nav
+  is a label strip instead of an LED.

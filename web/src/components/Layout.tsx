@@ -3,7 +3,8 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
 import { useLiveState } from "../live";
-import { logoMark, productName } from "../theme";
+import { productName } from "../theme";
+import { Led } from "./ui";
 
 type Item = { to: string; key: Key; show?: boolean; badge?: ReactNode };
 
@@ -23,7 +24,12 @@ export function Layout({ openAlerts }: { openAlerts: number }) {
       items: [
         { to: "/", key: "nav.dashboard" },
         { to: "/devices", key: "nav.devices" },
-        { to: "/alerts", key: "nav.alerts", badge: openAlerts > 0 ? <span className="nav-count">{openAlerts}</span> : null },
+        { to: "/alerts", key: "nav.alerts", badge: openAlerts > 0 ? (
+            <span className="nav-count">
+              <Led status="down" />
+              {openAlerts}
+            </span>
+          ) : null },
       ],
     },
     {
@@ -47,10 +53,7 @@ export function Layout({ openAlerts }: { openAlerts: number }) {
     <div className={open ? "shell nav-open" : "shell"}>
       <aside className="rail">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            {logoMark}
-          </span>
-          <span className="brand-name">{productName}</span>
+          <span className="brand-mark">{productName}</span>
         </div>
         <nav aria-label={t("nav.menu")}>
           {groups.map((g) => {
@@ -100,9 +103,11 @@ export function Layout({ openAlerts }: { openAlerts: number }) {
               </label>
             )}
             {!isStaff && tenants[0] && <span className="tenant-fixed">{tenants[0].name}</span>}
-            <span className={live ? "live on" : "live"} title={live ? t("live.on") : t("live.off")}>
-              <span className="live-dot" aria-hidden="true" />
-              <span className="live-text">{live ? t("live.on") : t("live.off")}</span>
+            <span className="live" title={live ? t("live.on") : t("live.off")}>
+              <Led status={live ? "up" : "unreachable"} label={live ? t("live.on") : t("live.off")} />
+              <span className="live-text" aria-hidden="true">
+                {live ? t("live.on") : t("live.off")}
+              </span>
             </span>
           </div>
         </div>

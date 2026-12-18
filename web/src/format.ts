@@ -7,10 +7,11 @@ const wibDate = (locale: string) =>
     timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false,
   });
 
-/** Date and time in WIB, e.g. "17 Des 10.42 WIB". */
-export function fmtTime(iso: string | null | undefined, locale: string): string {
+/** Date and time in WIB, e.g. "17 Des 10.42 WIB"; without the zone where a heading already says WIB. */
+export function fmtTime(iso: string | null | undefined, locale: string, zone = true): string {
   if (!iso) return "—";
-  return `${wibDate(locale).format(new Date(iso))} WIB`;
+  const s = wibDate(locale).format(new Date(iso));
+  return zone ? `${s} WIB` : s;
 }
 
 export function fmtDuration(seconds: number, t: T): string {

@@ -6,13 +6,13 @@ import "uplot/dist/uPlot.min.css";
 import { api, qs, type Series } from "../api";
 import { useI18n, type Key } from "../i18n";
 import { fmtBps, fmtNum } from "../format";
-import { colors } from "../theme";
+import { colors, severityColors, statusColors } from "../theme";
 import { align } from "./chartData";
 
 export type RangeKey = "1h" | "6h" | "24h" | "7d" | "30d";
 export const RANGES: RangeKey[] = ["1h", "6h", "24h", "7d", "30d"];
 
-const palette = [colors.accent, colors.navy, "#BF8700", "#8250DF", "#0969DA", "#CF222E", "#1A7F37", "#6E7781"];
+const palette = [colors.accent, colors.rack, severityColors.warning, statusColors.flapping, severityColors.info, statusColors.down, statusColors.up, colors.muted];
 
 type Fmt = (v: number) => string;
 export const kindFormat: Record<string, Fmt> = {
@@ -92,8 +92,8 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: {
       axes: [
         {
           stroke: colors.muted,
-          grid: { stroke: colors.rule, width: 1 },
-          ticks: { stroke: colors.rule },
+          grid: { stroke: colors.line, width: 1 },
+          ticks: { stroke: colors.line },
           values: (u, splits) => {
             const long = (u.scales.x.max ?? 0) - (u.scales.x.min ?? 0) > 2 * 86400;
             const f = wibFormat(locale, long);
@@ -102,7 +102,7 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: {
         },
         {
           stroke: colors.muted,
-          grid: { stroke: colors.rule, width: 1 },
+          grid: { stroke: colors.line, width: 1 },
           ticks: { show: false },
           size: 72,
           values: (_u, vals) => vals.map((v) => (v == null ? "" : fmt(v))),
