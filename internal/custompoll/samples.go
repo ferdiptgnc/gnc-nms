@@ -65,7 +65,7 @@ func Samples(d store.Device, p store.Poller, r RunResult, at time.Time, b *Budge
 		types[f.Name] = f.Type
 	}
 	rows := r.Rows
-	if len(rows) > MaxGraphRows {
+	if len(rows) > MaxGraphRows && len(p.Definition.Graph) > 0 {
 		rows, limited = rows[:MaxGraphRows], true
 	}
 	for _, field := range p.Definition.Graph {

@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"gncnms/internal/auth"
 	"gncnms/internal/store"
@@ -75,5 +78,32 @@ func TestPollerRulePatchToNumberDropsTextValue(t *testing.T) {
 	}
 	if r.Params.Value != "" || r.Params.Field != "rx_dbm" || r.Params.Op != "<" || r.Params.Threshold != -25 {
 		t.Fatalf("stored params %+v", r.Params)
+	}
+}
+
+func TestPollerRowsOnlyForAssignedPollers(t *testing.T) {
+	e := newEnv(t)
+	d := e.device(e.tA.ID, "10.1.0.1")
+	other := e.device(e.tA.ID, "10.1.0.2")
+	_, adm := e.user("root@gnc.example", auth.RolePlatformAdmin, nil)
+	_, tv := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	code, b := e.do(adm, "POST", "/api/v1/pollers", pollerBody("demo.optical", map[string]any{"device_ids": []int64{d.ID}}))
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, b)
+	}
+	id := decodeID(t, b)
+	rows := []store.PollerRow{{Index: "1", Values: map[string]any{"name": "sfp1", "rx_dbm": -7.4, "status": "up"}}}
+	if err := e.st.Pollers.ReplaceRows(context.Background(), e.tA.ID, d.ID, id, rows, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/v1/devices/%d/poller-rows", d.ID)
+	if _, b := e.do(tv, "GET", path, nil); !strings.Contains(string(b), `"sfp1"`) {
+		t.Fatalf("assigned: %s", b)
+	}
+	if code, b := e.do(adm, "PATCH", fmt.Sprintf("/api/v1/pollers/%d", id), map[string]any{"scope": map[string]any{"device_ids": []int64{other.ID}}}); code != 200 {
+		t.Fatalf("reassign: %d %s", code, b)
+	}
+	if _, b := e.do(tv, "GET", path, nil); string(b) != "[]\n" && string(b) != "[]" {
+		t.Fatalf("unassigned poller still shows its table: %s", b)
 	}
 }

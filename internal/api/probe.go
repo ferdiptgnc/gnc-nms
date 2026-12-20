@@ -134,7 +134,8 @@ func (s *Server) snmpWalk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	s.audit(r, d.TenantID, "snmp.walk", fmt.Sprintf("device:%d %s %s", d.ID, d.Hostname, root))
+	// Staff-only entry (no tenant): customers never see OIDs or MIB names.
+	s.audit(r, 0, "snmp.walk", fmt.Sprintf("device:%d %s %s", d.ID, d.Hostname, root))
 	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
 	start := time.Now()
@@ -196,7 +197,7 @@ func (s *Server) pollerTest(w http.ResponseWriter, r *http.Request) {
 	if target == "" && len(p.Definition.Fields) > 0 {
 		target = p.Definition.Fields[0].OID
 	}
-	s.audit(r, d.TenantID, "poller.test", fmt.Sprintf("device:%d %s %s", d.ID, d.Hostname, target))
+	s.audit(r, 0, "poller.test", fmt.Sprintf("device:%d %s %s", d.ID, d.Hostname, target))
 	ctx, cancel := context.WithTimeout(r.Context(), probeTimeout)
 	defer cancel()
 	c, err := s.SNMP(ctx, d)

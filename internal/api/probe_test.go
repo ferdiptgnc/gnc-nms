@@ -193,3 +193,24 @@ func TestPollerTest(t *testing.T) {
 		t.Fatalf("poller.test audits = %d", n)
 	}
 }
+
+func TestProbeAuditHidesOIDsFromTenants(t *testing.T) {
+	e := probeEnv(t, ifFake)
+	d := e.device(e.tA.ID, "10.1.0.1")
+	_, adm := e.user("root@gnc.example", auth.RolePlatformAdmin, nil)
+	_, ta := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+	if code, b := e.do(adm, "POST", fmt.Sprintf("/api/v1/devices/%d/snmp/walk", d.ID), map[string]any{"oid": "IF-MIB::ifDescr"}); code != 200 {
+		t.Fatalf("walk: %d %s", code, b)
+	}
+	def := map[string]any{"table": ".1.3.6.1.2.1.2.2.1", "fields": []map[string]any{{"name": "name", "oid": ".2", "type": "text"}}}
+	if code, b := e.do(adm, "POST", "/api/v1/pollers/test", map[string]any{"device_id": d.ID, "kind": "table", "definition": def}); code != 200 {
+		t.Fatalf("test: %d %s", code, b)
+	}
+	code, b := e.do(ta, "GET", "/api/v1/audit", nil)
+	if code != 200 {
+		t.Fatalf("tenant audit: %d %s", code, b)
+	}
+	if strings.Contains(string(b), ".1.3.6.1") || strings.Contains(string(b), "IF-MIB") {
+		t.Fatalf("tenant audit shows an OID: %s", b)
+	}
+}

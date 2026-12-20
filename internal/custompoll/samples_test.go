@@ -91,6 +91,19 @@ func TestSamplesRowCap(t *testing.T) {
 	}
 }
 
+func TestSamplesRowCapWithoutGraphIsNotLimited(t *testing.T) {
+	r := tableResult(250, func(i int) any { return fmt.Sprintf("q%d", i) })
+	p := countedTable()
+	p.Definition.Graph = nil
+	out, limited := Samples(sampleDevice(), p, r, sampleAt, NewBudget(10000))
+	if limited {
+		t.Error("a table without graph fields drops no series, so it is not limited")
+	}
+	if len(out) != 1 {
+		t.Errorf("samples = %d, want only the row count", len(out))
+	}
+}
+
 func TestSamplesBudget(t *testing.T) {
 	r := tableResult(30, func(i int) any { return "x" })
 	p := opticalPoller(2000)

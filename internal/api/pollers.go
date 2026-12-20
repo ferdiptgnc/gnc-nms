@@ -458,6 +458,11 @@ func (s *Server) devicePollerRows(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	d, err := s.Store.Devices.Get(r.Context(), p.Scope, id)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
 	snaps, err := s.Store.Pollers.DeviceSnapshot(r.Context(), p.Scope, id)
 	if err != nil {
 		s.storeFail(w, err)
@@ -475,8 +480,8 @@ func (s *Server) devicePollerRows(w http.ResponseWriter, r *http.Request) {
 	out := []pollerRowsView{}
 	for _, sn := range snaps {
 		pl, ok := byID[sn.PollerID]
-		if !ok {
-			continue
+		if !ok || !pl.Enabled || !custompoll.Matches(pl.Scope, d) {
+			continue // rows left from before the poller stopped running here
 		}
 		v := pollerRowsView{DevicePoller: devicePoller(pl), Rows: make([]store.PollerRow, 0, len(sn.Rows))}
 		for _, row := range sn.Rows { // only the fields a viewer may see
