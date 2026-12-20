@@ -30,6 +30,11 @@ yang dipakai hanya fakta OID vendor.
   error, CPU, memori, suhu, tegangan, sesi FortiGate.
 - Grafik per perangkat dan per port dengan preset 1 jam sampai 30 hari,
   seret untuk memperbesar, waktu dalam WIB.
+- Poller SNMP buatan sendiri (tim GNC): ambil nilai tunggal atau tabel dari
+  OID apa pun, dengan rumus, daftar nilai enum, uji langsung di perangkat,
+  SNMP walk, dan MIB yang bisa diunggah. Hasilnya tampil sebagai grafik dan
+  tab Tabel di halaman perangkat (riwayat 30 hari) dan bisa dipakai di aturan
+  alert "Nilai poller".
 - Alert dengan anti-alert-palsu dan notifikasi Telegram, WhatsApp, e-mail, webhook.
 - Antarmuka berbahasa Indonesia (bisa diganti ke Inggris per pengguna).
 - Log audit untuk setiap perubahan konfigurasi.
@@ -101,6 +106,8 @@ Semua data pengembangan ada di `.dev/` (tidak masuk git).
 | `GNC_ADMIN_EMAIL`, `GNC_ADMIN_PASSWORD` | | | Admin platform pertama, dibuat hanya jika belum ada pengguna sama sekali |
 | `GNC_POLL_INTERVAL` | | `60s` | Interval polling |
 | `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
+| `GNC_CUSTOM_WORKERS` | | `8` | Jumlah sesi SNMP paralel untuk poller buatan sendiri (minimal 1) |
+| `GNC_POLLER_MAX_SERIES` | | `2000` | Batas seri metrik poller buatan sendiri per perangkat; baris tabel di atas batas tidak digrafikkan dan ditandai "dibatasi" (minimal 100) |
 | `GNC_NOTIFY_ALLOW_NETS` | | kosong | CIDR/alamat internal yang tetap boleh dihubungi kanal notifikasi (mis. gateway WhatsApp di LAN). Tanpa ini, webhook/WhatsApp/Telegram/e-mail ke alamat privat, loopback, link-local, dan CGNAT ditolak agar pelanggan tidak bisa menembak layanan internal server. Jika server memakai proxy HTTP privat, masukkan juga alamat proxy-nya. |
 
 Migrasi database berjalan otomatis saat server mulai; bisa juga dijalankan
@@ -111,7 +118,7 @@ terpisah dengan `gncnms migrate`.
 | Peran | Bisa melihat | Bisa mengubah |
 |---|---|---|
 | Admin platform | Semua pelanggan | Semua, termasuk pelanggan dan pengguna |
-| NOC GNC | Pelanggan yang ditugaskan | Menangani (ack) alert dan polling ulang; tidak mengubah konfigurasi |
+| NOC GNC | Pelanggan yang ditugaskan | Menangani (ack) alert, polling ulang, SNMP walk, dan poller SNMP untuk perangkat pelanggan yang ditugaskan; tidak mengubah konfigurasi lain |
 | Admin pelanggan | Pelanggannya sendiri | Perangkat, kredensial, aturan, kanal, dan pengguna pelanggannya |
 | Pemantau pelanggan | Pelanggannya sendiri | Tidak ada (hanya lihat) |
 
@@ -126,6 +133,8 @@ Ganti nilainya lalu jalankan `make build`.
 cmd/gncnms/          binary: perintah server dan migrate
 internal/api/        REST API, SSE, penyajian UI
 internal/poller/     polling ICMP/SNMP dan penjadwal
+internal/custompoll/ poller SNMP buatan sendiri: definisi, rumus, penjadwal
+internal/mib/        indeks MIB (bawaan dan unggahan) untuk nama OID
 internal/vendor/     deteksi dan driver per vendor
 internal/status/     mesin status (konfirmasi down, reboot, flapping, dependensi)
 internal/alerting/   mesin alert dan aturan

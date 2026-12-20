@@ -165,6 +165,22 @@ status on their label.
   same hue, 2px radius. No side borders.
 - **Alert titles** are shown without the leading emoji that chat messages
   carry (`plainTitle`).
+- **Poller form:** edited in place of the list (the field rows and the test
+  table do not fit a dialog), in three panels: the poller, its fields, where
+  it runs, then "Uji di perangkat". Each field row is a 4-column grid (name,
+  type, OID, unit) with the formula and, for enums, the value list on full
+  rows below, and the graph and hide checkboxes on the last row. Server
+  errors appear under the input they name (`field-err`, down colour, 12px).
+  Built-in pollers show the same form disabled, with "Salin dan ubah".
+- **Tabel block:** one panel per poller on the device page: name, "diperbarui
+  ... lalu", a warning-tinted "dibatasi" tag when rows were capped, a staff-only
+  error line, and a plain table of the visible fields (numbers right-aligned
+  with their unit, the row label in 600).
+- **Walk panel:** staff only, opened from "SNMP walk" in the device header as
+  an inline panel above the tabs (the OID, name, type and value table is too
+  wide for a dialog); each row offers "Buat poller dari baris ini".
+- **Neutral tag:** `.tag` uses the severity tag's shape in muted ink
+  ("bawaan"); `.tag-warn` and `.tag-down` reuse the status colours.
 - Empty, loading and error states are written as directions, not mood.
   An empty list says what to add and why, and carries the add button
   itself; the page-head button appears once the list has rows.
@@ -249,3 +265,5 @@ Known gaps, accepted for now:
   `.dot` styles removed. Slop audit filled in.
 - 2026-12-21: rail made a full-height grid column with sticky contents;
   device names in the device list no longer wrap.
+- 2026-12-21: SNMP pollers (stage 1a): poller form, Tabel blocks, walk
+  panel and the neutral tag added; radios share the checkbox size.

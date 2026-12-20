@@ -1,6 +1,7 @@
 // UI smoke test against a running dev stack (scripts/dev-stack.sh):
-// logs in, visits Dashboard, Devices, DeviceDetail and Alerts, saves
-// screenshots to .dev/screens/ and fails on console errors or if the
+// logs in, visits Dashboard, Devices, DeviceDetail (graphs, Tabel, ports),
+// Alerts and SNMP pollers, then checks what a customer viewer must not see;
+// saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
 //
 //   node scripts/ui-smoke.mjs [base-url]
@@ -50,8 +51,26 @@ try {
   await page.getByRole("link", { name: "mikrotik-edge-01" }).click();
   await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
   await page.locator(".chart").first().waitFor();
+  await page.locator(".metrics", { hasText: "Lease DHCP" }).waitFor({ timeout: 15000 });
   await page.waitForTimeout(1500);
   await shot("04-device-graphs");
+
+  // The demo pollers run every 60 s, so the first rows land within one
+  // interval of the stack starting.
+  const deadline = Date.now() + 90_000;
+  for (;;) {
+    const tab = page.getByRole("tab", { name: /Tabel/ });
+    if (await tab.count()) {
+      await tab.click();
+      const rows = await page.locator(".ptables").innerText();
+      if (rows.includes("sfp-sfpplus1") && rows.includes("sfp-sfpplus2")) break;
+    }
+    if (Date.now() > deadline) throw new Error("the Tabel tab never showed sfp-sfpplus1 and sfp-sfpplus2");
+    await page.waitForTimeout(5000);
+    await page.reload();
+    await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+  }
+  await shot("04b-device-tables");
 
   await page.getByRole("tab", { name: /Port/ }).click();
   await page.locator(".ports table tbody tr").first().waitFor();
@@ -64,6 +83,34 @@ try {
   await page.getByRole("heading", { name: "Alert" }).waitFor();
   await page.waitForTimeout(500);
   await shot("06-alerts");
+
+  await page.getByRole("link", { name: "Poller SNMP" }).click();
+  await page.getByRole("heading", { name: "Poller SNMP" }).waitFor();
+  await page.locator(".table-wrap table tbody tr").first().waitFor();
+  const pollers = await page.locator(".table-wrap table tbody").innerText();
+  const absent = ["Lease DHCP", "Optik SFP"].filter((n) => !pollers.includes(n));
+  if (absent.length) throw new Error(`poller list is missing ${absent.join(", ")}`);
+  await shot("06b-pollers");
+
+  // A customer viewer sees poller results but no poller admin or SNMP walk.
+  const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "id-ID" });
+  const vp = await viewer.newPage();
+  vp.on("console", (m) => m.type() === "error" && !expected(m) && errors.push(`console(viewer): ${m.text()} (${m.location().url})`));
+  vp.on("pageerror", (e) => errors.push(`pageerror(viewer): ${e.message}`));
+  await vp.goto(base);
+  await vp.getByLabel("E-mail").fill(process.env.GNC_VIEWER_EMAIL ?? "viewer@demo.local");
+  await vp.getByLabel("Kata sandi").fill(process.env.GNC_VIEWER_PASSWORD ?? "gnc-viewer-123");
+  await vp.getByRole("button", { name: "Masuk" }).click();
+  await vp.getByRole("heading", { name: "Ringkasan jaringan" }).waitFor();
+  if (await vp.getByRole("link", { name: "Poller SNMP" }).count()) throw new Error("a tenant viewer sees Poller SNMP in the menu");
+  await vp.getByRole("link", { name: "Perangkat", exact: true }).click();
+  await vp.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
+  await vp.locator(".table-wrap table tbody tr").first().waitFor();
+  await vp.getByRole("link", { name: "mikrotik-edge-01" }).click();
+  await vp.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+  await vp.locator(".chart").first().waitFor();
+  if (await vp.getByRole("button", { name: "SNMP walk" }).count()) throw new Error("a tenant viewer sees the SNMP walk button");
+  await vp.screenshot({ path: join(out, "08-viewer-device.png"), fullPage: true });
 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, storageState: await ctx.storageState() });
   const mp = await phone.newPage();
