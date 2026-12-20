@@ -2,6 +2,7 @@ package snmpx
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
 	"sort"
@@ -116,6 +117,22 @@ func (v Value) String() string {
 // Raw returns the raw octets of an OCTET STRING.
 func (v Value) Raw() []byte { return v.b }
 
+// Type names the value's wire kind: "int", "uint", "octets", "oid", or ""
+// when the agent returned no value.
+func (v Value) Type() string {
+	switch v.k {
+	case kInt:
+		return "int"
+	case kUint:
+		return "uint"
+	case kBytes:
+		return "octets"
+	case kOID:
+		return "oid"
+	}
+	return ""
+}
+
 // PDU is one variable binding.
 type PDU struct {
 	OID   string
@@ -126,6 +143,9 @@ type PDU struct {
 type Client interface {
 	Get(ctx context.Context, oids ...string) (map[string]Value, error)
 	Walk(ctx context.Context, root string) ([]PDU, error)
+	// WalkLimit walks root but stops after max values (max <= 0: no limit);
+	// truncated reports that the subtree held more.
+	WalkLimit(ctx context.Context, root string, max int) (pdus []PDU, truncated bool, err error)
 	Close() error
 }
 
@@ -331,6 +351,37 @@ func (c *gsClient) Walk(ctx context.Context, root string) ([]PDU, error) {
 	return out, nil
 }
 
+// errWalkFull stops a gosnmp walk once WalkLimit has collected enough.
+var errWalkFull = errors.New("snmpx: walk limit reached")
+
+func (c *gsClient) WalkLimit(ctx context.Context, root string, max int) ([]PDU, bool, error) {
+	c.g.Context = ctx
+	var out []PDU
+	truncated := false
+	fn := func(p gosnmp.SnmpPDU) error {
+		v := convert(p)
+		if !v.Exists() {
+			return nil
+		}
+		if max > 0 && len(out) >= max {
+			truncated = true
+			return errWalkFull
+		}
+		out = append(out, PDU{OID: Normalize(p.Name), Value: v})
+		return nil
+	}
+	var err error
+	if c.g.Version == gosnmp.Version1 {
+		err = c.g.Walk(Normalize(root), fn)
+	} else {
+		err = c.g.BulkWalk(Normalize(root), fn)
+	}
+	if err != nil && !errors.Is(err, errWalkFull) {
+		return nil, false, err
+	}
+	return out, truncated, nil
+}
+
 func (c *gsClient) Close() error {
 	if c.g.Conn != nil {
 		return c.g.Conn.Close()
@@ -371,6 +422,18 @@ func (f *Fake) Walk(_ context.Context, root string) ([]PDU, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return CompareOID(out[i].OID, out[j].OID) < 0 })
 	return out, nil
+}
+
+// WalkLimit implements Client.
+func (f *Fake) WalkLimit(ctx context.Context, root string, max int) ([]PDU, bool, error) {
+	out, err := f.Walk(ctx, root)
+	if err != nil {
+		return nil, false, err
+	}
+	if max > 0 && len(out) > max {
+		return out[:max], true, nil
+	}
+	return out, false, nil
 }
 
 // Close implements Client.
