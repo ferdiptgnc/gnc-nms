@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -203,6 +204,9 @@ func (s *Server) createRule(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !s.pollerRuleOK(w, r, in, nil) {
+		return
+	}
 	out, err := s.Store.Rules.Create(r.Context(), p.Scope, in)
 	if err != nil {
 		s.storeFail(w, err)
@@ -228,13 +232,32 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "JSON tidak valid")
+		return
+	}
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(body, &keys) != nil {
+		fail(w, http.StatusBadRequest, "JSON tidak valid")
+		return
+	}
 	in := cur
-	if !decode(w, r, &in) {
+	if _, ok := keys["params"]; ok {
+		// params is replaced whole: a key the client left out (such as the
+		// text value of a rule switched to a number) must not survive.
+		in.Params = store.RuleParams{}
+	}
+	if json.Unmarshal(body, &in) != nil {
+		fail(w, http.StatusBadRequest, "JSON tidak valid")
 		return
 	}
 	in.ID, in.TenantID = cur.ID, cur.TenantID
 	if err := alerting.Validate(in); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !s.pollerRuleOK(w, r, in, &cur) {
 		return
 	}
 	out, err := s.Store.Rules.Update(r.Context(), p.Scope, in)
@@ -245,6 +268,28 @@ func (s *Server) updateRule(w http.ResponseWriter, r *http.Request) {
 	s.rulesChanged(cur.TenantID)
 	s.audit(r, cur.TenantID, "rule.update", target("rule", out.ID, out.Name))
 	writeJSON(w, http.StatusOK, out)
+}
+
+// pollerRuleOK checks the poller and field of a poller_value rule when it
+// is created or when an update changes them; an unchanged rule whose
+// poller stopped running stays editable. It answers 400 and returns false
+// when the check fails.
+func (s *Server) pollerRuleOK(w http.ResponseWriter, r *http.Request, in store.Rule, cur *store.Rule) bool {
+	if in.Kind != "poller_value" {
+		return true
+	}
+	if cur != nil && cur.Kind == in.Kind && cur.Params.Poller == in.Params.Poller && cur.Params.Field == in.Params.Field {
+		return true
+	}
+	if err := s.checkPollerRule(r.Context(), in.TenantID, in.Params); err != nil {
+		if errors.Is(err, errPollerRuleField) {
+			fail(w, http.StatusBadRequest, err.Error())
+		} else {
+			s.storeFail(w, err)
+		}
+		return false
+	}
+	return true
 }
 
 func (s *Server) deleteRule(w http.ResponseWriter, r *http.Request) {

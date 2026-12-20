@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyDraft, emptyField, fieldError, fromPoller, metricItems, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, toPayload } from "./pollerData.ts";
+import { emptyDraft, emptyField, fieldError, fromPoller, hideField, metricItems, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, toPayload } from "./pollerData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -136,4 +136,21 @@ test("poller_value rules offer graph and enum fields, enum fields only with == a
 test("ruleCondition shows a poller_value rule as field, operator and value", () => {
   assert.equal(ruleCondition({ threshold: -25, for_seconds: 0, poller: "demo.optical", field: "rx_dbm", op: "<" }), "rx_dbm < -25");
   assert.equal(ruleCondition({ threshold: 0, for_seconds: 0, poller: "demo.optical", field: "status", op: "!=", value: "up" }), "status != up");
+});
+
+test("hiding a field stops its graph and frees the row label", () => {
+  const d = emptyDraft("table");
+  d.fields = [
+    { ...emptyField(), name: "name", oid: ".2", type: "text" },
+    { ...emptyField(), name: "rx", oid: ".10", type: "gauge", graph: true },
+  ];
+  d.label = "name";
+  const a = hideField(d, 1, true);
+  assert.equal(a.fields[1].hidden, true);
+  assert.equal(a.fields[1].graph, false);
+  assert.equal(a.label, "name");
+  const b = hideField(a, 0, true);
+  assert.equal(b.label, "");
+  assert.equal(d.fields[1].graph, true, "the draft passed in is not changed");
+  assert.equal(hideField(b, 1, false).fields[1].hidden, false);
 });

@@ -167,8 +167,10 @@ func validateDefinition(d store.PollerDefinition, table bool, errs Errors) {
 	if d.Label != "" {
 		if !table {
 			errs["definition.label"] = "label baris hanya untuk tabel"
-		} else if _, ok := byName[d.Label]; !ok {
+		} else if f, ok := byName[d.Label]; !ok {
 			errs["definition.label"] = fmt.Sprintf("field label %q tidak ada", d.Label)
+		} else if f.Hidden {
+			errs["definition.label"] = "field label tampil ke pelanggan, jadi tidak boleh disembunyikan"
 		}
 	}
 	for _, g := range d.Graph {
@@ -179,6 +181,10 @@ func validateDefinition(d store.PollerDefinition, table bool, errs Errors) {
 		}
 		if f.Type != TypeGauge && f.Type != TypeCounter {
 			errs["definition.graph"] = fmt.Sprintf("field %q bukan angka gauge atau counter", g)
+			break
+		}
+		if f.Hidden {
+			errs["definition.graph"] = fmt.Sprintf("field %q disembunyikan dari pelanggan, jadi tidak bisa digrafikkan", g)
 			break
 		}
 	}

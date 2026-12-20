@@ -4,7 +4,7 @@ import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { ErrorNote, Field, errText } from "./ui";
-import { FIELD_TYPES, emptyDraft, emptyField, fieldError, toPayload, type FieldDraft, type PollerDraft } from "./pollerData";
+import { FIELD_TYPES, emptyDraft, emptyField, fieldError, hideField, toPayload, type FieldDraft, type PollerDraft } from "./pollerData";
 
 const NUMERIC_OID = /^\.?\d+(\.\d+)*$/;
 const GRAPHABLE = new Set(["gauge", "counter"]);
@@ -184,7 +184,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                   <input type="radio" name="pf-label" checked={!v.label} onChange={() => set("label", "")} />
                   {t("po.labelNone")}
                 </label>
-                {v.fields.filter((f) => f.name.trim() && !f.formula.trim()).map((f) => (
+                {v.fields.filter((f) => f.name.trim() && !f.formula.trim() && !f.hidden).map((f) => (
                   <label key={f.name} className="check">
                     <input type="radio" name="pf-label" checked={v.label === f.name.trim()} onChange={() => set("label", f.name.trim())} />
                     <span className="mono">{f.name.trim()}</span>
@@ -257,14 +257,14 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                     </Field>
                   )}
                   <div className="pf-flags field-wide">
-                    {GRAPHABLE.has(f.type) && (
+                    {GRAPHABLE.has(f.type) && !f.hidden && (
                       <label className="check">
                         <input type="checkbox" checked={f.graph} onChange={(e) => setField(i, { graph: e.target.checked })} />
                         {t("po.fieldGraph")}
                       </label>
                     )}
                     <label className="check">
-                      <input type="checkbox" checked={f.hidden} onChange={(e) => setField(i, { hidden: e.target.checked })} />
+                      <input type="checkbox" checked={f.hidden} onChange={(e) => { const hidden = e.target.checked; setV((o) => hideField(o, i, hidden)); }} />
                       {t("po.fieldHidden")}
                     </label>
                     {v.fields.length > 1 && (

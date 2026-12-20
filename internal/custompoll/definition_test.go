@@ -81,6 +81,8 @@ func TestValidate(t *testing.T) {
 		{"label unknown", func(p *store.Poller) { p.Definition.Label = "nope" }, "definition.label"},
 		{"graph unknown", func(p *store.Poller) { p.Definition.Graph = []string{"nope"} }, "definition.graph"},
 		{"interval too long", func(p *store.Poller) { p.IntervalSeconds = 86401 }, "interval_seconds"},
+		{"graph on hidden", func(p *store.Poller) { p.Definition.Graph = []string{"rx"} }, "definition.graph"},
+		{"label hidden", func(p *store.Poller) { p.Definition.Fields[0].Hidden = true }, "definition.label"},
 	}
 	for _, c := range cases {
 		p := validTable()

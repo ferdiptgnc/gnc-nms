@@ -113,6 +113,19 @@ export function fromPoller(p: Partial<Poller>): PollerDraft {
   };
 }
 
+/**
+ * hideField sets whether field i is hidden from customers. A hidden field is
+ * never graphed and never names a row, since both show to customers.
+ */
+export function hideField(d: PollerDraft, i: number, hidden: boolean): PollerDraft {
+  const f = d.fields[i];
+  return {
+    ...d,
+    label: hidden && d.label === f.name.trim() ? "" : d.label,
+    fields: d.fields.map((g, j) => (j === i ? { ...g, hidden, graph: hidden ? false : g.graph } : g)),
+  };
+}
+
 /** fieldError returns the server's message for one form path, if any. */
 export function fieldError(errors: Record<string, string> | undefined, path: string): string | undefined {
   return errors?.[path];

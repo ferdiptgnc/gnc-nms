@@ -509,25 +509,64 @@ func (s *Server) devicePollerRows(w http.ResponseWriter, r *http.Request) {
 // availablePollers lists enabled pollers that run on at least one device of
 // the tenant picked with ?tenant=N (inside the caller's scope), for the alert
 // rule form.
-func (s *Server) availablePollers(w http.ResponseWriter, r *http.Request) {
-	devs, err := s.Store.Devices.List(r.Context(), viewScope(r), store.DeviceFilter{})
+// pollersFor lists the enabled pollers that run on at least one
+// non-disabled device in scope.
+func (s *Server) pollersFor(ctx context.Context, scope store.Scope) ([]store.Poller, error) {
+	devs, err := s.Store.Devices.List(ctx, scope, store.DeviceFilter{})
 	if err != nil {
-		s.storeFail(w, err)
-		return
+		return nil, err
 	}
-	ps, err := s.Store.Pollers.Enabled(r.Context())
+	ps, err := s.Store.Pollers.Enabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Poller
+	for _, p := range ps {
+		for _, d := range devs {
+			if !d.Disabled && custompoll.Matches(p.Scope, d) {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) availablePollers(w http.ResponseWriter, r *http.Request) {
+	ps, err := s.pollersFor(r.Context(), viewScope(r))
 	if err != nil {
 		s.storeFail(w, err)
 		return
 	}
 	out := []DevicePoller{}
 	for _, p := range ps {
-		for _, d := range devs {
-			if !d.Disabled && custompoll.Matches(p.Scope, d) {
-				out = append(out, devicePoller(p))
-				break
+		out = append(out, devicePoller(p))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// errPollerRuleField is returned when a poller_value rule names a poller
+// that does not run for the rule's customer, or a field the customer
+// cannot see or alert on.
+var errPollerRuleField = errors.New("pilih poller dan field yang tersedia untuk perangkat pelanggan ini")
+
+// checkPollerRule reports whether a poller_value rule of tenant tid names
+// an enabled poller running on one of the tenant's devices and a visible
+// field that is graphed or an enum.
+func (s *Server) checkPollerRule(ctx context.Context, tid int64, rp store.RuleParams) error {
+	ps, err := s.pollersFor(ctx, store.Scope{TenantIDs: []int64{tid}})
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if p.Key != rp.Poller {
+			continue
+		}
+		for _, f := range deviceFields(p) {
+			if f.Name == rp.Field && (f.Graph || f.Type == "enum") {
+				return nil
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	return errPollerRuleField
 }
