@@ -44,6 +44,8 @@ type Server struct {
 	Discover func(job store.DiscoveryJob)
 	// RulesChanged tells the alert engine to reload a tenant's rules.
 	RulesChanged func(tenantID int64)
+	// PollersChanged tells the custom-poll scheduler to rebuild its jobs.
+	PollersChanged func()
 
 	limiterOnce sync.Once
 	limiter     *loginLimiter
@@ -101,6 +103,15 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/devices/{id}/sensors", s.deviceSensors)
 			r.Get("/devices/{id}/events", s.deviceEvents)
 			r.Get("/devices/{id}/graph", s.deviceGraph)
+			r.Get("/devices/{id}/pollers", s.devicePollers)
+			r.Get("/devices/{id}/poller-rows", s.devicePollerRows)
+
+			r.Get("/pollers", s.listPollers)
+			r.Post("/pollers", s.createPoller)
+			r.Get("/pollers/available", s.availablePollers)
+			r.Patch("/pollers/{id}", s.updatePoller)
+			r.Delete("/pollers/{id}", s.deletePoller)
+			r.Post("/pollers/{id}/copy", s.copyPoller)
 
 			r.Get("/dashboard", s.dashboard)
 			r.Get("/events", s.listEvents)
