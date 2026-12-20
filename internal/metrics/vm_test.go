@@ -36,6 +36,26 @@ func TestWriteFormat(t *testing.T) {
 	}
 }
 
+func TestWriteEscapesLabelValues(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		w.WriteHeader(204)
+	}))
+	defer srv.Close()
+	err := NewVM(srv.URL).Write(context.Background(), []Sample{
+		{Name: "gnc_poller_value", Labels: map[string]string{"label": "a\"}\nb", "poller": "k"}, Value: 1, TS: time.UnixMilli(1)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `gnc_poller_value{label="a\"}\nb",poller="k"} 1 1` + "\n"
+	if body != want {
+		t.Fatalf("body:\n%s\nwant:\n%s", body, want)
+	}
+}
+
 func TestWriteReportsServerError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 	defer srv.Close()
