@@ -161,3 +161,31 @@ func TestHandleOutcomeLeavesPollerAlerts(t *testing.T) {
 		t.Fatalf("health poll closed the poller alert: %+v", as)
 	}
 }
+
+func TestReconcilePollersClosesAlertsOfDroppedPollers(t *testing.T) {
+	f := setup(t, weakRule, downRule)
+	ctx := context.Background()
+	f.eng.HandleCustom(ctx, f.custom(0, sfp("2", "sfp2", -27.5)))
+	f.eng.HandleOutcome(ctx, f.outcome(0, status.Down))
+	f.eng.HandleOutcome(ctx, f.outcome(10*time.Minute, status.Down))
+	before := f.open(t)
+	if len(before) != 2 {
+		t.Fatalf("setup: open %+v", before)
+	}
+	sent := f.rec.count()
+	// still assigned: nothing changes
+	f.eng.ReconcilePollers(ctx, map[int64]map[string]bool{f.dev.ID: {"demo.optical": true}}, f.t0.Add(11*time.Minute))
+	if as := f.open(t); len(as) != 2 {
+		t.Fatalf("assigned poller's alert closed: %+v", as)
+	}
+	// the poller no longer runs on the device: its alert closes silently,
+	// the device_down alert stays
+	f.eng.ReconcilePollers(ctx, map[int64]map[string]bool{}, f.t0.Add(12*time.Minute))
+	as := f.open(t)
+	if len(as) != 1 || strings.HasPrefix(as[0].Subject, "poller_value:") {
+		t.Fatalf("open after drop %+v", as)
+	}
+	if f.rec.count() != sent {
+		t.Fatalf("dispatches = %d, want %d (no resolve notice)", f.rec.count(), sent)
+	}
+}

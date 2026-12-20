@@ -246,6 +246,19 @@ func (s *Server) updatePoller(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
+	if pp.Key != nil && *pp.Key != cur.Key {
+		used, err := s.Store.Pollers.InUse(r.Context(), cur.ID, cur.Key)
+		if err != nil {
+			s.storeFail(w, err)
+			return
+		}
+		if used {
+			// Graph history and alert rules are keyed by the key.
+			msg := "key tidak bisa diganti: poller sudah berjalan atau dipakai aturan alert"
+			writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "fields": map[string]string{"key": msg}})
+			return
+		}
+	}
 	in := cur
 	pp.apply(&in)
 	in.UpdatedBy = &p.User.ID

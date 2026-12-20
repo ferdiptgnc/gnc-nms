@@ -184,6 +184,15 @@ func clearPollerData(ctx context.Context, x execer, pollerID int64) error {
 	return err
 }
 
+// InUse reports whether renaming the poller would orphan something keyed
+// by its key: a run's state on some device, or a poller_value alert rule.
+func (r *Pollers) InUse(ctx context.Context, id int64, key string) (bool, error) {
+	var used bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM poller_state WHERE poller_id=$1)
+		OR EXISTS (SELECT 1 FROM alert_rules WHERE kind='poller_value' AND params->>'poller' = $2)`, id, key).Scan(&used)
+	return used, err
+}
+
 // SetEnabled turns a poller (builtin included) on or off. Turning it off
 // clears its rows and state.
 func (r *Pollers) SetEnabled(ctx context.Context, id int64, on bool) (Poller, error) {

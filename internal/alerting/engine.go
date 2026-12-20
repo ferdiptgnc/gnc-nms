@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -178,6 +179,33 @@ func (e *Engine) HandleCustom(ctx context.Context, o custompoll.Outcome) {
 		for _, oa := range e.openFor(d.ID, func(oa openAlert, subject string) bool { return oa.ruleID == r.ID && !seen[subject] }) {
 			e.closeSilently(ctx, oa, at)
 		}
+	}
+}
+
+// ReconcilePollers closes, silently, every open poller_value alert whose
+// poller no longer runs on its device. active maps a device ID to the keys
+// of the pollers assigned to it now; the custom-poll scheduler reports it
+// on every rebuild, so alerts of a deleted, disabled or reassigned poller,
+// or of a disabled device, do not stay open forever.
+func (e *Engine) ReconcilePollers(ctx context.Context, active map[int64]map[string]bool, at time.Time) {
+	prefix := KindPollerValue + ":"
+	e.mu.Lock()
+	var stale []keyed
+	for k, oa := range e.open {
+		_, subject, _ := cutKey(k)
+		rest, ok := strings.CutPrefix(subject, prefix)
+		if !ok {
+			continue
+		}
+		_, rest, _ = strings.Cut(rest, ":") // device id
+		pollerKey, _, _ := strings.Cut(rest, ":")
+		if !active[oa.deviceID][pollerKey] {
+			stale = append(stale, keyed{oa, k})
+		}
+	}
+	e.mu.Unlock()
+	for _, oa := range stale {
+		e.closeSilently(ctx, oa, at)
 	}
 }
 

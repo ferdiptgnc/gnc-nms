@@ -336,3 +336,24 @@ func TestInvalidatePicksUpNewPoller(t *testing.T) {
 		t.Errorf("disabled poller still scheduled")
 	}
 }
+
+func TestRebuildReportsAssignments(t *testing.T) {
+	e := newEnv(t, 2000)
+	var got []map[int64]map[string]bool
+	e.s.d.OnAssign = func(a map[int64]map[string]bool) { got = append(got, a) }
+	d := e.device("10.0.0.1", nil)
+	e.device("10.0.0.2", func(x *store.Device) { x.Disabled = true })
+	p := e.poller(opticalPoller(2000), store.PollerScope{All: true})
+	e.tick()
+	if len(got) != 1 || len(got[0]) != 1 || !got[0][d.ID][p.Key] {
+		t.Fatalf("assignments %v, want only device %d running %s", got, d.ID, p.Key)
+	}
+	if _, err := e.st.Pollers.SetEnabled(context.Background(), p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Invalidate()
+	e.tick()
+	if len(got) != 2 || len(got[1]) != 0 {
+		t.Fatalf("after disable %v", got)
+	}
+}

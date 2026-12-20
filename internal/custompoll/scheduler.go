@@ -44,6 +44,9 @@ type Deps struct {
 	Now                func() time.Time
 	Rand               func() float64 // [0,1)
 	OnRun              func(Outcome)
+	// OnAssign receives, after every rebuild, the keys of the pollers
+	// assigned to each active device.
+	OnAssign func(active map[int64]map[string]bool)
 }
 
 type jobKey struct{ device, poller int64 }
@@ -154,14 +157,18 @@ func (s *Scheduler) rebuild(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	active := map[int64]map[string]bool{}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	next := make(map[jobKey]*job, len(s.jobs))
 	for _, d := range devs {
 		for _, p := range ps {
 			if !Matches(p.Scope, d) {
 				continue
 			}
+			if active[d.ID] == nil {
+				active[d.ID] = map[string]bool{}
+			}
+			active[d.ID][p.Key] = true
 			k := jobKey{d.ID, p.ID}
 			j, ok := s.jobs[k]
 			if !ok || j.poller.IntervalSeconds != p.IntervalSeconds {
@@ -178,6 +185,10 @@ func (s *Scheduler) rebuild(ctx context.Context, now time.Time) error {
 		}
 	}
 	s.jobs, s.builtAt, s.dirty = next, now, false
+	s.mu.Unlock()
+	if s.d.OnAssign != nil {
+		s.d.OnAssign(active)
+	}
 	return nil
 }
 
