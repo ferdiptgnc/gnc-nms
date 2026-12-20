@@ -28,24 +28,24 @@ export function Rules() {
     }
   };
 
+  const add = me?.can_edit && (
+    <button
+      type="button"
+      className="btn btn-primary"
+      onClick={() => setDraft({ tenant_id: tenant, name: "", kind: "cpu_high", threshold: 90, for_seconds: 300, severity: "warning", tags: "", enabled: true })}
+    >
+      {t("ru.add")}
+    </button>
+  );
+
   return (
     <div>
-      <PageHead title={t("ru.title")}>
-        {me?.can_edit && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setDraft({ tenant_id: tenant, name: "", kind: "cpu_high", threshold: 90, for_seconds: 300, severity: "warning", tags: "", enabled: true })}
-          >
-            {t("ru.add")}
-          </button>
-        )}
-      </PageHead>
+      <PageHead title={t("ru.title")}>{list.data?.length ? add : null}</PageHead>
       <ErrorNote error={list.error} onRetry={list.reload} />
       {!list.data ? (
         !list.error && <Loading />
       ) : list.data.length === 0 ? (
-        <Empty>{t("ru.empty")}</Empty>
+        <Empty action={add}>{t("ru.empty")}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">

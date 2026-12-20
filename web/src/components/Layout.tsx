@@ -85,7 +85,9 @@ export function Layout({ openAlerts }: { openAlerts: number }) {
       <div className="main">
         <div className="topbar">
           <button type="button" className="icon-btn menu-btn" aria-label={t("nav.menu")} aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span aria-hidden="true">☰</span>
+            <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">
+              <path d="M0 1h18M0 7h18M0 13h18" stroke="currentColor" strokeWidth="2" />
+            </svg>
           </button>
           <span className="topbar-brand">{productName}</span>
           <div className="topbar-right">

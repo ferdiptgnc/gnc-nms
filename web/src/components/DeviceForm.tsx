@@ -59,7 +59,7 @@ export function DeviceForm({ initial, editing, submitLabel, onSubmit, onCancel }
           </Field>
         )}
         <Field label={t("add.ip")}>
-          {(id) => <input id={id} required inputMode="decimal" autoComplete="off" value={v.ip} onChange={(e) => set("ip", e.target.value)} placeholder="10.10.0.1" />}
+          {(id) => <input id={id} className="mono" required inputMode="decimal" autoComplete="off" value={v.ip} onChange={(e) => set("ip", e.target.value)} placeholder="10.10.0.1" />}
         </Field>
         <Field label={t("add.hostname")} help={t("add.hostnameHelp")}>
           {(id) => <input id={id} value={v.hostname} onChange={(e) => set("hostname", e.target.value)} />}

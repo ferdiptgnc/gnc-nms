@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { ErrorNote, Field } from "../components/ui";
-import { logoMark, productName } from "../theme";
+import { productName } from "../theme";
 
 export function Login() {
   const { t, locale, setLocale } = useI18n();
@@ -26,16 +26,15 @@ export function Login() {
 
   return (
     <div className="login">
+      {/* The rack faceplate before sign-in: the product's label strip and a
+          row of unlit jacks. Nothing here pretends to be live status. */}
       <section className="login-side">
-        <span className="brand-mark big" aria-hidden="true">
-          {logoMark}
-        </span>
-        <p className="login-product">{productName}</p>
+        <span className="brand-mark big">{productName}</span>
         <p className="login-pitch">{t("app.pitch")}</p>
-        <div className="login-ribbon" aria-hidden="true">
-          <span style={{ flex: 46, background: "var(--led-up)" }} />
-          <span style={{ flex: 3, background: "var(--led-warning)" }} />
-          <span style={{ flex: 1, background: "var(--led-down)" }} />
+        <div className="login-jacks" aria-hidden="true">
+          {Array.from({ length: 8 }, (_, i) => (
+            <span key={i} className="jack" />
+          ))}
         </div>
       </section>
       <section className="login-main">

@@ -14,20 +14,22 @@ export function Credentials() {
   const [adding, setAdding] = useState(false);
   const [del, setDel] = useState<Credential | null>(null);
   const showTenant = isStaff && !tenant;
+  const add = me?.can_edit && (
+    <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+      {t("cr.add")}
+    </button>
+  );
+
   return (
     <div>
       <PageHead title={t("cr.title")} sub={t("cr.note")}>
-        {me?.can_edit && (
-          <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
-            {t("cr.add")}
-          </button>
-        )}
+        {list.data?.length ? add : null}
       </PageHead>
       <ErrorNote error={list.error} onRetry={list.reload} />
       {!list.data ? (
         !list.error && <Loading />
       ) : list.data.length === 0 ? (
-        <Empty>{t("cr.empty")}</Empty>
+        <Empty action={add}>{t("cr.empty")}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">

@@ -83,20 +83,20 @@ export function Channels() {
     }
   };
 
+  const add = me?.can_edit && (
+    <button type="button" className="btn btn-primary" onClick={() => setDraft({ tenant_id: tenant, kind: "telegram", name: "", enabled: true })}>
+      {t("ch.add")}
+    </button>
+  );
+
   return (
     <div>
-      <PageHead title={t("ch.title")}>
-        {me?.can_edit && (
-          <button type="button" className="btn btn-primary" onClick={() => setDraft({ tenant_id: tenant, kind: "telegram", name: "", enabled: true })}>
-            {t("ch.add")}
-          </button>
-        )}
-      </PageHead>
+      <PageHead title={t("ch.title")}>{list.data?.length ? add : null}</PageHead>
       <ErrorNote error={list.error} onRetry={list.reload} />
       {!list.data ? (
         !list.error && <Loading />
       ) : list.data.length === 0 ? (
-        <Empty>{t("ch.empty")}</Empty>
+        <Empty action={add}>{t("ch.empty")}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">

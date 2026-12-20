@@ -20,20 +20,20 @@ export function Tenants() {
     void refresh();
     toast(t("common.saved"));
   };
+  const add = admin && (
+    <button type="button" className="btn btn-primary" onClick={() => setDraft({ name: "", slug: "", down_after: 3 })}>
+      {t("te.add")}
+    </button>
+  );
+
   return (
     <div>
-      <PageHead title={t("te.title")}>
-        {admin && (
-          <button type="button" className="btn btn-primary" onClick={() => setDraft({ name: "", slug: "", down_after: 3 })}>
-            {t("te.add")}
-          </button>
-        )}
-      </PageHead>
+      <PageHead title={t("te.title")}>{list.data?.length ? add : null}</PageHead>
       <ErrorNote error={list.error} onRetry={list.reload} />
       {!list.data ? (
         !list.error && <Loading />
       ) : list.data.length === 0 ? (
-        <Empty>{t("te.empty")}</Empty>
+        <Empty action={add}>{t("te.empty")}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">

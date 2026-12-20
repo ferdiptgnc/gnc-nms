@@ -6,7 +6,7 @@ import { useLive } from "../live";
 import { useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
 import { fmtAgo, fmtDuration, fmtNum } from "../format";
-import { Empty, ErrorNote, Loading, PageHead, StatusBadge } from "../components/ui";
+import { Empty, ErrorNote, Led, Loading, PageHead, StatusBadge } from "../components/ui";
 
 const STATUSES = ["down", "unreachable", "flapping", "warning", "unknown", "up"];
 
@@ -49,7 +49,7 @@ export function Devices() {
           </button>
           {STATUSES.map((s) => (
             <button key={s} type="button" aria-pressed={status === s} className={status === s ? "on" : ""} onClick={() => setStatus(s)}>
-              <span className={`dot st-${s}`} aria-hidden="true" />
+              <Led status={s} />
               {t(`status.${s}` as Key)}
             </button>
           ))}
@@ -86,9 +86,10 @@ export function Devices() {
                     <Link to={`/devices/${d.id}`} className="strong">
                       {d.hostname}
                     </Link>
+                    {d.disabled && <span className="sub">{t("dash.disabled")}</span>}
                   </td>
                   {showTenant && <td>{d.tenant_name}</td>}
-                  <td className="num">{d.ip}</td>
+                  <td className="mono">{d.ip}</td>
                   <td>
                     {[d.vendor, d.model].filter(Boolean).join(" ") || "—"}
                     {d.version && <span className="sub">{d.os ? `${d.os} ${d.version}` : d.version}</span>}

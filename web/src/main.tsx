@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import "@fontsource/barlow/400.css";
 import "@fontsource/barlow/500.css";
 import "@fontsource/barlow/600.css";
@@ -11,7 +11,7 @@ import { I18nProvider, useI18n } from "./i18n";
 import { SessionProvider, useSession } from "./session";
 import { api, qs, type Dashboard as Dash } from "./api";
 import { useLive } from "./live";
-import { ToastProvider, Loading } from "./components/ui";
+import { Empty, ToastProvider, Loading } from "./components/ui";
 import { Layout } from "./components/Layout";
 import { Login } from "./pages/Login";
 import { Dashboard } from "./pages/Dashboard";
@@ -69,7 +69,20 @@ function App() {
         <Route path="tenants" element={role === "platform_admin" || role === "noc" ? <Tenants /> : <Navigate to="/" replace />} />
         <Route path="users" element={role === "platform_admin" || role === "tenant_admin" ? <Users /> : <Navigate to="/" replace />} />
         <Route path="profile" element={<Profile />} />
-        <Route path="*" element={<p className="empty">{t("app.notFound")}</p>} />
+        <Route
+          path="*"
+          element={
+            <Empty
+              action={
+                <Link to="/" className="btn">
+                  {t("app.backHome")}
+                </Link>
+              }
+            >
+              {t("app.notFound")}
+            </Empty>
+          }
+        />
       </Route>
     </Routes>
   );

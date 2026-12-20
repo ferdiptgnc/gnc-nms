@@ -2,7 +2,8 @@
 // exactly these keys (enforced by the type checker).
 export const id = {
   "app.pitch": "Pantau perangkat jaringan pelanggan GNC secara langsung: status, trafik, dan alert dalam satu layar.",
-  "app.notFound": "Halaman ini tidak ada.",
+  "app.notFound": "Halaman ini tidak ada. Alamatnya mungkin salah ketik atau sudah dipindah.",
+  "app.backHome": "Kembali ke ringkasan",
   "nav.monitor": "Pemantauan",
   "nav.settings": "Pengaturan",
   "nav.admin": "Administrasi",
@@ -220,7 +221,7 @@ export const id = {
   "ru.scopeTags": "Tag: {tags}",
   "ru.tags": "Hanya perangkat dengan tag",
   "ru.tagsHelp": "Kosongkan agar berlaku untuk semua perangkat.",
-  "ru.empty": "Belum ada aturan alert.",
+  "ru.empty": "Belum ada aturan alert. Buat aturan untuk ambang CPU, memori, suhu, atau port yang perlu diawasi.",
   "kind.device_down": "Perangkat down",
   "kind.port_down": "Port down",
   "kind.cpu_high": "CPU di atas (%)",
@@ -275,7 +276,7 @@ export const id = {
   "cr.privPass": "Kata sandi enkripsi",
   "cr.none": "Tidak ada",
   "cr.note": "Community dan kata sandi disimpan terenkripsi dan tidak pernah ditampilkan lagi.",
-  "cr.empty": "Belum ada kredensial SNMP.",
+  "cr.empty": "Belum ada kredensial SNMP. Simpan community v2c atau user v3 di sini, lalu pakai saat menambah perangkat.",
 
   "te.title": "Pelanggan",
   "te.add": "Tambah pelanggan",
@@ -284,7 +285,7 @@ export const id = {
   "te.slugHelp": "Huruf kecil, angka, tanda minus. Tidak bisa diubah.",
   "te.downAfter": "Dinyatakan down setelah (siklus gagal)",
   "te.created": "Dibuat",
-  "te.empty": "Belum ada pelanggan.",
+  "te.empty": "Belum ada pelanggan. Tambahkan pelanggan dulu, lalu daftarkan perangkatnya.",
 
   "us.title": "Pengguna",
   "us.add": "Tambah pengguna",

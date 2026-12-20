@@ -2,7 +2,8 @@ import type { id } from "./id";
 
 export const en = {
   "app.pitch": "Watch GNC customers' network devices live: status, traffic and alerts on one screen.",
-  "app.notFound": "This page does not exist.",
+  "app.notFound": "This page does not exist. The address may be mistyped or the page has moved.",
+  "app.backHome": "Back to the overview",
   "nav.monitor": "Monitoring",
   "nav.settings": "Settings",
   "nav.admin": "Administration",
@@ -220,7 +221,7 @@ export const en = {
   "ru.scopeTags": "Tags: {tags}",
   "ru.tags": "Only devices tagged",
   "ru.tagsHelp": "Leave empty to apply to every device.",
-  "ru.empty": "No alert rules yet.",
+  "ru.empty": "No alert rules yet. Create one for the CPU, memory, temperature or port thresholds you want watched.",
   "kind.device_down": "Device down",
   "kind.port_down": "Port down",
   "kind.cpu_high": "CPU above (%)",
@@ -275,7 +276,7 @@ export const en = {
   "cr.privPass": "Privacy password",
   "cr.none": "None",
   "cr.note": "Communities and passwords are stored encrypted and never shown again.",
-  "cr.empty": "No SNMP credentials yet.",
+  "cr.empty": "No SNMP credentials yet. Store a v2c community or a v3 user here, then pick it when you add a device.",
 
   "te.title": "Customers",
   "te.add": "Add customer",
@@ -284,7 +285,7 @@ export const en = {
   "te.slugHelp": "Lowercase letters, digits and dashes. Cannot be changed.",
   "te.downAfter": "Mark down after (failed cycles)",
   "te.created": "Created",
-  "te.empty": "No customers yet.",
+  "te.empty": "No customers yet. Add a customer first, then register its devices.",
 
   "us.title": "Users",
   "us.add": "Add user",

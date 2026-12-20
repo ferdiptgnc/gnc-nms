@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align } from "./chartData.ts";
+import { align, peakSeries, sparkPath } from "./chartData.ts";
 
 const every = (start, step, n, value = 1) => Array.from({ length: n }, (_, i) => [start + i * step, value]);
 
@@ -42,4 +42,30 @@ test("the break applies to every series of the chart", () => {
   assert.ok(gap > 0, "a null point is inserted one step after the last sample");
   assert.equal(inn[gap], null);
   assert.equal(out[gap], null);
+});
+
+test("peakSeries keeps the highest value at each time, in time order", () => {
+  const cpu1 = { label: "CPU 1", points: [[120, 5], [0, 10], [60, 30]] };
+  const cpu2 = { label: "CPU 2", points: [[0, 20], [60, 15], [180, 7]] };
+  assert.deepEqual(peakSeries([cpu1, cpu2]), [[0, 20], [60, 30], [120, 5], [180, 7]]);
+  assert.deepEqual(peakSeries([]), []);
+});
+
+test("sparkPath scales points into the box, highest value at the top", () => {
+  assert.equal(sparkPath([[0, 0], [50, 5], [100, 10]], 100, 22), "M0,21L50,11L100,1");
+});
+
+test("sparkPath breaks the line where samples stop for a while", () => {
+  const path = sparkPath([[0, 1], [60, 2], [120, 3], [900, 3], [960, 1]], 96, 22);
+  assert.equal(path.split("M").length - 1, 2);
+});
+
+test("sparkPath draws a flat series across the middle, and nothing without data", () => {
+  assert.equal(sparkPath([[0, 4], [60, 4]], 60, 22), "M0,11L60,11");
+  assert.equal(sparkPath([], 60, 22), "");
+});
+
+test("sparkPath places samples within the requested time window", () => {
+  // Data for the last quarter of the window only: the line starts at 3/4 of the width.
+  assert.equal(sparkPath([[750, 0], [1000, 10]], 100, 22, [0, 1000]), "M75,21L100,1");
 });

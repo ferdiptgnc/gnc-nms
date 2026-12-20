@@ -7,6 +7,7 @@ import { useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
 import { fmtDuration, fmtTime, since } from "../format";
 import { Empty, ErrorNote, Loading, PageHead, SevBadge, Tabs, errText, useToast } from "../components/ui";
+import { plainTitle } from "./dashboardData";
 
 type View = "active" | "history";
 
@@ -65,16 +66,17 @@ export function Alerts() {
                     <SevBadge sev={a.severity} />
                   </td>
                   <td>
-                    {a.device_id ? <Link to={`/devices/${a.device_id}`}>{a.title}</Link> : a.title}
-                    {a.details && <span className="sub">{a.details}</span>}
+                    {a.device_id ? <Link to={`/devices/${a.device_id}`}>{plainTitle(a.title)}</Link> : plainTitle(a.title)}
+                    {/* The body's later lines repeat the customer and time columns. */}
+                    {a.details && <span className="sub">{a.details.split("\n", 1)[0]}</span>}
                   </td>
-                  {showTenant && <td>{a.tenant_name}</td>}
+                  {showTenant && <td className="nowrap">{a.tenant_name}</td>}
                   <td>
                     {t(`al.state.${a.state}` as Key)}
                     {a.acked_by_email && <span className="sub">{t("al.ackedBy", { who: a.acked_by_email })}</span>}
                   </td>
-                  <td>{fmtTime(a.started_at, locale)}</td>
-                  <td className="r num">{fmtDuration(since(a.started_at, a.resolved_at), t)}</td>
+                  <td className="nowrap">{fmtTime(a.started_at, locale)}</td>
+                  <td className="r num nowrap">{fmtDuration(since(a.started_at, a.resolved_at), t)}</td>
                   <td className="r">
                     {a.state === "firing" && me?.can_ack && (
                       <button type="button" className="btn btn-small" onClick={() => void ack(a)}>

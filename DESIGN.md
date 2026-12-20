@@ -114,8 +114,18 @@ status on their label.
   filtered list) → the rack, full width → below it two balanced columns:
   left 7 "Perlu tindakan" (deduplicated per device) and "Port tersibuk",
   right 5 "Log kejadian" (consecutive identical events grouped).
+- Device detail: name, status, IP and customer → the facts as a spec
+  plate (label over value, ruled top and bottom, no cell boxes) → tabs.
+  The graphs tab lists every metric with its latest value and a sparkline
+  on the left (264px) and draws one wide chart of the picked metric on the
+  right, instead of a grid of identical chart cards.
+- Login: the left half is rack material with the product's label strip,
+  one sentence about the product and a row of unlit jacks; the right half
+  is the form. No status is shown before sign-in.
 - Sections are separated by rules and whitespace, not by cards.
-- Mobile: the rack wraps its ports; columns stack in the order above.
+- Mobile: the rack wraps its ports; columns stack in the order above; the
+  metric list folds into two columns above the chart; the label strip moves
+  from the hidden rail into the top bar (charcoal strip, light text).
 
 ## Components and states
 
@@ -133,6 +143,14 @@ status on their label.
 - **Event log line:** time, an LED for the state the event moved the
   device into (hollow for neutral events such as reboots), the message,
   and the devices it happened to.
+- **Metric row:** metric name, latest value (tabular), and a sparkline of
+  the peak across the selected time range, scaled to that range so recent
+  data sits at the right end, as in the chart. The picked row takes the
+  chart's surface and joins it like a tab; its name turns ink 600 and its
+  sparkline accent. Unpicked rows sit on `sunken`. `aria-pressed` marks the
+  picked row.
+- **Facts:** `dt` 12px muted over `dd` 500; empty values show a muted "—".
+- **Port utilisation:** flat meter behind the percentage; amber from 80%.
 - **Led:** `<Led status>` 10px circle; never used without text or an
   accessible name.
 - **Buttons:** primary filled accent, secondary 1px outline, tertiary text.
@@ -145,6 +163,8 @@ status on their label.
 - **Alert titles** are shown without the leading emoji that chat messages
   carry (`plainTitle`).
 - Empty, loading and error states are written as directions, not mood.
+  An empty list says what to add and why, and carries the add button
+  itself; the page-head button appears once the list has rows.
 
 ## Motion
 
@@ -155,7 +175,8 @@ status on their label.
 ## Iconography
 
 No icon set. Status is the LED; navigation is words. The only glyphs are
-the LED, the chevron of the back link and the menu button on mobile.
+the LED, the chevron of the back link and the menu button on mobile (an
+inline three-line SVG, not a text glyph).
 
 ## Imagery and illustration
 
@@ -186,7 +207,29 @@ follows the rack left to right, top to bottom.
 
 ## Slop audit
 
-Pending — filled in after the dashboard and every page are converted.
+Checked on 2026-12-20 against every page (login, dashboard, devices,
+device detail with graphs, ports, sensors and events, add device, alerts,
+rules, channels, credentials, customers, users, profile) at 1440px and on
+an iPhone 13 viewport, and by grepping `web/src`.
+
+| Tell | Result |
+|---|---|
+| Emoji or text glyphs as icons | None. Alert titles strip the emoji chat messages carry; the menu button is an SVG. |
+| All-caps eyebrow labels, tracked-out labels | None. No `text-transform`; the only letter-spacing is 0.02em on the label strip. |
+| Middle-dot meta strings, "→" on links, "WORD — fragment" labels | None in UI strings. |
+| KPI triptych / big-number tiles | None. Totals are one sentence whose parts link to filtered lists. |
+| Uniform card grids | None. The seven identical chart cards on device detail were replaced by the metric list and one chart. |
+| Side-tab accent borders | None. The old event timeline with coloured left borders was removed; selection uses surface and weight. |
+| Drop shadows, gradient washes | None. Box-shadows left are focus rings and the LED glow on the dark faceplate; gradients only draw the jack contacts, the empty-chart grid and the reduced-motion flapping LED. |
+| Dashed "drop zone" empty states | None. Empty states use a solid rule and carry their action. |
+| Fake data as decoration | Removed. The login page's status ribbon (made-up up/warning/down shares) became a row of unlit jacks. |
+| Monospace for generic small labels | Mono is only for identifiers: IP, CIDR, interface names, serials, hostnames on rack labels. |
+| One radius everywhere | Two radii by role: 2px for tags, ports and labels; 4px for controls and panels. |
+
+Known gaps, accepted for now:
+
+- uPlot's legend keeps its own table layout and bold weight.
+- Dark mode is not built (see above).
 
 ## Changelog
 
@@ -195,3 +238,9 @@ Pending — filled in after the dashboard and every page are converted.
 - 2026-12-18: dashboard built. Link text moved to accentInk and warning
   text to #8C5D00 for contrast on page; neutral tokens added; active nav
   is a label strip instead of an LED.
+- 2026-12-20: every page converted. Device detail got the metric list
+  with sparklines and one wide chart; facts became a spec plate; port
+  utilisation turns amber from 80%. Empty states carry their action and
+  say what to add. Alert rows show only the first line of the alert body.
+  Login lost the fake status ribbon. Dead timeline, compact-table and
+  `.dot` styles removed. Slop audit filled in.

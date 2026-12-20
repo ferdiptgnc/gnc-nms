@@ -7,8 +7,10 @@ import { canEditTenant, useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
 import { fmtAgo, fmtBps, fmtDuration, fmtNum, fmtSpeed, fmtTime } from "../format";
 import { Chart, RangePicker, type RangeKey } from "../components/Chart";
+import { Metrics } from "../components/Metrics";
+import { eventLed, plainTitle } from "./dashboardData";
 import { DeviceForm, fromDevice } from "../components/DeviceForm";
-import { ConfirmDelete, Empty, ErrorNote, Loading, Modal, StatusBadge, Tabs, errText, useToast } from "../components/ui";
+import { ConfirmDelete, Empty, ErrorNote, Led, Loading, Modal, StatusBadge, Tabs, errText, reasonText, useToast } from "../components/ui";
 
 type Tab = "graphs" | "ports" | "sensors" | "events";
 
@@ -21,6 +23,7 @@ export function DeviceDetail() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get("tab") as Tab) || "graphs";
   const [range, setRange] = useState<RangeKey>("24h");
+  const [metric, setMetric] = useState("");
   const [polling, setPolling] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -64,20 +67,24 @@ export function DeviceDetail() {
     }
   };
 
-  const facts: [Key, string][] = [
+  const facts: [Key, string, string?][] = [
     ["det.vendor", d.vendor],
     ["det.model", d.model],
     ["det.os", [d.os, d.version].filter(Boolean).join(" ")],
-    ["det.serial", d.serial],
-    ["det.uptime", d.uptime_s ? fmtDuration(d.uptime_s, t) : ""],
-    ["det.rtt", d.icmp_rtt_ms ? `${fmtNum(d.icmp_rtt_ms)} ms` : ""],
+    ["det.serial", d.serial, "mono"],
+    ["det.uptime", d.uptime_s ? fmtDuration(d.uptime_s, t) : "", "num"],
+    ["det.rtt", d.icmp_rtt_ms ? `${fmtNum(d.icmp_rtt_ms)} ms` : "", "num"],
     ["det.loss", d.last_polled_at ? `${fmtNum(d.icmp_loss * 100, 0)}%` : ""],
     ["det.lastPoll", d.last_polled_at ? `${fmtTime(d.last_polled_at, locale)} (${fmtAgo(d.last_polled_at, t)})` : t("common.never")],
     ["det.pollTime", d.last_poll_ms ? `${d.last_poll_ms} ms` : ""],
     ["det.location", d.location],
     ["det.tags", (d.tags ?? []).join(", ")],
   ];
-  const kinds = new Set((sensors.data ?? []).map((s) => s.kind));
+  const reported = new Set((sensors.data ?? []).map((s) => s.kind));
+  // Ping and poll duration exist for every device; the rest only when the device reports them.
+  const kinds = ["cpu", "memory", "rtt", "loss", "temperature", "voltage", "sessions", "poll"].filter((k) => ["rtt", "loss", "poll"].includes(k) || reported.has(k));
+  const picked = kinds.includes(metric) ? metric : kinds[0];
+  const why = reasonText(d.status_reason, t);
 
   return (
     <div>
@@ -89,13 +96,15 @@ export function DeviceDetail() {
           <h1>{d.hostname}</h1>
           <p className="dev-sub">
             <StatusBadge status={d.status} reason={d.status_reason} />
-            <span className="num">{d.ip}</span>
+            <span className="mono">{d.ip}</span>
             {isStaff && <span>{d.tenant_name}</span>}
-            {d.sys_name && d.sys_name !== d.hostname && <span>sysName {d.sys_name}</span>}
+            {d.sys_name && d.sys_name !== d.hostname && (
+              <span>
+                sysName <span className="mono">{d.sys_name}</span>
+              </span>
+            )}
           </p>
-          {d.status_reason && t(`reason.${d.status_reason}` as Key) !== `reason.${d.status_reason}` && (
-            <p className="dev-reason">{t(`reason.${d.status_reason}` as Key)}</p>
-          )}
+          {why && <p className="dev-reason">{why}</p>}
         </div>
         <div className="page-actions">
           {canPoll && (
@@ -117,10 +126,10 @@ export function DeviceDetail() {
       </header>
 
       <dl className="facts">
-        {facts.map(([k, v]) => (
+        {facts.map(([k, v, cls]) => (
           <div key={k}>
             <dt>{t(k)}</dt>
-            <dd className={k === "det.rtt" || k === "det.uptime" ? "num" : undefined}>{v || "—"}</dd>
+            <dd className={v ? cls : "muted"}>{v || "—"}</dd>
           </div>
         ))}
       </dl>
@@ -142,16 +151,7 @@ export function DeviceDetail() {
             <RangePicker value={range} onChange={setRange} />
             <span className="muted small">{t("chart.hint")}</span>
           </div>
-          <div className="chart-grid">
-            {kinds.has("cpu") && <Chart deviceId={id} kind="cpu" range={range} title={t("chart.cpu")} />}
-            {kinds.has("memory") && <Chart deviceId={id} kind="memory" range={range} title={t("chart.memory")} />}
-            <Chart deviceId={id} kind="rtt" range={range} title={t("chart.rtt")} />
-            <Chart deviceId={id} kind="loss" range={range} title={t("chart.loss")} />
-            {kinds.has("temperature") && <Chart deviceId={id} kind="temperature" range={range} title={t("chart.temperature")} />}
-            {kinds.has("voltage") && <Chart deviceId={id} kind="voltage" range={range} title={t("chart.voltage")} />}
-            {kinds.has("sessions") && <Chart deviceId={id} kind="sessions" range={range} title={t("chart.sessions")} />}
-            <Chart deviceId={id} kind="poll" range={range} title={t("chart.poll")} />
-          </div>
+          {sensors.data ? <Metrics deviceId={id} kinds={kinds} range={range} picked={picked} onPick={setMetric} /> : <Loading />}
         </section>
       )}
 
@@ -195,11 +195,16 @@ export function DeviceDetail() {
         ) : events.data.length === 0 ? (
           <Empty>{t("det.noEvents")}</Empty>
         ) : (
-          <ol className="timeline wide">
+          <ol className="log">
             {events.data.map((e) => (
-              <li key={e.id} className={`ev ev-${e.kind}`}>
-                <time className="num">{fmtTime(e.created_at, locale)}</time>
-                <span>{e.message}</span>
+              <li key={e.id}>
+                <time dateTime={e.created_at} title={fmtTime(e.created_at, locale)}>
+                  {fmtTime(e.created_at, locale, false)}
+                </time>
+                <p className="log-msg">
+                  <Led status={eventLed(e.kind)} />
+                  <span>{plainTitle(e.message)}</span>
+                </p>
               </li>
             ))}
           </ol>
@@ -270,19 +275,22 @@ function PortsTab({ deviceId, ports, error, range, setRange }: { deviceId: numbe
               return (
                 <tr key={p.id} className={p.if_index === sel ? "row-on" : undefined}>
                   <td>
-                    <button type="button" className="linkish" onClick={() => pick(p.if_index)} aria-pressed={p.if_index === sel}>
+                    <button type="button" className="linkish mono" onClick={() => pick(p.if_index)} aria-pressed={p.if_index === sel}>
                       {p.name || p.descr}
                     </button>
                   </td>
                   <td>{p.alias || "—"}</td>
                   <td>
-                    <span className={`pstat p-${st}`}>{t(`port.${st}` as Key)}</span>
+                    <span className={`status st-${st === "adminDown" ? "unknown" : st}`}>
+                      <Led status={st === "adminDown" ? "unknown" : st} />
+                      {t(`port.${st}` as Key)}
+                    </span>
                   </td>
                   <td className="r num">{fmtSpeed(p.speed_bps)}</td>
                   <td className="r num">{fmtBps(p.in_bps)}</td>
                   <td className="r num">{fmtBps(p.out_bps)}</td>
                   <td className="r">
-                    <span className="util" title={`${fmtNum(util)}%`}>
+                    <span className={util >= 80 ? "util hot" : "util"} title={`${fmtNum(util)}%`}>
                       <span className="util-bar" style={{ width: `${Math.min(100, util)}%` }} />
                       <span className="num">{fmtNum(util, util < 10 ? 1 : 0)}%</span>
                     </span>

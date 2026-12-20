@@ -28,7 +28,7 @@ export const kindFormat: Record<string, Fmt> = {
   poll: (v) => `${fmtNum(v, 0)} ms`,
 };
 
-const SPAN: Record<RangeKey, number> = { "1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
+export const SPAN: Record<RangeKey, number> = { "1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
 
 const ID_NAMES = {
   MMMM: ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"],

@@ -2,7 +2,6 @@
 // the product name and accent when GNC supplies its official identity;
 // nothing else in the UI hard-codes them.
 export const productName = "GNC NMS";
-export const logoMark = "GNC";
 
 export const colors = {
   page: "#EAEEF1", // app background (aluminium)

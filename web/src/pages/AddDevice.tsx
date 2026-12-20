@@ -100,7 +100,7 @@ function Discovery() {
               </Field>
             )}
             <Field label={t("add.cidr")} help={t("add.cidrHelp")} wide>
-              {(id) => <input id={id} required value={cidr} onChange={(e) => setCidr(e.target.value)} placeholder="10.10.0.0/24" autoComplete="off" />}
+              {(id) => <input id={id} className="mono" required value={cidr} onChange={(e) => setCidr(e.target.value)} placeholder="10.10.0.0/24" autoComplete="off" />}
             </Field>
             <fieldset className="field-wide checks">
               <legend>{t("add.creds")}</legend>

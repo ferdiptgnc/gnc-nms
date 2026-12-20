@@ -151,7 +151,7 @@ p {
 }
 .brand-mark.big {
   padding: 4px 12px;
-  font-size: 28px;
+  font-size: 26px;
 }
 
 .rail nav {
@@ -342,15 +342,19 @@ p {
   margin-bottom: 14px;
 }
 
+/* An empty list says what to do next and carries the action itself. */
 .empty {
   background: var(--surface);
-  border: 1px dashed var(--line);
+  border: 1px solid var(--line);
   border-radius: var(--r-panel);
-  padding: 32px;
+  padding: 24px;
   color: var(--muted);
   display: grid;
   gap: 14px;
   justify-items: start;
+}
+.empty p {
+  max-width: 60ch;
 }
 
 .note {
@@ -519,12 +523,8 @@ input[type="checkbox"] {
   background: var(--surface);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.seg .dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
 }
 
 .tabs {
@@ -733,15 +733,6 @@ input[type="checkbox"] {
 .st-unknown {
   --c: var(--st-unknown);
 }
-.seg .dot.st-up,
-.seg .dot.st-warning,
-.seg .dot.st-down,
-.seg .dot.st-flapping,
-.seg .dot.st-unreachable,
-.seg .dot.st-unknown {
-  background: var(--c);
-}
-
 /* Severity tag: the word in its own colour on a faint tint, no side bar. */
 .sev {
   --c: var(--sev-info);
@@ -760,20 +751,6 @@ input[type="checkbox"] {
 }
 .sev-warning {
   --c: var(--sev-warning);
-}
-
-.pstat {
-  font-size: 12px;
-  font-weight: 600;
-}
-.p-up {
-  color: var(--st-up);
-}
-.p-down {
-  color: var(--st-down);
-}
-.p-adminDown {
-  color: var(--muted);
 }
 
 .job {
@@ -829,23 +806,14 @@ input[type="checkbox"] {
 .table .r {
   text-align: right;
 }
-.table.compact td,
-.table.compact th {
-  padding: 7px 0;
-  background: none;
-}
-.table.compact td + td,
-.table.compact th + th {
-  padding-left: 12px;
-}
 .row-off td {
   color: var(--muted);
 }
 .row-on {
-  background: color-mix(in srgb, var(--accent) 8%, white);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
 .table tbody tr.row-on:hover {
-  background: color-mix(in srgb, var(--accent) 11%, white);
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
 }
 .al-resolved td {
   color: var(--muted);
@@ -862,6 +830,8 @@ input[type="checkbox"] {
   max-width: 320px;
 }
 
+/* Port utilisation: a flat meter with the figure on top. It turns amber
+   from 80%, the point where a link usually needs attention. */
 .util {
   position: relative;
   display: inline-flex;
@@ -869,8 +839,8 @@ input[type="checkbox"] {
   justify-content: flex-end;
   width: 92px;
   height: 20px;
-  padding-right: 4px;
-  border-radius: 4px;
+  padding-right: 5px;
+  border-radius: var(--r-tag);
   background: var(--lineSoft);
   overflow: hidden;
   font-size: 12px;
@@ -878,7 +848,10 @@ input[type="checkbox"] {
 .util-bar {
   position: absolute;
   inset: 0 auto 0 0;
-  background: color-mix(in srgb, var(--accent) 35%, white);
+  background: color-mix(in srgb, var(--accent) 30%, var(--surface));
+}
+.util.hot .util-bar {
+  background: color-mix(in srgb, var(--led-warning) 55%, var(--surface));
 }
 .util .num {
   position: relative;
@@ -929,7 +902,7 @@ input[type="checkbox"] {
   min-width: 240px;
   padding: 10px 24px 12px;
   background: var(--rack);
-  border-bottom: 1px solid #000;
+  border-bottom: 1px solid var(--jack);
   border-radius: var(--r-tag);
   color: var(--rackInk);
 }
@@ -1005,6 +978,9 @@ input[type="checkbox"] {
 @media (hover: hover) {
   .port:hover {
     background: color-mix(in srgb, var(--rackInk) 7%, transparent);
+  }
+  .metric:not(.on):hover {
+    background: var(--hover);
   }
 }
 .port:focus-visible {
@@ -1151,49 +1127,6 @@ input[type="checkbox"] {
   padding-left: 18px;
 }
 
-/* Timeline (device detail). */
-.timeline {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.timeline li {
-  display: grid;
-  grid-template-columns: 128px 1fr;
-  gap: 12px;
-  padding: 7px 0 7px 12px;
-  border-left: 2px solid var(--line);
-  font-size: 13px;
-}
-.timeline time {
-  color: var(--muted);
-  white-space: nowrap;
-}
-.timeline.wide {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
-  padding: 12px 20px;
-}
-.ev-status_change,
-.ev-down {
-  border-left-color: var(--st-down) !important;
-}
-.ev-up,
-.ev-recovered {
-  border-left-color: var(--st-up) !important;
-}
-.ev-reboot,
-.ev-flapping {
-  border-left-color: var(--st-flapping) !important;
-}
-.ev-discovered {
-  border-left-color: var(--accent) !important;
-}
-.ev-notify_failed {
-  border-left-color: var(--st-warning) !important;
-}
-
 /* ---------- device detail ---------- */
 
 .dev-head {
@@ -1221,20 +1154,16 @@ input[type="checkbox"] {
   color: var(--muted);
 }
 
+/* Device facts read like the spec plate on a chassis: label over value,
+   ruled top and bottom, no boxes around each cell. */
 .facts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 0;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 14px 32px;
   margin: 0 0 20px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
-  overflow: hidden;
-}
-.facts div {
-  padding: 12px 16px;
-  border-right: 1px solid var(--lineSoft);
-  border-bottom: 1px solid var(--lineSoft);
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 .facts dt {
   font-size: 12px;
@@ -1242,7 +1171,7 @@ input[type="checkbox"] {
 }
 .facts dd {
   margin: 2px 0 0;
-  font-weight: 600;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -1254,28 +1183,94 @@ input[type="checkbox"] {
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
-.chart-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
+/* A chart has no frame of its own; the panel it sits in provides one. */
 .chart {
   margin: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-panel);
-  padding: 14px 14px 8px;
   min-width: 0;
 }
 .chart + .chart {
-  margin-top: 0;
-}
-.port-chart .chart + .chart {
-  margin-top: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--lineSoft);
 }
 .chart figcaption {
-  font-weight: 650;
-  margin: 0 0 8px 4px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+/* Device graphs: every metric listed with its latest value and a
+   sparkline, and one wide chart for the metric picked. The picked row
+   takes the chart's surface and joins it, like a tab. */
+.graphs {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+}
+.metrics {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--sunken);
+  border-right: 1px solid var(--line);
+  border-radius: var(--r-panel) 0 0 var(--r-panel);
+}
+.metrics li + li {
+  border-top: 1px solid var(--lineSoft);
+}
+.metric {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name value" "spark spark";
+  gap: 4px 12px;
+  width: 100%;
+  padding: 10px 14px 11px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.metric-name {
+  grid-area: name;
+  font-size: 13px;
+  color: var(--muted);
+}
+.metric-value {
+  grid-area: value;
+  font-weight: 500;
+}
+.spark {
+  grid-area: spark;
+  display: block;
+  width: 100%;
+  height: 22px;
+}
+.spark path {
+  fill: none;
+  stroke: var(--lineStrong);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+.metric.on {
+  position: relative;
+  width: calc(100% + 1px);
+  background: var(--surface);
+}
+.metric.on .metric-name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.metric.on .spark path {
+  stroke: var(--accent);
+}
+.metric:focus-visible {
+  border-radius: 0;
+}
+.graphs > .chart {
+  padding: 16px 18px 10px;
 }
 .chart-plot {
   width: 100%;
@@ -1311,11 +1306,7 @@ input[type="checkbox"] {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-panel);
-  padding: 16px;
-}
-.port-chart .chart {
-  border: 0;
-  padding: 0;
+  padding: 16px 18px 10px;
 }
 
 /* ---------- modal & toast ---------- */
@@ -1379,32 +1370,25 @@ input[type="checkbox"] {
 .login-side {
   background: var(--rack);
   color: var(--rackInk);
-  padding: 56px;
+  padding: 48px 56px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  gap: 18px;
-}
-.login-product {
-  color: #fff;
-  font-size: 40px;
-  font-weight: 760;
-  font-stretch: 125%;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
+  align-items: flex-start;
+  gap: 20px;
 }
 .login-pitch {
-  font-size: 17px;
-  max-width: 34ch;
+  margin-top: auto;
+  font-size: 18px;
+  line-height: 1.45;
+  max-width: 32ch;
 }
-.login-ribbon {
+.login-jacks {
   display: flex;
-  gap: 3px;
-  height: 12px;
-  max-width: 360px;
-  border-radius: 4px;
-  overflow: hidden;
-  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-self: stretch;
+  padding-top: 20px;
+  border-top: 1px solid color-mix(in srgb, var(--rackInk) 18%, transparent);
 }
 .login-main {
   display: grid;
@@ -1443,8 +1427,7 @@ input[type="checkbox"] {
 /* ---------- responsive ---------- */
 
 @media (max-width: 1100px) {
-  .dash-cols,
-  .chart-grid {
+  .dash-cols {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -1472,9 +1455,15 @@ input[type="checkbox"] {
   .topbar-brand {
     display: inline-flex;
   }
+  /* On a phone the rail is hidden, so the label strip moves to the topbar. */
   .topbar-brand {
-    font-weight: 700;
-    font-stretch: 112%;
+    padding: 1px 7px;
+    border-radius: var(--r-tag);
+    background: var(--rack);
+    color: var(--label);
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: 0.02em;
   }
   .topbar {
     padding: 0 12px;
@@ -1514,16 +1503,44 @@ input[type="checkbox"] {
   }
   .login {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
   .login-side {
-    padding: 32px 24px;
+    padding: 28px 24px;
   }
-  .login-product {
-    font-size: 30px;
+  .login-pitch {
+    margin-top: 0;
+    font-size: 16px;
   }
-  .timeline li {
+  .login-jacks {
+    display: none;
+  }
+  /* The metric list folds into two columns above the chart. */
+  .graphs {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--r-panel) var(--r-panel) 0 0;
+  }
+  .metrics li:nth-child(n + 3) {
+    border-top: 1px solid var(--lineSoft);
+  }
+  .metrics li:nth-child(2) {
+    border-top: 0;
+  }
+  .metrics li:nth-child(odd) {
+    border-right: 1px solid var(--lineSoft);
+  }
+  .metric.on {
+    width: 100%;
+  }
+  .graphs > .chart,
+  .port-chart {
+    padding: 14px 12px 8px;
   }
 }
 
