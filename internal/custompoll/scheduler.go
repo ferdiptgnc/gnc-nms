@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gncnms/internal/poller"
+	"gncnms/internal/snmpx"
 	"gncnms/internal/status"
 	"gncnms/internal/store"
 )
@@ -294,6 +295,24 @@ func (s *Scheduler) RunDevice(ctx context.Context, d store.Device, ps []store.Po
 	return outs
 }
 
+// DialDevice opens an SNMP session to a device with its stored credential,
+// on its SNMP port (161 when unset), with the per-request timeout custom
+// pollers use. The caller closes the client.
+func DialDevice(ctx context.Context, st *store.Store, dial poller.DialFunc, d store.Device) (snmpx.Client, error) {
+	if d.SNMPCredentialID == nil {
+		return nil, errors.New("perangkat tidak punya kredensial SNMP")
+	}
+	auth, err := st.Credentials.Reveal(ctx, *d.SNMPCredentialID)
+	if err != nil {
+		return nil, fmt.Errorf("kredensial SNMP: %w", err)
+	}
+	port := d.SNMPPort
+	if port == 0 {
+		port = 161
+	}
+	return dial(net.JoinHostPort(d.IP, strconv.Itoa(port)), auth, requestTimeout)
+}
+
 func (s *Scheduler) collect(ctx context.Context, d store.Device, ps []store.Poller) []RunResult {
 	fail := func(err error) []RunResult {
 		out := make([]RunResult, len(ps))
@@ -302,18 +321,7 @@ func (s *Scheduler) collect(ctx context.Context, d store.Device, ps []store.Poll
 		}
 		return out
 	}
-	if d.SNMPCredentialID == nil {
-		return fail(errors.New("perangkat tidak punya kredensial SNMP"))
-	}
-	auth, err := s.d.Store.Credentials.Reveal(ctx, *d.SNMPCredentialID)
-	if err != nil {
-		return fail(fmt.Errorf("kredensial SNMP: %w", err))
-	}
-	port := d.SNMPPort
-	if port == 0 {
-		port = 161
-	}
-	c, err := s.d.Dial(net.JoinHostPort(d.IP, strconv.Itoa(port)), auth, requestTimeout)
+	c, err := DialDevice(ctx, s.d.Store, s.d.Dial, d)
 	if err != nil {
 		return fail(err)
 	}

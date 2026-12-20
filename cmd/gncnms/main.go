@@ -19,9 +19,11 @@ import (
 	"gncnms/internal/api"
 	"gncnms/internal/auth"
 	"gncnms/internal/config"
+	"gncnms/internal/custompoll"
 	"gncnms/internal/db"
 	"gncnms/internal/discovery"
 	"gncnms/internal/metrics"
+	"gncnms/internal/mib"
 	"gncnms/internal/notify"
 	"gncnms/internal/poller"
 	"gncnms/internal/secret"
@@ -108,10 +110,28 @@ func server(ctx context.Context, log *slog.Logger) error {
 		return fmt.Errorf("load open alerts: %w", err)
 	}
 
+	holder := &mib.Holder{}
+	if srcs, err := st.Mibs.Sources(ctx); err != nil {
+		log.Warn("mib: load uploaded modules", "err", err)
+	} else {
+		for module, err := range holder.Rebuild(srcs) {
+			log.Warn("mib: module not loaded", "module", module, "err", err)
+		}
+	}
+	csched := custompoll.NewScheduler(custompoll.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Log: log,
+		Workers: cfg.CustomWorkers, MaxSeries: cfg.PollerMaxSeries,
+		OnRun: func(o custompoll.Outcome) { engine.HandleCustom(ctx, o) }})
+
 	sched := poller.NewScheduler(poller.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Ping: poller.NewICMP(), Log: log},
 		cfg.PollInterval, cfg.PollWorkers)
 	sched.OnResult = func(o poller.Outcome) {
 		engine.HandleOutcome(ctx, o)
+		// Custom pollers are assigned by vendor and model, which the first
+		// successful poll fills in: reassign now instead of at the next
+		// periodic rebuild.
+		if o.Result.SNMPOK && (o.Result.Identity.Vendor != o.Device.Vendor || o.Result.Identity.Model != o.Device.Model) {
+			csched.Invalidate()
+		}
 		if len(o.Events) > 0 || o.Device.Status != o.State.Status {
 			hub.Publish(api.Event{Type: "device", TenantID: o.Device.TenantID, Data: map[string]any{
 				"id": o.Device.ID, "hostname": o.Device.Hostname, "ip": o.Device.IP,
@@ -131,18 +151,25 @@ func server(ctx context.Context, log *slog.Logger) error {
 				}
 			}()
 		},
-		RulesChanged: engine.Invalidate,
+		RulesChanged:   engine.Invalidate,
+		PollersChanged: csched.Invalidate,
+		SNMP: func(ctx context.Context, d store.Device) (snmpx.Client, error) {
+			return custompoll.DialDevice(ctx, st, snmpx.Dial, d)
+		},
+		MIB: holder,
 	}
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 
 	go sched.Run(ctx)
+	go csched.Run(ctx)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = hs.Shutdown(sctx)
 	}()
-	log.Info("GNC NMS listening", "addr", cfg.Listen, "poll_interval", cfg.PollInterval, "workers", cfg.PollWorkers)
+	log.Info("GNC NMS listening", "addr", cfg.Listen, "poll_interval", cfg.PollInterval, "workers", cfg.PollWorkers,
+		"custom_workers", cfg.CustomWorkers)
 	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

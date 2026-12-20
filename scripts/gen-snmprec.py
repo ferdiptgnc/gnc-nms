@@ -15,6 +15,7 @@ ENT = ".1.3.6.1.2.1.47.1.1.1.1"
 HR_PROC = ".1.3.6.1.2.1.25.3.3.1.2"
 HR_STO = ".1.3.6.1.2.1.25.2.3.1"
 HR_RAM = ".1.3.6.1.2.1.25.2.1.2"
+OPT = ".1.3.6.1.4.1.14988.1.1.19.1.1"  # MIKROTIK-MIB mtxrOpticalEntry
 
 INT, STR, OID, C32, G32, TT, C64 = "2", "4", "6", "65", "66", "67", "70"
 
@@ -29,9 +30,12 @@ def counter(oid, tag, rate, initial):
 
 
 def wave(oid, tag, base, amp):
-    # gauge oscillating around base (period ~10 min)
+    # gauge oscillating around base (period ~10 min); snmpsim clamps at
+    # min (default 0) and adds initial (default min) to the value, so
+    # negative waves set their own floor and initial=0
+    floor = f",min={base - amp},initial=0" if base - amp < 0 else ""
     return (oid.lstrip("."), tag + ":numeric",
-            f"function=sin,rate=0.01,scale={amp},offset={base}")
+            f"function=sin,rate=0.01,scale={amp},offset={base}{floor}")
 
 
 def system(descr, objid, name, uptime_ticks):
@@ -131,6 +135,17 @@ VENDORS = {
         rec(".1.3.6.1.4.1.14988.1.1.4.4.0", STR, "7.14.3"),
         rec(".1.3.6.1.4.1.14988.1.1.7.3.0", STR, "HE108XXXXXX"),
         rec(".1.3.6.1.4.1.14988.1.1.7.9.0", STR, "CCR2004-16G-2S+"),
+        # custom poller demo: mtxrDHCPLeaseCount and mtxrOpticalTable
+        rec(".1.3.6.1.4.1.14988.1.1.6.1.0", G32, 17),
+        rec(OPT + ".2.1", STR, "sfp-sfpplus1"),
+        rec(OPT + ".2.2", STR, "sfp-sfpplus2"),
+        wave(OPT + ".6.1", INT, 41, 2),
+        wave(OPT + ".6.2", INT, 43, 2),
+        wave(OPT + ".9.1", INT, -2100, 100),
+        wave(OPT + ".9.2", INT, -2300, 100),
+        wave(OPT + ".10.1", INT, -7400, 200),
+        # constant and below -25 dBm so the demo alert is deterministic
+        rec(OPT + ".10.2", INT, -26500),
     ],
     "ruijie": system("Ruijie Full Gigabit Layer 3 Switch (S5750C-28GT4XS-H) By Ruijie Networks, "
                      "RGOS 11.4(1)B12P20", ".1.3.6.1.4.1.4881.1.1.10.1.268",
