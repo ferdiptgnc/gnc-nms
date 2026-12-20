@@ -214,3 +214,30 @@ func TestProbeAuditHidesOIDsFromTenants(t *testing.T) {
 		t.Fatalf("tenant audit shows an OID: %s", b)
 	}
 }
+
+func TestWalkShowsBinaryOctetsAsHex(t *testing.T) {
+	e := probeEnv(t, func() snmpx.Client {
+		return snmpx.NewFake(map[string]snmpx.Value{
+			".1.3.6.1.2.1.2.2.1.6.1": snmpx.Bytes([]byte{0x00, 0x0c, 0x29, 0xab, 0xcd, 0xef}),
+			".1.3.6.1.2.1.2.2.1.6.2": snmpx.Str("ether2"),
+			".1.3.6.1.2.1.2.2.1.6.3": snmpx.Bytes([]byte("sfp1\x00")),
+		})
+	})
+	d := e.device(e.tA.ID, "10.1.0.1")
+	_, adm := e.user("root@gnc.example", auth.RolePlatformAdmin, nil)
+	code, b := e.do(adm, "POST", fmt.Sprintf("/api/v1/devices/%d/snmp/walk", d.ID), map[string]any{"oid": ".1.3.6.1.2.1.2.2.1.6"})
+	var wr walkResp
+	_ = json.Unmarshal(b, &wr)
+	if code != 200 || len(wr.Rows) != 3 {
+		t.Fatalf("walk: %d %s", code, b)
+	}
+	if r := wr.Rows[0]; r.Type != "hex" || r.Value != "00 0C 29 AB CD EF" {
+		t.Errorf("binary row %+v", r)
+	}
+	if r := wr.Rows[1]; r.Type != "octets" || r.Value != "ether2" {
+		t.Errorf("text row %+v", r)
+	}
+	if r := wr.Rows[2]; r.Type != "octets" || r.Value != "sfp1" {
+		t.Errorf("text with a trailing NUL %+v", r)
+	}
+}

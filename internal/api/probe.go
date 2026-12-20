@@ -1,13 +1,18 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"gncnms/internal/custompoll"
+	"gncnms/internal/snmpx"
 	"gncnms/internal/store"
 )
 
@@ -153,7 +158,8 @@ func (s *Server) snmpWalk(w http.ResponseWriter, r *http.Request) {
 	rows := make([]walkRow, 0, len(pdus))
 	for _, p := range pdus {
 		name, _ := idx.Name(p.OID)
-		rows = append(rows, walkRow{OID: p.OID, Name: name, Type: p.Value.Type(), Value: p.Value.String()})
+		typ, text := walkValue(p.Value)
+		rows = append(rows, walkRow{OID: p.OID, Name: name, Type: typ, Value: text})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "truncated": truncated,
 		"duration_ms": time.Since(start).Milliseconds()})
@@ -234,4 +240,31 @@ func (s *Server) pollerTest(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "truncated": res.Truncated, "errors": errs,
 		"duration_ms": res.Duration.Milliseconds()})
+}
+
+// walkValue renders a walked value. An OCTET STRING that is not text (a MAC
+// address, a bitmap) is shown as hex bytes with type "hex"; trailing NULs
+// some agents append to text do not make it binary.
+func walkValue(v snmpx.Value) (typ, text string) {
+	if v.Type() != "octets" || printable(bytes.TrimRight(v.Raw(), "\x00")) {
+		return v.Type(), v.String()
+	}
+	raw := v.Raw()
+	parts := make([]string, len(raw))
+	for i, c := range raw {
+		parts[i] = fmt.Sprintf("%02X", c)
+	}
+	return "hex", strings.Join(parts, " ")
+}
+
+func printable(b []byte) bool {
+	if !utf8.Valid(b) {
+		return false
+	}
+	for _, r := range string(b) {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
+			return false
+		}
+	}
+	return true
 }
