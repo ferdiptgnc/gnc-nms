@@ -98,3 +98,24 @@ func TestRangeFor(t *testing.T) {
 		t.Fatal("unknown range must error")
 	}
 }
+
+// VictoriaMetrics rounds start and end down to a multiple of step when its
+// rollup cache may be used, which drops the newest partial step: up to 5
+// minutes on the 24-hour chart and 2 hours on the 30-day one.
+func TestRangeKeepsTheNewestPartialStep(t *testing.T) {
+	now := time.Unix(1700000250, 0)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("nocache") != "1" {
+			t.Errorf("query without nocache=1: %s", r.URL)
+		}
+		if q.Get("end") != "1700000250" {
+			t.Errorf("end = %s, want the unaligned 1700000250", q.Get("end"))
+		}
+		io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+	}))
+	defer srv.Close()
+	if _, err := NewVM(srv.URL).Range(context.Background(), Query{TenantID: 1, DeviceID: 1, Kind: "cpu", Start: now.Add(-24 * time.Hour), End: now, Step: 5 * time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+}

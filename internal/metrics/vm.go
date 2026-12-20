@@ -178,6 +178,10 @@ func (v *VM) Range(ctx context.Context, q Query) ([]Series, error) {
 			"start": {strconv.FormatInt(q.Start.Unix(), 10)},
 			"end":   {strconv.FormatInt(q.End.Unix(), 10)},
 			"step":  {strconv.Itoa(int(q.Step.Seconds()))},
+			// Without this VictoriaMetrics aligns start and end to step for
+			// its rollup cache and drops the newest partial step, so a chart
+			// lags by up to one step (2 hours on the 30-day range).
+			"nocache": {"1"},
 		}.Encode())
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
