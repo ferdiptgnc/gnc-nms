@@ -51,35 +51,39 @@ export function Layout({ openAlerts }: { openAlerts: number }) {
 
   return (
     <div className={open ? "shell nav-open" : "shell"}>
+      {/* The rail is a full-height column; its contents stay in view while
+          the page scrolls. */}
       <aside className="rail">
-        <div className="brand">
-          <span className="brand-mark">{productName}</span>
-        </div>
-        <nav aria-label={t("nav.menu")}>
-          {groups.map((g) => {
-            const items = g.items.filter((i) => i.show !== false);
-            if (!items.length) return null;
-            return (
-              <div className="nav-group" key={g.title}>
-                <p className="nav-title">{t(g.title)}</p>
-                {items.map((i) => (
-                  <NavLink key={i.to} to={i.to} end={i.to === "/"} className={({ isActive }) => (isActive ? "nav-link on" : "nav-link")}>
-                    <span>{t(i.key)}</span>
-                    {i.badge}
-                  </NavLink>
-                ))}
-              </div>
-            );
-          })}
-        </nav>
-        <div className="rail-foot">
-          <NavLink to="/profile" className="me-link">
-            <span className="me-name">{me.user.name || me.user.email}</span>
-            <span className="me-role">{t(`role.${role}` as Key)}</span>
-          </NavLink>
-          <button type="button" className="btn btn-rail" onClick={() => void logout()}>
-            {t("nav.logout")}
-          </button>
+        <div className="rail-inner">
+          <div className="brand">
+            <span className="brand-mark">{productName}</span>
+          </div>
+          <nav aria-label={t("nav.menu")}>
+            {groups.map((g) => {
+              const items = g.items.filter((i) => i.show !== false);
+              if (!items.length) return null;
+              return (
+                <div className="nav-group" key={g.title}>
+                  <p className="nav-title">{t(g.title)}</p>
+                  {items.map((i) => (
+                    <NavLink key={i.to} to={i.to} end={i.to === "/"} className={({ isActive }) => (isActive ? "nav-link on" : "nav-link")}>
+                      <span>{t(i.key)}</span>
+                      {i.badge}
+                    </NavLink>
+                  ))}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="rail-foot">
+            <NavLink to="/profile" className="me-link">
+              <span className="me-name">{me.user.name || me.user.email}</span>
+              <span className="me-role">{t(`role.${role}` as Key)}</span>
+            </NavLink>
+            <button type="button" className="btn btn-rail" onClick={() => void logout()}>
+              {t("nav.logout")}
+            </button>
+          </div>
         </div>
       </aside>
       <div className="main">

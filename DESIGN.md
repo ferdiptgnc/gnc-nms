@@ -108,7 +108,10 @@ status on their label.
 ## Layout and composition
 
 - Shell: charcoal rail (216px) in the same material as the faceplates;
-  thin top bar with the customer picker and the live LED.
+  thin top bar with the customer picker and the live LED. The rail is a
+  grid column that runs the full height of the page, with its menu and
+  account block sticky inside it; it is not `position: fixed`, which left
+  the charcoal short of the bottom in full-page captures.
 - Dashboard (12 columns): page title with a one-line status sentence
   ("1 perangkat down, 5 up, 1 alert terbuka" — each part links to its
   filtered list) → the rack, full width → below it two balanced columns:
@@ -244,3 +247,5 @@ Known gaps, accepted for now:
   say what to add. Alert rows show only the first line of the alert body.
   Login lost the fake status ribbon. Dead timeline, compact-table and
   `.dot` styles removed. Slop audit filled in.
+- 2026-12-21: rail made a full-height grid column with sticky contents;
+  device names in the device list no longer wrap.

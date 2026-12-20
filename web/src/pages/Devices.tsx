@@ -82,7 +82,7 @@ export function Devices() {
                   <td>
                     <StatusBadge status={d.status} reason={d.status_reason} />
                   </td>
-                  <td>
+                  <td className="nowrap">
                     <Link to={`/devices/${d.id}`} className="strong">
                       {d.hostname}
                     </Link>
