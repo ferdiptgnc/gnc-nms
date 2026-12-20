@@ -489,7 +489,8 @@ select:disabled {
   background: var(--sunken);
   color: var(--muted);
 }
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"] {
   width: 16px;
   height: 16px;
   min-height: 0;
@@ -1636,9 +1637,12 @@ input[type="checkbox"] {
   gap: 8px 16px;
   flex-wrap: wrap;
 }
-.pf-label .label {
+.pf-cap {
   font-size: 13px;
   font-weight: 600;
+}
+.pf .seg {
+  justify-self: start;
 }
 .pf-inline {
   min-height: 36px;
@@ -1671,5 +1675,54 @@ input[type="checkbox"] {
 @media (max-width: 720px) {
   .pf-field {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.ptables {
+  display: grid;
+  gap: 16px;
+}
+.ptable-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ptable-head h3 {
+  margin: 0;
+}
+.walk {
+  margin-bottom: 18px;
+}
+.walk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.walk-head h2 {
+  margin: 0;
+}
+.walk-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 0.6fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.walk-form > .btn {
+  margin-top: 23px;
+}
+.walk-rows {
+  max-height: 480px;
+  overflow: auto;
+}
+.walk-value {
+  max-width: 36ch;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .walk-form {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

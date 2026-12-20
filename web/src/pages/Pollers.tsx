@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, type Mib, type Poller } from "../api";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
@@ -6,14 +7,18 @@ import { useI18n } from "../i18n";
 import { fmtTime } from "../format";
 import { ConfirmDelete, Empty, ErrorNote, Loading, PageHead, Tabs, errText, useToast } from "../components/ui";
 import { PollerForm } from "../components/PollerForm";
-import { emptyDraft, fromPoller, scopeSummary, type PollerDraft } from "../components/pollerData";
+import { emptyDraft, fromPoller, prefillDraft, scopeSummary, type PollerDraft } from "../components/pollerData";
 
 type Editing = { poller?: Poller; draft: PollerDraft };
 
 export function Pollers() {
   const { t } = useI18n();
   const [tab, setTab] = useState<"pollers" | "mibs">("pollers");
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const [params, setParams] = useSearchParams();
+  // /pollers?new=1&oid=...&name=... comes from "Buat poller dari baris ini" in an SNMP walk.
+  const [editing, setEditing] = useState<Editing | null>(() =>
+    params.get("new") === "1" ? { draft: params.get("oid") ? prefillDraft(params.get("oid")!, params.get("name") ?? "") : emptyDraft("table") } : null,
+  );
   const list = useAsync(() => api.get<Poller[]>("/pollers"), []);
   const toast = useToast();
 
@@ -36,10 +41,14 @@ export function Pollers() {
           key={editing.poller?.id ?? "new"}
           poller={editing.poller}
           initial={editing.draft}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            if (params.has("new")) setParams({}, { replace: true });
+          }}
           onCopy={(p) => void copy(p)}
           onSaved={() => {
             setEditing(null);
+            if (params.has("new")) setParams({}, { replace: true });
             list.reload();
             toast(t("common.saved"));
           }}

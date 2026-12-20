@@ -28,6 +28,12 @@ export const kindFormat: Record<string, Fmt> = {
   poll: (v) => `${fmtNum(v, 0)} ms`,
 };
 
+/** metricFormat formats a value of a built-in kind, or of a poller field with its unit. */
+export function metricFormat(kind: string, unit?: string): Fmt {
+  if (unit !== undefined) return (v) => (unit ? `${fmtNum(v)} ${unit}` : fmtNum(v));
+  return kindFormat[kind] ?? ((v: number) => fmtNum(v));
+}
+
 export const SPAN: Record<RangeKey, number> = { "1h": 3600, "6h": 6 * 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
 
 const ID_NAMES = {
@@ -47,7 +53,10 @@ function wibFormat(locale: string, long: boolean) {
   return (ts: number) => f.format(new Date(ts * 1000));
 }
 
-export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: { deviceId: number; kind: string; range: RangeKey; ifIndex?: number; title?: string; height?: number }) {
+/** Chart draws one graph; params (from metricItems) replace kind and ifIndex as the query, and unit formats poller values. */
+export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, params, unit }: {
+  deviceId: number; kind: string; range: RangeKey; ifIndex?: number; title?: string; height?: number; params?: Record<string, string>; unit?: string;
+}) {
   const { t, locale } = useI18n();
   const box = useRef<HTMLDivElement>(null);
   const loadedAt = useRef(0);
@@ -55,11 +64,13 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: {
   const [state, setState] = useState<"loading" | "ok" | "empty" | "failed">("loading");
   const [series, setSeries] = useState<Series[]>([]);
 
+  const query = params ? qs({ ...params, range }) : qs({ kind, range, ifindex: ifIndex });
+
   useEffect(() => {
     let live = true;
     setState("loading");
     api
-      .get<Series[]>(`/devices/${deviceId}/graph${qs({ kind, range, ifindex: ifIndex })}`)
+      .get<Series[]>(`/devices/${deviceId}/graph${query}`)
       .then((s) => {
         if (!live) return;
         loadedAt.current = Math.floor(Date.now() / 1000);
@@ -70,12 +81,12 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: {
     return () => {
       live = false;
     };
-  }, [deviceId, kind, range, ifIndex]);
+  }, [deviceId, query]);
 
   useEffect(() => {
     const el = box.current;
     if (!el || state !== "ok") return;
-    const fmt = kindFormat[kind] ?? ((v: number) => fmtNum(v));
+    const fmt = metricFormat(kind, unit);
     const label = (l: string) => {
       const k = `chart.${l}` as Key;
       const s = t(k);
@@ -136,7 +147,7 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200 }: {
       plot.current?.destroy();
       plot.current = null;
     };
-  }, [series, state, kind, height, t, locale, range]);
+  }, [series, state, kind, unit, height, t, locale, range]);
 
   return (
     <figure className="chart">

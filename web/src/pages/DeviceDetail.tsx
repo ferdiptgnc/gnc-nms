@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, type Device, type Event, type Port, type Sensor } from "../api";
+import { api, type Device, type DevicePoller, type Event, type PollerRowsView, type Port, type Sensor } from "../api";
 import { useAsync } from "../hooks";
 import { useLive } from "../live";
 import { canEditTenant, useSession } from "../session";
@@ -8,11 +8,14 @@ import { useI18n, type Key } from "../i18n";
 import { fmtAgo, fmtBps, fmtDuration, fmtNum, fmtSpeed, fmtTime } from "../format";
 import { Chart, RangePicker, type RangeKey } from "../components/Chart";
 import { Metrics } from "../components/Metrics";
+import { PollerTables } from "../components/PollerTables";
+import { WalkPanel } from "../components/WalkPanel";
+import { metricItems } from "../components/pollerData";
 import { eventLed, plainTitle } from "./dashboardData";
 import { DeviceForm, fromDevice } from "../components/DeviceForm";
 import { ConfirmDelete, Empty, ErrorNote, Led, Loading, Modal, StatusBadge, Tabs, errText, reasonText, useToast } from "../components/ui";
 
-type Tab = "graphs" | "ports" | "sensors" | "events";
+type Tab = "graphs" | "tables" | "ports" | "sensors" | "events";
 
 export function DeviceDetail() {
   const { t, locale } = useI18n();
@@ -27,15 +30,19 @@ export function DeviceDetail() {
   const [polling, setPolling] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [walking, setWalking] = useState(false);
 
   const dev = useAsync(() => api.get<Device>(`/devices/${id}`), [id]);
   const ports = useAsync(() => api.get<Port[]>(`/devices/${id}/ports`), [id]);
   const sensors = useAsync(() => api.get<Sensor[]>(`/devices/${id}/sensors`), [id]);
   const events = useAsync(() => api.get<Event[]>(`/devices/${id}/events?limit=100`), [id]);
+  const pollers = useAsync(() => api.get<DevicePoller[]>(`/devices/${id}/pollers`), [id]);
+  const tables = useAsync(() => api.get<PollerRowsView[]>(`/devices/${id}/poller-rows`), [id]);
   useLive(["device"], (e) => {
     if (e.data.id === id || e.data.device_id === id) {
       dev.reload();
       events.reload();
+      tables.reload();
     }
   });
 
@@ -83,7 +90,7 @@ export function DeviceDetail() {
   const reported = new Set((sensors.data ?? []).map((s) => s.kind));
   // Ping and poll duration exist for every device; the rest only when the device reports them.
   const kinds = ["cpu", "memory", "rtt", "loss", "temperature", "voltage", "sessions", "poll"].filter((k) => ["rtt", "loss", "poll"].includes(k) || reported.has(k));
-  const picked = kinds.includes(metric) ? metric : kinds[0];
+  const items = metricItems(kinds, pollers.data ?? [], t);
   const why = reasonText(d.status_reason, t);
 
   return (
@@ -107,6 +114,11 @@ export function DeviceDetail() {
           {why && <p className="dev-reason">{why}</p>}
         </div>
         <div className="page-actions">
+          {isStaff && (
+            <button type="button" className="btn" onClick={() => setWalking(true)} aria-expanded={walking}>
+              {t("wk.title")}
+            </button>
+          )}
           {canPoll && (
             <button type="button" className="btn btn-primary" onClick={pollNow} disabled={polling}>
               {polling ? t("det.polling") : t("det.pollNow")}
@@ -134,11 +146,14 @@ export function DeviceDetail() {
         ))}
       </dl>
 
+      {walking && <WalkPanel deviceId={id} onClose={() => setWalking(false)} />}
+
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
         items={[
           { id: "graphs", label: t("det.tab.graphs") },
+          ...(tables.data?.length ? [{ id: "tables" as const, label: t("det.tab.tables"), count: tables.data.length }] : []),
           { id: "ports", label: t("det.tab.ports"), count: ports.data?.length },
           { id: "sensors", label: t("det.tab.sensors"), count: sensors.data?.length },
           { id: "events", label: t("det.tab.events") },
@@ -151,9 +166,12 @@ export function DeviceDetail() {
             <RangePicker value={range} onChange={setRange} />
             <span className="muted small">{t("chart.hint")}</span>
           </div>
-          {sensors.data ? <Metrics deviceId={id} kinds={kinds} range={range} picked={picked} onPick={setMetric} /> : <Loading />}
+          {sensors.data ? <Metrics deviceId={id} items={items} range={range} picked={metric} onPick={setMetric} /> : <Loading />}
         </section>
       )}
+
+      {tab === "tables" &&
+        (tables.data ? <PollerTables views={tables.data} staff={isStaff} /> : tables.error ? <ErrorNote error={tables.error} onRetry={tables.reload} /> : <Loading />)}
 
       {tab === "ports" && <PortsTab deviceId={id} ports={ports.data} error={ports.error} range={range} setRange={setRange} />}
 

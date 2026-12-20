@@ -16,7 +16,7 @@ import (
 
 func pollerBody(key string, scope map[string]any) map[string]any {
 	return map[string]any{"key": key, "name": "Optik " + key, "kind": "table", "interval_seconds": 300,
-		"definition": map[string]any{"table": ".1.3.6.1.4.1.14988.1.1.19.1.1", "label": "name", "graph": []string{"rx_dbm"},
+		"definition": map[string]any{"table": ".1.3.6.1.4.1.14988.1.1.19.1.1", "label": "name", "graph": []string{"rx_dbm"}, "count": true,
 			"fields": []map[string]any{
 				{"name": "name", "oid": ".2", "type": "text", "mib": "MIKROTIK-MIB::mtxrOpticalName"},
 				{"name": "rx", "oid": ".10", "type": "gauge", "hidden": true},
@@ -230,7 +230,7 @@ func TestTenantSeesNoDefinition(t *testing.T) {
 		}
 	}
 	_, b = e.do(tv, "GET", fmt.Sprintf("/api/v1/devices/%d/pollers", d.ID), nil)
-	if !strings.Contains(string(b), `"enum_labels":["up","down"]`) || !strings.Contains(string(b), `"graph":true`) {
+	if !strings.Contains(string(b), `"enum_labels":["up","down"]`) || !strings.Contains(string(b), `"graph":true`) || !strings.Contains(string(b), `"count":true`) {
 		t.Fatalf("device pollers: %s", b)
 	}
 	_, b = e.do(tv, "GET", fmt.Sprintf("/api/v1/devices/%d/poller-rows", d.ID), nil)

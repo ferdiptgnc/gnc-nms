@@ -68,7 +68,7 @@ export interface Poller {
   assigned?: number; errors?: number;
 }
 export interface DeviceField { name: string; type: FieldType; unit: string; graph: boolean; enum_labels?: string[] }
-export interface DevicePoller { key: string; name: string; kind: PollerKind; label: string; fields: DeviceField[] }
+export interface DevicePoller { key: string; name: string; kind: PollerKind; label: string; count: boolean; fields: DeviceField[] }
 export interface PollerRow { idx: string; values: Record<string, unknown> }
 export interface PollerRowsView extends DevicePoller {
   rows: PollerRow[]; updated_at: string | null; limited: boolean; error: string;

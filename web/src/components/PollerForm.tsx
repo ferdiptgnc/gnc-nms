@@ -117,7 +117,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                 )}
               </Field>
               <div className="field">
-                <span className="label" id="pf-kind">{t("po.kind")}</span>
+                <span className="pf-cap" id="pf-kind">{t("po.kind")}</span>
                 <div className="seg" role="radiogroup" aria-labelledby="pf-kind">
                   {(["scalar", "table"] as const).map((k) => (
                     <button
@@ -179,7 +179,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
           <fieldset className="pf-set" disabled={readOnly}>
             {table && (
               <div className="pf-label" role="radiogroup" aria-label={t("po.label")}>
-                <span className="label">{t("po.label")}</span>
+                <span className="pf-cap">{t("po.label")}</span>
                 <label className="check">
                   <input type="radio" name="pf-label" checked={!v.label} onChange={() => set("label", "")} />
                   {t("po.labelNone")}

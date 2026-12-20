@@ -1,6 +1,6 @@
 // Pure helpers for the poller form: a flat, editable draft and the API
 // payload it becomes. Kept free of React so node --test can run them.
-import type { FieldType, Poller, PollerKind, PollerScope } from "../api";
+import type { DevicePoller, FieldType, Poller, PollerKind, PollerScope } from "../api";
 import type { Key } from "../i18n/id";
 
 export const FIELD_TYPES: FieldType[] = ["gauge", "counter", "text", "enum", "ip", "mac", "timeticks", "seconds"];
@@ -131,4 +131,38 @@ export function scopeSummary(s: PollerScope, t: T): string {
   if (!parts.length) return t("po.scopeNone");
   if (s.exclude_tenants?.length) parts.push(t("po.scopeExcept", { n: s.exclude_tenants.length }));
   return parts.join(", ");
+}
+
+/** A graph a device page can pick: the query parameters of /devices/{id}/graph. */
+export type MetricItem = { id: string; label: string; params: Record<string, string>; unit?: string };
+
+/** metricItems lists the built-in graphs first, then each poller's graph fields and its row count. */
+export function metricItems(builtin: string[], pollers: DevicePoller[], t: T): MetricItem[] {
+  const out: MetricItem[] = builtin.map((k) => ({ id: k, label: t(`chart.${k}` as Key), params: { kind: k } }));
+  for (const p of pollers) {
+    for (const f of p.fields) {
+      if (!f.graph) continue;
+      const counter = f.type === "counter";
+      out.push({
+        id: `poller:${p.key}:${f.name}`,
+        label: t("po.metric", { name: p.name, field: f.name }),
+        params: { kind: counter ? "poller_counter" : "poller", poller: p.key, field: f.name },
+        unit: counter ? `${f.unit}/s` : f.unit,
+      });
+    }
+    if (p.count) out.push({ id: `poller_rows:${p.key}`, label: t("po.rowCount", { name: p.name }), params: { kind: "poller_rows", poller: p.key } });
+  }
+  return out;
+}
+
+/** prefillDraft starts a single-value poller from a walked OID; name is its MIB name ("IF-MIB::ifDescr.3"), if known. */
+export function prefillDraft(oid: string, name: string): PollerDraft {
+  const d = emptyDraft("scalar");
+  const [head, ...suffix] = name.split(".");
+  // An instance suffix longer than a table index means the name is only a
+  // distant ancestor (the vendor MIB is not loaded): it says nothing about the value.
+  const object = suffix.length <= 4 ? head : "";
+  const field = (object.split("::").pop() ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "").slice(0, 32);
+  d.fields[0] = { ...emptyField(), oid, name: field, mib: object };
+  return d;
 }

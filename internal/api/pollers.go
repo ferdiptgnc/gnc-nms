@@ -378,6 +378,7 @@ type DevicePoller struct {
 	Name   string        `json:"name"`
 	Kind   string        `json:"kind"`
 	Label  string        `json:"label"` // field naming table rows, "" if none
+	Count  bool          `json:"count"` // the row count is graphed (kind poller_rows)
 	Fields []DeviceField `json:"fields"`
 }
 
@@ -416,7 +417,7 @@ func deviceFields(p store.Poller) []DeviceField {
 }
 
 func devicePoller(p store.Poller) DevicePoller {
-	return DevicePoller{Key: p.Key, Name: p.Name, Kind: p.Kind, Label: p.Definition.Label, Fields: deviceFields(p)}
+	return DevicePoller{Key: p.Key, Name: p.Name, Kind: p.Kind, Label: p.Definition.Label, Count: p.Definition.Count, Fields: deviceFields(p)}
 }
 
 func (s *Server) devicePollers(w http.ResponseWriter, r *http.Request) {

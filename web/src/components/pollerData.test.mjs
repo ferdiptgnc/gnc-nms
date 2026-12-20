@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyDraft, emptyField, fieldError, fromPoller, scopeSummary, toPayload } from "./pollerData.ts";
+import { emptyDraft, emptyField, fieldError, fromPoller, metricItems, prefillDraft, scopeSummary, toPayload } from "./pollerData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -77,4 +77,42 @@ test("scopeSummary says where a poller runs", () => {
   assert.equal(scopeSummary({ all: true }, t), "Semua perangkat");
   assert.equal(scopeSummary({ tags: ["hotspot"] }, t), "Tag hotspot");
   assert.equal(scopeSummary({ vendors: ["MikroTik"], exclude_tenants: [7] }, t), "Semua MikroTik, kecuali 1 pelanggan");
+});
+
+test("metricItems lists built-in graphs first, then poller fields and row counts", () => {
+  const pollers = [
+    {
+      key: "demo.optical", name: "Optik SFP", kind: "table", label: "name", count: true,
+      fields: [
+        { name: "name", type: "text", unit: "", graph: false },
+        { name: "rx_dbm", type: "gauge", unit: "dBm", graph: true },
+        { name: "rx_bytes", type: "counter", unit: "B", graph: true },
+        { name: "temp", type: "gauge", unit: "C", graph: false },
+      ],
+    },
+    { key: "demo.leases", name: "Lease DHCP", kind: "scalar", label: "", count: false, fields: [{ name: "leases", type: "gauge", unit: "", graph: true }] },
+  ];
+  const items = metricItems(["cpu", "rtt"], pollers, t);
+  assert.deepEqual(items.map((x) => x.label), ["CPU", "Latensi ping", "Optik SFP: rx_dbm", "Optik SFP: rx_bytes", "Optik SFP: jumlah baris", "Lease DHCP: leases"]);
+  assert.deepEqual(items[0].params, { kind: "cpu" });
+  assert.deepEqual(items[2].params, { kind: "poller", poller: "demo.optical", field: "rx_dbm" });
+  assert.equal(items[2].unit, "dBm");
+  assert.deepEqual(items[3].params, { kind: "poller_counter", poller: "demo.optical", field: "rx_bytes" });
+  assert.equal(items[3].unit, "B/s");
+  assert.deepEqual(items[4].params, { kind: "poller_rows", poller: "demo.optical" });
+  assert.equal(new Set(items.map((x) => x.id)).size, items.length);
+});
+
+test("prefillDraft turns a walked OID into a single-value poller", () => {
+  const d = prefillDraft(".1.3.6.1.4.1.14988.1.1.6.1.0", "mtxrDHCPLeaseCount.0");
+  assert.equal(d.kind, "scalar");
+  assert.equal(d.interval_seconds, 60);
+  assert.equal(d.fields[0].oid, ".1.3.6.1.4.1.14988.1.1.6.1.0");
+  assert.equal(d.fields[0].name, "mtxrdhcpleasecount");
+  assert.equal(prefillDraft(".1.3.6.1.2.1.1.3.0", "").fields[0].name, "");
+  assert.equal(prefillDraft(".1.3.6.1.2.1.2.2.1.2.3", "IF-MIB::ifDescr.3").fields[0].name, "ifdescr");
+  // A name that is only a distant ancestor (vendor MIB not loaded) says nothing about the value.
+  const far = prefillDraft(".1.3.6.1.4.1.14988.1.1.6.1.0", "SNMPv2-SMI::enterprises.14988.1.1.6.1.0");
+  assert.equal(far.fields[0].name, "");
+  assert.equal(far.fields[0].mib, "");
 });
