@@ -87,13 +87,23 @@ func Samples(d store.Device, p store.Poller, r RunResult, at time.Time, b *Budge
 			l["row"] = row.Index
 			if !table {
 				l["row"] = "0"
-			} else if text := labelText(row.Values[p.Definition.Label]); p.Definition.Label != "" && text != "" {
+			} else if text := RowLabel(p, row); text != "" {
 				l["label"] = text
 			}
 			out = append(out, metrics.Sample{Name: name, Labels: l, Value: v, TS: at})
 		}
 	}
 	return out, limited
+}
+
+// RowLabel is a table row's display label: the value of the definition's
+// label field, cleaned as for the label series label. "" for scalars, tables
+// without a label field and empty values.
+func RowLabel(p store.Poller, row Row) string {
+	if p.Kind != "table" || p.Definition.Label == "" {
+		return ""
+	}
+	return labelText(row.Values[p.Definition.Label])
 }
 
 // labelText renders a row label value as valid UTF-8 without control

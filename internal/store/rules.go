@@ -14,6 +14,13 @@ type RuleParams struct {
 	Threshold  float64 `json:"threshold"`
 	ForSeconds int     `json:"for_seconds"`
 	Ports      []int   `json:"ports,omitempty"` // optional ifIndex filter for port rules
+	// poller_value: the poller key, the field, the comparison and, for text
+	// (enum) comparisons with == or !=, the value compared instead of
+	// Threshold.
+	Poller string `json:"poller,omitempty"`
+	Field  string `json:"field,omitempty"`
+	Op     string `json:"op,omitempty"`
+	Value  string `json:"value,omitempty"`
 }
 
 // RuleScope limits a rule to devices; empty means every device of the tenant.

@@ -43,6 +43,7 @@ var kindLabel = map[string]string{
 	KindIfErrors:    "ERROR PORT",
 	KindICMPLoss:    "PACKET LOSS",
 	KindICMPRTTHigh: "LATENSI TINGGI",
+	KindPollerValue: "NILAI POLLER",
 }
 
 func severityIcon(sev string) string {

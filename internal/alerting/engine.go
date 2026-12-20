@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"gncnms/internal/custompoll"
 	"gncnms/internal/notify"
 	"gncnms/internal/poller"
 	"gncnms/internal/store"
@@ -34,8 +35,10 @@ type cachedRules struct {
 	at    time.Time
 }
 
-// Engine evaluates rules. HandleOutcome is safe for concurrent use across
-// devices (the scheduler never polls one device twice at once).
+// Engine evaluates rules. HandleOutcome and HandleCustom are safe for
+// concurrent use across devices (neither scheduler runs one device twice at
+// once); for one device they touch disjoint rules, poller_value rules being
+// HandleCustom's alone.
 type Engine struct {
 	st   *store.Store
 	send SendFunc
@@ -147,6 +150,34 @@ func (e *Engine) HandleOutcome(ctx context.Context, o poller.Outcome) {
 	// rules disabled, deleted or re-scoped away from this device close silently
 	for _, oa := range e.openFor(d.ID, func(oa openAlert, _ string) bool { return !applied[oa.ruleID] }) {
 		e.closeSilently(ctx, oa, at)
+	}
+}
+
+// HandleCustom evaluates the poller_value rules for one custom poller run on
+// one device. A failed run changes nothing; rows that vanished close their
+// alerts silently. Rules for other pollers are left alone.
+func (e *Engine) HandleCustom(ctx context.Context, o custompoll.Outcome) {
+	if o.Result.Err != nil {
+		return
+	}
+	d, at := o.Device, o.At
+	if at.IsZero() {
+		at = time.Now()
+	}
+	for _, r := range e.rulesFor(ctx, d.TenantID) {
+		if r.Kind != KindPollerValue || r.Params.Poller != o.Poller.Key || !appliesTo(r, d) {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, c := range pollerChecks(r, o.Poller, d, o.Result.Rows) {
+			seen[c.subject] = true
+			if c.known {
+				e.apply(ctx, r, d, c, at)
+			}
+		}
+		for _, oa := range e.openFor(d.ID, func(oa openAlert, subject string) bool { return oa.ruleID == r.ID && !seen[subject] }) {
+			e.closeSilently(ctx, oa, at)
+		}
 	}
 }
 

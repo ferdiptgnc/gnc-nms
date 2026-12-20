@@ -3,9 +3,11 @@ package alerting
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 
+	"gncnms/internal/custompoll"
 	"gncnms/internal/poller"
 	"gncnms/internal/status"
 	"gncnms/internal/store"
@@ -22,17 +24,23 @@ const (
 	KindIfErrors    = "if_errors"
 	KindICMPLoss    = "icmp_loss"
 	KindICMPRTTHigh = "icmp_rtt_high"
+	KindPollerValue = "poller_value"
 )
 
 // Kinds lists every supported rule kind.
 var Kinds = []string{KindDeviceDown, KindPortDown, KindCPUHigh, KindMemHigh, KindTempHigh,
-	KindIfUtilHigh, KindIfErrors, KindICMPLoss, KindICMPRTTHigh}
+	KindIfUtilHigh, KindIfErrors, KindICMPLoss, KindICMPRTTHigh, KindPollerValue}
+
+// pollerOps are the comparisons a poller_value rule may use.
+var pollerOps = []string{">", "<", ">=", "<=", "==", "!="}
 
 // Params tunes a rule (alias of the stored shape).
 type Params = store.RuleParams
 
 // needsThreshold reports kinds whose condition compares against Threshold.
-func needsThreshold(kind string) bool { return kind != KindDeviceDown && kind != KindPortDown }
+func needsThreshold(kind string) bool {
+	return kind != KindDeviceDown && kind != KindPortDown && kind != KindPollerValue
+}
 
 // Validate checks a rule before it is stored.
 func Validate(r store.Rule) error {
@@ -44,6 +52,19 @@ func Validate(r store.Rule) error {
 	}
 	if needsThreshold(r.Kind) && r.Params.Threshold <= 0 {
 		return errors.New("threshold harus lebih dari 0")
+	}
+	if r.Kind == KindPollerValue {
+		p := r.Params
+		switch {
+		case !custompoll.KeyValid(p.Poller):
+			return errors.New("poller harus dipilih")
+		case !custompoll.FieldNameValid(p.Field):
+			return errors.New("field harus dipilih")
+		case !slices.Contains(pollerOps, p.Op):
+			return errors.New("operator harus salah satu dari > < >= <= == !=")
+		case p.Value != "" && p.Op != "==" && p.Op != "!=":
+			return errors.New("nilai teks hanya bisa dibandingkan dengan == atau !=")
+		}
 	}
 	return nil
 }
@@ -141,6 +162,9 @@ func evaluate(r store.Rule, o poller.Outcome, prev *poller.Result) (checks []che
 		}
 		return []check{{subject: sub(), known: true, firing: res.RTTms > th,
 			detail: fmt.Sprintf("Latensi ICMP %.1f ms (batas %s ms%s)", res.RTTms, fmtNum(th), forText(r.Params))}}, false
+
+	case KindPollerValue: // custom poller results arrive through HandleCustom
+		return nil, true
 
 	case KindICMPLoss:
 		if res.Loss >= 1 { // total loss is device_down's business (or ICMP is filtered)
@@ -248,6 +272,71 @@ func evaluate(r store.Rule, o poller.Outcome, prev *poller.Result) (checks []che
 		return checks, false
 	}
 	return nil, true
+}
+
+// pollerChecks compares one field of every row of a custom poller run. A
+// row whose value is missing or of the wrong type is unknown this run.
+// Text comparisons (Value set) match the shown text, so an enum value outside
+// the definition's map compares as its raw number text.
+func pollerChecks(r store.Rule, p store.Poller, d store.Device, rows []custompoll.Row) []check {
+	pr := r.Params
+	limit := pr.Value
+	if limit == "" {
+		limit = fmtNum(pr.Threshold)
+	}
+	out := make([]check, 0, len(rows))
+	for _, row := range rows {
+		c := check{subject: fmt.Sprintf("%s:%d:%s:%s:%s", KindPollerValue, d.ID, p.Key, pr.Field, row.Index),
+			label: pollerRowLabel(p, row)}
+		var shown string
+		switch v := row.Values[pr.Field].(type) {
+		case string:
+			if pr.Value != "" {
+				c.known, c.firing, shown = true, (v == pr.Value) == (pr.Op == "=="), v
+			}
+		case float64:
+			shown = fmtNum(math.Round(v*1e4) / 1e4)
+			if pr.Value != "" {
+				c.known, c.firing = true, (shown == pr.Value) == (pr.Op == "==")
+			} else {
+				c.known, c.firing = true, compare(v, pr.Op, pr.Threshold)
+			}
+		}
+		c.detail = fmt.Sprintf("nilai %s = %s (batas %s %s%s)", pr.Field, shown, pr.Op, limit, forText(pr))
+		out = append(out, c)
+	}
+	return out
+}
+
+func compare(v float64, op string, th float64) bool {
+	switch op {
+	case ">":
+		return v > th
+	case "<":
+		return v < th
+	case ">=":
+		return v >= th
+	case "<=":
+		return v <= th
+	case "==":
+		return v == th
+	case "!=":
+		return v != th
+	}
+	return false
+}
+
+// pollerRowLabel names the alert target: the poller name, then the row label
+// for tables ("Tunnel VPN ke-cabang-a"), or the row index when the table has
+// no label field.
+func pollerRowLabel(p store.Poller, row custompoll.Row) string {
+	if p.Kind != "table" {
+		return p.Name
+	}
+	if l := custompoll.RowLabel(p, row); l != "" {
+		return p.Name + " " + l
+	}
+	return p.Name + " baris " + row.Index
 }
 
 func speedText(bps int64) string {
