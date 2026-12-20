@@ -32,7 +32,11 @@ export interface Alert {
   tenant_name: string; acked_by_email: string | null;
 }
 export type Severity = "info" | "warning" | "critical";
-export interface RuleParams { threshold: number; for_seconds: number; ports?: number[] }
+export interface RuleParams {
+  threshold: number; for_seconds: number; ports?: number[];
+  /** poller_value: poller key, field, comparison, and the label compared instead of threshold for enum fields. */
+  poller?: string; field?: string; op?: string; value?: string;
+}
 export interface Rule {
   id: number; tenant_id: number; name: string; kind: string; params: RuleParams; severity: Severity;
   scope: { device_ids?: number[]; tags?: string[] }; enabled: boolean; created_at: string;

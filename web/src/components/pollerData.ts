@@ -1,6 +1,6 @@
 // Pure helpers for the poller form: a flat, editable draft and the API
 // payload it becomes. Kept free of React so node --test can run them.
-import type { DevicePoller, FieldType, Poller, PollerKind, PollerScope } from "../api";
+import type { DeviceField, DevicePoller, FieldType, Poller, PollerKind, PollerScope, RuleParams } from "../api";
 import type { Key } from "../i18n/id";
 
 export const FIELD_TYPES: FieldType[] = ["gauge", "counter", "text", "enum", "ip", "mac", "timeticks", "seconds"];
@@ -165,4 +165,21 @@ export function prefillDraft(oid: string, name: string): PollerDraft {
   const field = (object.split("::").pop() ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^[^a-z]+/, "").slice(0, 32);
   d.fields[0] = { ...emptyField(), oid, name: field, mib: object };
   return d;
+}
+
+/** The comparisons a poller_value rule may use; enum fields compare their label with == or != only. */
+export const RULE_OPS = [">", "<", ">=", "<=", "==", "!="];
+
+/** ruleFields lists the fields a poller_value rule can watch: graphed numbers and enums. */
+export function ruleFields(p: DevicePoller): DeviceField[] {
+  return p.fields.filter((f) => f.graph || f.type === "enum");
+}
+
+export function ruleOps(f: DeviceField | undefined): string[] {
+  return f?.type === "enum" ? ["==", "!="] : RULE_OPS;
+}
+
+/** ruleCondition shows a poller_value rule's test, e.g. "rx_dbm < -25" or "status != up". */
+export function ruleCondition(p: RuleParams): string {
+  return `${p.field ?? ""} ${p.op ?? ""} ${p.value ? p.value : p.threshold}`;
 }

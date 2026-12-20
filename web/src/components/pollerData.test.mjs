@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyDraft, emptyField, fieldError, fromPoller, metricItems, prefillDraft, scopeSummary, toPayload } from "./pollerData.ts";
+import { emptyDraft, emptyField, fieldError, fromPoller, metricItems, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, toPayload } from "./pollerData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -115,4 +115,25 @@ test("prefillDraft turns a walked OID into a single-value poller", () => {
   const far = prefillDraft(".1.3.6.1.4.1.14988.1.1.6.1.0", "SNMPv2-SMI::enterprises.14988.1.1.6.1.0");
   assert.equal(far.fields[0].name, "");
   assert.equal(far.fields[0].mib, "");
+});
+
+test("poller_value rules offer graph and enum fields, enum fields only with == and !=", () => {
+  const p = {
+    key: "demo.optical", name: "Optik SFP", kind: "table", label: "name", count: false,
+    fields: [
+      { name: "name", type: "text", unit: "", graph: false },
+      { name: "rx_dbm", type: "gauge", unit: "dBm", graph: true },
+      { name: "temp", type: "gauge", unit: "C", graph: false },
+      { name: "status", type: "enum", unit: "", graph: false, enum_labels: ["up", "down"] },
+    ],
+  };
+  assert.deepEqual(ruleFields(p).map((f) => f.name), ["rx_dbm", "status"]);
+  assert.deepEqual(ruleOps(p.fields[3]), ["==", "!="]);
+  assert.deepEqual(ruleOps(p.fields[1]), [">", "<", ">=", "<=", "==", "!="]);
+  assert.deepEqual(ruleOps(undefined), [">", "<", ">=", "<=", "==", "!="]);
+});
+
+test("ruleCondition shows a poller_value rule as field, operator and value", () => {
+  assert.equal(ruleCondition({ threshold: -25, for_seconds: 0, poller: "demo.optical", field: "rx_dbm", op: "<" }), "rx_dbm < -25");
+  assert.equal(ruleCondition({ threshold: 0, for_seconds: 0, poller: "demo.optical", field: "status", op: "!=", value: "up" }), "status != up");
 });

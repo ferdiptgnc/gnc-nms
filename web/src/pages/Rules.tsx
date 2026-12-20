@@ -1,14 +1,18 @@
 import { useState, type FormEvent } from "react";
-import { api, qs, type Rule, type Severity } from "../api";
+import { api, qs, type DevicePoller, type Rule, type Severity } from "../api";
 import { useAsync } from "../hooks";
 import { canEditTenant, useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
+import { ruleCondition, ruleFields, ruleOps } from "../components/pollerData";
 import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, SevBadge, TenantSelect, errText, useToast } from "../components/ui";
 
-const KINDS = ["device_down", "port_down", "cpu_high", "mem_high", "temp_high", "if_util_high", "if_errors", "icmp_loss", "icmp_rtt_high"];
+const KINDS = ["device_down", "port_down", "cpu_high", "mem_high", "temp_high", "if_util_high", "if_errors", "icmp_loss", "icmp_rtt_high", "poller_value"];
 const NO_THRESHOLD = new Set(["device_down", "port_down"]);
 
-type Draft = { id?: number; tenant_id: number; name: string; kind: string; threshold: number; for_seconds: number; severity: Severity; tags: string; enabled: boolean };
+type Draft = {
+  id?: number; tenant_id: number; name: string; kind: string; threshold: number; for_seconds: number; severity: Severity; tags: string; enabled: boolean;
+  poller: string; field: string; op: string; value: string; // poller_value only
+};
 
 export function Rules() {
   const { t } = useI18n();
@@ -32,7 +36,9 @@ export function Rules() {
     <button
       type="button"
       className="btn btn-primary"
-      onClick={() => setDraft({ tenant_id: tenant, name: "", kind: "cpu_high", threshold: 90, for_seconds: 300, severity: "warning", tags: "", enabled: true })}
+      onClick={() =>
+        setDraft({ tenant_id: tenant, name: "", kind: "cpu_high", threshold: 90, for_seconds: 300, severity: "warning", tags: "", enabled: true, poller: "", field: "", op: ">", value: "" })
+      }
     >
       {t("ru.add")}
     </button>
@@ -70,7 +76,7 @@ export function Rules() {
                     <td className="strong">{r.name}</td>
                     {showTenant && <td>{tenantName(r.tenant_id)}</td>}
                     <td>{t(`kind.${r.kind}` as Key)}</td>
-                    <td className="r num">{NO_THRESHOLD.has(r.kind) ? "—" : r.params.threshold}</td>
+                    <td className={r.kind === "poller_value" ? "r mono" : "r num"}>{r.kind === "poller_value" ? ruleCondition(r.params) : NO_THRESHOLD.has(r.kind) ? "—" : r.params.threshold}</td>
                     <td className="r num">{r.params.for_seconds ? `${r.params.for_seconds} s` : "—"}</td>
                     <td>
                       <SevBadge sev={r.severity} />
@@ -92,6 +98,7 @@ export function Rules() {
                               setDraft({
                                 id: r.id, tenant_id: r.tenant_id, name: r.name, kind: r.kind, threshold: r.params.threshold,
                                 for_seconds: r.params.for_seconds, severity: r.severity, tags: (r.scope.tags ?? []).join(", "), enabled: r.enabled,
+                                poller: r.params.poller ?? "", field: r.params.field ?? "", op: r.params.op ?? ">", value: r.params.value ?? "",
                               })
                             }
                           >
@@ -142,6 +149,17 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const set = <K extends keyof Draft>(k: K, x: Draft[K]) => setV((o) => ({ ...o, [k]: x }));
+  const pollerRule = v.kind === "poller_value";
+  const available = useAsync(
+    () => (pollerRule && v.tenant_id ? api.get<DevicePoller[]>(`/pollers/available${qs({ tenant: v.tenant_id })}`) : Promise.resolve([])),
+    [pollerRule, v.tenant_id],
+  );
+  const poller = (available.data ?? []).find((p) => p.key === v.poller);
+  const fields = poller ? ruleFields(poller) : [];
+  const field = fields.find((f) => f.name === v.field);
+  // A rule whose poller no longer runs here keeps its stored kind of comparison.
+  const enumField = field ? field.type === "enum" : v.value !== "";
+  const ops = enumField ? ["==", "!="] : ruleOps(field);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -150,7 +168,9 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
     const tags = v.tags.split(",").map((s) => s.trim()).filter(Boolean);
     const body = {
       tenant_id: v.tenant_id, name: v.name.trim(), kind: v.kind, severity: v.severity, enabled: v.enabled,
-      params: { threshold: NO_THRESHOLD.has(v.kind) ? 0 : v.threshold, for_seconds: v.for_seconds },
+      params: pollerRule
+        ? { threshold: enumField ? 0 : v.threshold, for_seconds: v.for_seconds, poller: v.poller, field: v.field, op: v.op, value: enumField ? v.value : undefined }
+        : { threshold: NO_THRESHOLD.has(v.kind) ? 0 : v.threshold, for_seconds: v.for_seconds },
       scope: { tags }, // always sent: PATCH decodes onto the stored rule, so an omitted list would be kept
     };
     try {
@@ -186,7 +206,83 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
               </select>
             )}
           </Field>
-          {!NO_THRESHOLD.has(v.kind) && (
+          {pollerRule && (
+            <>
+              <Field label={t("ru.poller")} wide>
+                {(id) => (
+                  <>
+                    <select id={id} required value={v.poller} onChange={(e) => setV((o) => ({ ...o, poller: e.target.value, field: "", value: "" }))}>
+                      <option value="" disabled>
+                        {t("ru.pick")}
+                      </option>
+                      {v.poller && !poller && available.data && <option value={v.poller}>{t("ru.gone", { key: v.poller })}</option>}
+                      {(available.data ?? []).map((p) => (
+                        <option key={p.key} value={p.key}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    {available.data?.length === 0 && <small>{t("ru.noPollers")}</small>}
+                  </>
+                )}
+              </Field>
+              <Field label={t("ru.field")}>
+                {(id) => (
+                  <select
+                    id={id}
+                    required
+                    value={v.field}
+                    onChange={(e) => {
+                      const f = fields.find((x) => x.name === e.target.value);
+                      setV((o) => ({ ...o, field: e.target.value, value: "", op: ruleOps(f).includes(o.op) ? o.op : ruleOps(f)[0] }));
+                    }}
+                  >
+                    <option value="" disabled>
+                      {t("ru.pick")}
+                    </option>
+                    {v.field && !field && <option value={v.field}>{v.field}</option>}
+                    {fields.map((f) => (
+                      <option key={f.name} value={f.name}>
+                        {f.unit ? `${f.name} (${f.unit})` : f.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Field label={t("ru.op")}>
+                {(id) => (
+                  <select id={id} value={v.op} onChange={(e) => set("op", e.target.value)}>
+                    {ops.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              {enumField ? (
+                <Field label={t("ru.value")}>
+                  {(id) => (
+                    <select id={id} required value={v.value} onChange={(e) => set("value", e.target.value)}>
+                      <option value="" disabled>
+                        {t("ru.pick")}
+                      </option>
+                      {(field?.enum_labels ?? (v.value ? [v.value] : [])).map((l) => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
+              ) : (
+                <Field label={t("ru.value")}>
+                  {(id) => <input id={id} type="number" step="any" required value={v.threshold} onChange={(e) => set("threshold", Number(e.target.value))} />}
+                </Field>
+              )}
+            </>
+          )}
+          {!NO_THRESHOLD.has(v.kind) && !pollerRule && (
             <Field label={t("ru.threshold")}>
               {(id) => <input id={id} type="number" min={0} step="any" required value={v.threshold} onChange={(e) => set("threshold", Number(e.target.value))} />}
             </Field>
