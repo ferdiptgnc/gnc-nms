@@ -46,10 +46,42 @@ export interface DiscoveryJob {
   created_at: string; finished_at: string | null;
 }
 export interface Series { label: string; points: [number, number][] }
+
+// Custom SNMP pollers (staff) and what customers see of them.
+export type PollerKind = "scalar" | "table";
+export type FieldType = "gauge" | "counter" | "text" | "enum" | "ip" | "mac" | "timeticks" | "seconds";
+export interface PollerField {
+  name: string; type: FieldType; oid?: string; unit?: string; enum?: Record<string, string>;
+  formula?: string; mib?: string; hidden?: boolean;
+}
+export interface PollerDefinition {
+  table?: string; fields: PollerField[]; label?: string; graph?: string[]; count?: boolean; max_rows?: number; feeds_clients?: string;
+}
+export interface PollerScope {
+  all?: boolean; vendors?: string[]; models?: string[]; tags?: string[]; device_ids?: number[]; exclude_tenants?: number[];
+}
+export interface Poller {
+  id: number; tenant_id: number | null; key: string; name: string; kind: PollerKind; definition: PollerDefinition;
+  scope: PollerScope; interval_seconds: number; enabled: boolean; builtin: boolean; pack_version: number;
+  created_by: number | null; updated_by: number | null; created_at: string; updated_at: string;
+  /** Staff list only: active devices in the caller's scope it runs on, and those whose last run failed. */
+  assigned?: number; errors?: number;
+}
+export interface DeviceField { name: string; type: FieldType; unit: string; graph: boolean; enum_labels?: string[] }
+export interface DevicePoller { key: string; name: string; kind: PollerKind; label: string; fields: DeviceField[] }
+export interface PollerRow { idx: string; values: Record<string, unknown> }
+export interface PollerRowsView extends DevicePoller {
+  rows: PollerRow[]; updated_at: string | null; limited: boolean; error: string;
+}
+export interface WalkRow { oid: string; name: string; type: string; value: string }
+export interface WalkResult { rows: WalkRow[]; truncated: boolean; duration_ms: number }
+export interface TestResult { rows: PollerRow[]; truncated: boolean; errors: Record<string, string>; duration_ms: number }
+export interface Mib { id: number; module: string; filename: string; size: number; uploaded_by: number | null; uploaded_at: string }
 export interface Dashboard { devices: Record<string, number>; alerts: Record<string, number>; top_ports: Port[]; events: Event[] }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** fields maps a form path ("definition.fields[1].oid") to its error, when the server sent them. */
+  constructor(public status: number, message: string, public fields?: Record<string, string>) {
     super(message);
   }
 }
@@ -75,7 +107,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
     if (res.status === 401 && path !== "/auth/login") onUnauthorized();
-    throw new ApiError(res.status, (data && data.error) || res.statusText);
+    throw new ApiError(res.status, (data && data.error) || res.statusText, (data && data.fields) || undefined);
   }
   return data as T;
 }

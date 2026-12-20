@@ -1568,3 +1568,108 @@ input[type="checkbox"] {
     background: linear-gradient(90deg, var(--led-flapping) 50%, var(--led-unreachable) 50%);
   }
 }
+
+/* ---------- SNMP pollers ---------- */
+
+/* Neutral tag; the warning and down variants reuse the status colours. */
+.tag {
+  --c: var(--muted);
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--r-tag);
+  background: color-mix(in srgb, var(--c) 10%, var(--surface));
+  color: var(--c);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.tag-warn {
+  --c: var(--st-warning);
+}
+.tag-down {
+  --c: var(--st-down);
+}
+.po-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.po-mib-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.pf .panel h2 {
+  margin: 0 0 14px;
+}
+.pf-set {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.pf-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1.5fr) minmax(0, 0.7fr);
+  gap: 10px 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.pf-flags {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.pf-flags .btn {
+  margin-left: auto;
+}
+.pf-label {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.pf-label .label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pf-inline {
+  min-height: 36px;
+}
+.pf-test {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pf-test .field {
+  min-width: 260px;
+}
+.pf-result {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+.field-err {
+  color: var(--st-down);
+  font-size: 12px;
+  margin: 0;
+}
+.pick-list {
+  max-height: 220px;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+}
+@media (max-width: 720px) {
+  .pf-field {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}

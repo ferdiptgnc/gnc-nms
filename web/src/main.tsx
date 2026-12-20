@@ -25,6 +25,7 @@ import { Credentials } from "./pages/Credentials";
 import { Tenants } from "./pages/Tenants";
 import { Users } from "./pages/Users";
 import { Profile } from "./pages/Profile";
+import { Pollers } from "./pages/Pollers";
 
 applyTheme();
 
@@ -67,6 +68,7 @@ function App() {
         <Route path="channels" element={<Channels />} />
         <Route path="credentials" element={<Credentials />} />
         <Route path="tenants" element={role === "platform_admin" || role === "noc" ? <Tenants /> : <Navigate to="/" replace />} />
+        <Route path="pollers" element={role === "platform_admin" || role === "noc" ? <Pollers /> : <Navigate to="/" replace />} />
         <Route path="users" element={role === "platform_admin" || role === "tenant_admin" ? <Users /> : <Navigate to="/" replace />} />
         <Route path="profile" element={<Profile />} />
         <Route

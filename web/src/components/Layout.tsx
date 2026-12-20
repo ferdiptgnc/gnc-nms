@@ -44,6 +44,7 @@ export function Layout({ openAlerts }: { openAlerts: number }) {
       title: "nav.admin",
       items: [
         { to: "/tenants", key: "nav.tenants", show: isStaff },
+        { to: "/pollers", key: "nav.pollers", show: isStaff },
         { to: "/users", key: "nav.users", show: role === "platform_admin" || role === "tenant_admin" },
       ],
     },

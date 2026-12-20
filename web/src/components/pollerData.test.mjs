@@ -1,0 +1,80 @@
+// Run with: npm test (node --test with TypeScript type stripping).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { emptyDraft, emptyField, fieldError, fromPoller, scopeSummary, toPayload } from "./pollerData.ts";
+import { id } from "../i18n/id.ts";
+
+const t = (k, vars) => {
+  const s = id[k] ?? k;
+  return vars ? s.replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m)) : s;
+};
+
+test("a new table poller starts at 300 s and 2000 rows, a scalar at 60 s", () => {
+  const d = emptyDraft("table");
+  assert.equal(d.interval_seconds, 300);
+  assert.equal(d.max_rows, 2000);
+  assert.equal(d.fields.length, 1);
+  assert.equal(emptyDraft("scalar").interval_seconds, 60);
+});
+
+test("the payload trims names and drops empty enum maps", () => {
+  const d = emptyDraft("table");
+  d.name = "  Optik SFP ";
+  d.key = " demo.optical ";
+  d.table = " .1.3.6.1.4.1.14988.1.1.19.1.1 ";
+  d.fields = [
+    { ...emptyField(), name: " name ", oid: " .2 ", type: "text" },
+    { ...emptyField(), name: "status", oid: ".3", type: "enum", enumText: "  \n " },
+    { ...emptyField(), name: "oper", oid: ".4", type: "enum", enumText: "2 = down\n1 = up" },
+  ];
+  const p = toPayload(d);
+  assert.equal(p.name, "Optik SFP");
+  assert.equal(p.key, "demo.optical");
+  assert.equal(p.definition.table, ".1.3.6.1.4.1.14988.1.1.19.1.1");
+  assert.equal(p.definition.fields[0].name, "name");
+  assert.equal(p.definition.fields[0].oid, ".2");
+  assert.ok(!("enum" in p.definition.fields[1]));
+  assert.deepEqual(p.definition.fields[2].enum, { 1: "up", 2: "down" });
+  assert.ok(!("scope" in p) || Object.keys(p.scope).length === 0);
+});
+
+test("a formula field sends no OID and a scalar sends no table settings", () => {
+  const d = emptyDraft("scalar");
+  d.fields = [{ ...emptyField(), name: "x", oid: ".1.3.6.1.2.1.1.3.0", formula: "y*2" }];
+  const p = toPayload(d);
+  assert.ok(!("oid" in p.definition.fields[0]));
+  assert.ok(!("table" in p.definition) && !("max_rows" in p.definition) && !("label" in p.definition));
+});
+
+test("fromPoller(toPayload(draft)) gives the draft back", () => {
+  const d = {
+    ...emptyDraft("table"),
+    key: "demo.optical", name: "Optik SFP", table: ".1.3.6.1.4.1.14988.1.1.19.1.1", label: "name", count: true,
+    max_rows: 500, interval_seconds: 120, enabled: true,
+    fields: [
+      { ...emptyField(), name: "name", oid: ".2", type: "text", mib: "MIKROTIK-MIB::mtxrOpticalName" },
+      { ...emptyField(), name: "rx", oid: ".10", type: "gauge", hidden: true },
+      { ...emptyField(), name: "rx_dbm", type: "gauge", formula: "rx/1000", unit: "dBm", graph: true },
+      { ...emptyField(), name: "oper", oid: ".4", type: "enum", enumText: "1 = up\n2 = down" },
+    ],
+    scope: { all: false, vendors: "MikroTik", models: "CCR2004*, RB5009*", tags: "hotspot", device_ids: [3, 9], exclude_tenants: [7] },
+  };
+  const back = fromPoller({ id: 4, builtin: false, pack_version: 0, ...toPayload(d) });
+  assert.deepEqual(back, d);
+});
+
+test("fieldError finds a field's message by its path", () => {
+  const errs = { "definition.fields[1].formula": "rumus tidak lengkap", name: "nama wajib diisi" };
+  assert.equal(fieldError(errs, "definition.fields[1].formula"), "rumus tidak lengkap");
+  assert.equal(fieldError(errs, "definition.fields[0].formula"), undefined);
+  assert.equal(fieldError(undefined, "name"), undefined);
+});
+
+test("scopeSummary says where a poller runs", () => {
+  assert.equal(scopeSummary({ vendors: ["MikroTik"] }, t), "Semua MikroTik");
+  assert.equal(scopeSummary({ device_ids: [1, 2, 3] }, t), "3 perangkat");
+  assert.equal(scopeSummary({}, t), "Belum dipasang");
+  assert.equal(scopeSummary({ all: true }, t), "Semua perangkat");
+  assert.equal(scopeSummary({ tags: ["hotspot"] }, t), "Tag hotspot");
+  assert.equal(scopeSummary({ vendors: ["MikroTik"], exclude_tenants: [7] }, t), "Semua MikroTik, kecuali 1 pelanggan");
+});

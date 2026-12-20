@@ -1,0 +1,134 @@
+// Pure helpers for the poller form: a flat, editable draft and the API
+// payload it becomes. Kept free of React so node --test can run them.
+import type { FieldType, Poller, PollerKind, PollerScope } from "../api";
+import type { Key } from "../i18n/id";
+
+export const FIELD_TYPES: FieldType[] = ["gauge", "counter", "text", "enum", "ip", "mac", "timeticks", "seconds"];
+
+export interface FieldDraft {
+  name: string; oid: string; type: FieldType; unit: string;
+  /** Enum values, one "raw = label" per line. */
+  enumText: string;
+  formula: string; mib: string; hidden: boolean; graph: boolean;
+}
+
+export interface ScopeDraft {
+  all: boolean;
+  /** Comma-separated lists as typed. */
+  vendors: string; models: string; tags: string;
+  device_ids: number[]; exclude_tenants: number[];
+}
+
+export interface PollerDraft {
+  key: string; name: string; kind: PollerKind; table: string; label: string; count: boolean;
+  max_rows: number; interval_seconds: number; enabled: boolean;
+  fields: FieldDraft[]; scope: ScopeDraft;
+}
+
+export function emptyField(): FieldDraft {
+  return { name: "", oid: "", type: "gauge", unit: "", enumText: "", formula: "", mib: "", hidden: false, graph: false };
+}
+
+/** emptyDraft matches the server defaults: 300 s for tables, 60 s for scalars, 2000 rows. */
+export function emptyDraft(kind: PollerKind): PollerDraft {
+  return {
+    key: "", name: "", kind, table: "", label: "", count: false, max_rows: 2000,
+    interval_seconds: kind === "table" ? 300 : 60, enabled: true, fields: [emptyField()],
+    scope: { all: false, vendors: "", models: "", tags: "", device_ids: [], exclude_tenants: [] },
+  };
+}
+
+const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
+
+function byRaw(a: string, b: string): number {
+  const x = Number(a), y = Number(b);
+  return Number.isFinite(x) && Number.isFinite(y) ? x - y : a.localeCompare(b);
+}
+
+/** parseEnum reads "1 = up" lines (also "1=up" or "1: up"); blank lines are skipped. */
+export function parseEnum(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*([^=:]+?)\s*[=:]\s*(.+?)\s*$/);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+
+export function formatEnum(m: Record<string, string> | undefined): string {
+  return Object.keys(m ?? {}).sort(byRaw).map((k) => `${k} = ${m![k]}`).join("\n");
+}
+
+/** prune drops undefined, false, empty strings and empty arrays so the payload stays minimal. */
+function prune<T extends object>(o: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (v === undefined || v === false || v === "" || (Array.isArray(v) && v.length === 0)) continue;
+    out[k] = v;
+  }
+  return out as T;
+}
+
+export function toPayload(d: PollerDraft): Partial<Poller> {
+  const table = d.kind === "table";
+  const fields = d.fields.map((f) => {
+    const formula = f.formula.trim();
+    const en = f.type === "enum" ? parseEnum(f.enumText) : {};
+    return prune({
+      name: f.name.trim(), type: f.type, oid: formula ? undefined : f.oid.trim(), unit: f.unit.trim(),
+      enum: Object.keys(en).length ? en : undefined, formula, mib: f.mib.trim(), hidden: f.hidden,
+    });
+  });
+  const scope = prune({
+    all: d.scope.all, vendors: list(d.scope.vendors), models: list(d.scope.models), tags: list(d.scope.tags),
+    device_ids: d.scope.device_ids, exclude_tenants: d.scope.exclude_tenants,
+  });
+  return {
+    key: d.key.trim(), name: d.name.trim(), kind: d.kind, interval_seconds: d.interval_seconds, enabled: d.enabled,
+    definition: prune({
+      table: table ? d.table.trim() : undefined, fields, label: table ? d.label : undefined,
+      graph: d.fields.filter((f) => f.graph).map((f) => f.name.trim()),
+      count: table && d.count, max_rows: table ? d.max_rows : undefined,
+    }),
+    scope,
+  };
+}
+
+export function fromPoller(p: Partial<Poller>): PollerDraft {
+  const def = p.definition ?? { fields: [] };
+  const s: PollerScope = p.scope ?? {};
+  const kind = p.kind ?? "scalar";
+  const base = emptyDraft(kind);
+  return {
+    key: p.key ?? "", name: p.name ?? "", kind, table: def.table ?? "", label: def.label ?? "", count: !!def.count,
+    max_rows: def.max_rows ?? base.max_rows, interval_seconds: p.interval_seconds ?? base.interval_seconds, enabled: !!p.enabled,
+    fields: def.fields.map((f) => ({
+      name: f.name, oid: f.oid ?? "", type: f.type, unit: f.unit ?? "", enumText: formatEnum(f.enum), formula: f.formula ?? "",
+      mib: f.mib ?? "", hidden: !!f.hidden, graph: (def.graph ?? []).includes(f.name),
+    })),
+    scope: {
+      all: !!s.all, vendors: (s.vendors ?? []).join(", "), models: (s.models ?? []).join(", "), tags: (s.tags ?? []).join(", "),
+      device_ids: s.device_ids ?? [], exclude_tenants: s.exclude_tenants ?? [],
+    },
+  };
+}
+
+/** fieldError returns the server's message for one form path, if any. */
+export function fieldError(errors: Record<string, string> | undefined, path: string): string | undefined {
+  return errors?.[path];
+}
+
+type T = (k: Key, vars?: Record<string, string | number>) => string;
+
+/** scopeSummary describes in a few words where a poller runs. */
+export function scopeSummary(s: PollerScope, t: T): string {
+  const parts: string[] = [];
+  if (s.all) parts.push(t("po.scopeAll"));
+  if (s.vendors?.length) parts.push(t("po.scopeVendors", { list: s.vendors.join(", ") }));
+  if (s.models?.length) parts.push(t("po.scopeModels", { list: s.models.join(", ") }));
+  if (s.tags?.length) parts.push(t("po.scopeTags", { list: s.tags.join(", ") }));
+  if (s.device_ids?.length) parts.push(t("po.scopeDevices", { n: s.device_ids.length }));
+  if (!parts.length) return t("po.scopeNone");
+  if (s.exclude_tenants?.length) parts.push(t("po.scopeExcept", { n: s.exclude_tenants.length }));
+  return parts.join(", ");
+}
