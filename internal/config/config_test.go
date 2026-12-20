@@ -81,3 +81,28 @@ func TestLoadNotifyAllowNetsDefaultEmpty(t *testing.T) {
 		t.Fatalf("default must open nothing, got %v", c.NotifyAllowNets)
 	}
 }
+
+func TestLoadCustomPollConfig(t *testing.T) {
+	t.Setenv("GNC_DATABASE_URL", "postgres://x")
+	t.Setenv("GNC_SECRET_KEY", key(32))
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.CustomWorkers != 8 || c.PollerMaxSeries != 2000 {
+		t.Fatalf("defaults: workers %d, max series %d", c.CustomWorkers, c.PollerMaxSeries)
+	}
+	t.Setenv("GNC_CUSTOM_WORKERS", "3")
+	t.Setenv("GNC_POLLER_MAX_SERIES", "500")
+	if c, err = Load(); err != nil || c.CustomWorkers != 3 || c.PollerMaxSeries != 500 {
+		t.Fatalf("overrides: %+v %v", c, err)
+	}
+	for k, v := range map[string]string{"GNC_CUSTOM_WORKERS": "0", "GNC_POLLER_MAX_SERIES": "99"} {
+		t.Run(k, func(t *testing.T) {
+			t.Setenv(k, v)
+			if _, err := Load(); err == nil {
+				t.Fatalf("%s=%s accepted", k, v)
+			}
+		})
+	}
+}

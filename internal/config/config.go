@@ -22,6 +22,10 @@ type Config struct {
 	AdminPassword string
 	PollInterval  time.Duration
 	PollWorkers   int
+	// CustomWorkers bounds concurrent custom-poller device sessions.
+	CustomWorkers int
+	// PollerMaxSeries caps custom-poller series per device.
+	PollerMaxSeries int
 	// NotifyAllowNets are internal networks notification channels may still reach.
 	NotifyAllowNets []netip.Prefix
 }
@@ -58,6 +62,12 @@ func Load() (Config, error) {
 	}
 	if c.PollWorkers, err = strconv.Atoi(env("GNC_POLL_WORKERS", "64")); err != nil || c.PollWorkers < 1 {
 		return c, fmt.Errorf("invalid GNC_POLL_WORKERS")
+	}
+	if c.CustomWorkers, err = strconv.Atoi(env("GNC_CUSTOM_WORKERS", "8")); err != nil || c.CustomWorkers < 1 {
+		return c, fmt.Errorf("invalid GNC_CUSTOM_WORKERS (minimum 1)")
+	}
+	if c.PollerMaxSeries, err = strconv.Atoi(env("GNC_POLLER_MAX_SERIES", "2000")); err != nil || c.PollerMaxSeries < 100 {
+		return c, fmt.Errorf("invalid GNC_POLLER_MAX_SERIES (minimum 100)")
 	}
 	if c.NotifyAllowNets, err = notifyAllowNets(); err != nil {
 		return c, err
