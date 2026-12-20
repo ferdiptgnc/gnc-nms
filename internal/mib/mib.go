@@ -216,6 +216,9 @@ func (h *Holder) Get() *Index {
 	return h.p.Load()
 }
 
+// Set replaces the index with one already built (after a trial Build).
+func (h *Holder) Set(x *Index) { h.p.Store(x) }
+
 // Rebuild replaces the index with one built from the bundled and user modules.
 func (h *Holder) Rebuild(user map[string]string) map[string]error {
 	x, errs := Build(user)

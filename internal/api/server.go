@@ -21,6 +21,8 @@ import (
 
 	"gncnms/internal/auth"
 	"gncnms/internal/metrics"
+	"gncnms/internal/mib"
+	"gncnms/internal/snmpx"
 	"gncnms/internal/store"
 )
 
@@ -46,9 +48,15 @@ type Server struct {
 	RulesChanged func(tenantID int64)
 	// PollersChanged tells the custom-poll scheduler to rebuild its jobs.
 	PollersChanged func()
+	// SNMP opens a session to a device for walks and poller tests.
+	SNMP func(ctx context.Context, d store.Device) (snmpx.Client, error)
+	// MIB is the shared OID name index.
+	MIB *mib.Holder
 
 	limiterOnce sync.Once
 	limiter     *loginLimiter
+	probes      *probeLimiter
+	mibMu       sync.Mutex // serialises MIB uploads and deletes
 }
 
 func (s *Server) log() *slog.Logger {
@@ -60,7 +68,7 @@ func (s *Server) log() *slog.Logger {
 
 // Handler builds the HTTP handler.
 func (s *Server) Handler() http.Handler {
-	s.limiterOnce.Do(func() { s.limiter = newLoginLimiter() })
+	s.limiterOnce.Do(func() { s.limiter, s.probes = newLoginLimiter(), newProbeLimiter() })
 	if s.Hub == nil {
 		s.Hub = NewHub()
 	}
@@ -105,6 +113,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/devices/{id}/graph", s.deviceGraph)
 			r.Get("/devices/{id}/pollers", s.devicePollers)
 			r.Get("/devices/{id}/poller-rows", s.devicePollerRows)
+			r.Post("/devices/{id}/snmp/walk", s.snmpWalk)
 
 			r.Get("/pollers", s.listPollers)
 			r.Post("/pollers", s.createPoller)
@@ -112,6 +121,12 @@ func (s *Server) Handler() http.Handler {
 			r.Patch("/pollers/{id}", s.updatePoller)
 			r.Delete("/pollers/{id}", s.deletePoller)
 			r.Post("/pollers/{id}/copy", s.copyPoller)
+			r.Post("/pollers/test", s.pollerTest)
+
+			r.Get("/mibs", s.listMibs)
+			r.Post("/mibs", s.uploadMib)
+			r.Get("/mibs/resolve", s.resolveMib)
+			r.Delete("/mibs/{id}", s.deleteMib)
 
 			r.Get("/dashboard", s.dashboard)
 			r.Get("/events", s.listEvents)
@@ -156,7 +171,11 @@ func securityHeaders(next http.Handler) http.Handler {
 // apiGuard limits bodies and rejects cross-origin state changes (CSRF).
 func apiGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		limit := int64(1 << 20)
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/mibs" {
+			limit = 3 << 20 // a 2 MB MIB file plus JSON escaping
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
