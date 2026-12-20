@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -294,6 +295,22 @@ func TestGraphRequiresKnownKind(t *testing.T) {
 	q := e.graph.last
 	if q.TenantID != e.tA.ID || q.DeviceID != d.ID || q.Kind != "traffic" || q.IfIndex != 3 || q.Step != 2*time.Minute {
 		t.Fatalf("query %+v", q)
+	}
+}
+
+func TestGraphPollerKind(t *testing.T) {
+	e := newEnv(t)
+	d := e.device(e.tA.ID, "10.1.0.1")
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	code, b := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/graph?kind=poller&poller=mikrotik.optical&field=rx_dbm", d.ID), nil)
+	if code != 200 {
+		t.Fatalf("poller graph: %d %s", code, b)
+	}
+	if q := e.graph.last; q.Kind != "poller" || q.Poller != "mikrotik.optical" || q.Field != "rx_dbm" {
+		t.Fatalf("query %+v", q)
+	}
+	if code, _ := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/graph?kind=poller&poller=%s&field=rx_dbm", d.ID, url.QueryEscape(`a"}`)), nil); code != 400 {
+		t.Fatalf("injected poller key: %d", code)
 	}
 }
 

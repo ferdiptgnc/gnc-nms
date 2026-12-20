@@ -14,6 +14,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -34,8 +35,11 @@ type Query struct {
 	TenantID, DeviceID int64
 	Kind               string
 	IfIndex            int
-	Start, End         time.Time
-	Step               time.Duration
+	// Poller and Field select a custom poller series (kinds poller,
+	// poller_counter and poller_rows; poller_rows needs no field).
+	Poller, Field string
+	Start, End    time.Time
+	Step          time.Duration
 }
 
 // Series is one line on a chart. Points are [unix seconds, value].
@@ -51,7 +55,7 @@ type Expr struct {
 }
 
 // Kinds lists the chart kinds the API accepts.
-var Kinds = []string{"traffic", "errors", "cpu", "memory", "temperature", "voltage", "sessions", "rtt", "loss", "poll"}
+var Kinds = []string{"traffic", "errors", "cpu", "memory", "temperature", "voltage", "sessions", "rtt", "loss", "poll", "poller", "poller_counter", "poller_rows"}
 
 // VM is a VictoriaMetrics single-node client.
 type VM struct {
@@ -112,6 +116,13 @@ func (v *VM) Write(ctx context.Context, samples []Sample) error {
 	return nil
 }
 
+// Same rules as custompoll.KeyValid and custompoll.FieldNameValid, kept here
+// so metrics does not import custompoll.
+var (
+	pollerKeyRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
+	pollerFieldRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+)
+
 // BuildPromQL returns the expressions for a chart kind.
 func BuildPromQL(q Query) ([]Expr, error) {
 	if q.TenantID <= 0 || q.DeviceID <= 0 {
@@ -124,6 +135,26 @@ func BuildPromQL(q Query) ([]Expr, error) {
 	win := max(2*q.Step, 3*time.Minute)
 	w := fmt.Sprintf("%ds", int(win.Seconds()))
 	ifsel := fmt.Sprintf(`%s,ifindex="%d"`, sel, q.IfIndex)
+	if q.Kind == "poller" || q.Kind == "poller_counter" || q.Kind == "poller_rows" {
+		// The key and field go into the selector verbatim, so they must
+		// match the definition rules exactly; anything else could break out
+		// of the label value.
+		if !pollerKeyRe.MatchString(q.Poller) {
+			return nil, fmt.Errorf("invalid poller key %q", q.Poller)
+		}
+		psel := fmt.Sprintf(`%s,poller="%s"`, sel, q.Poller)
+		if q.Kind == "poller_rows" {
+			return []Expr{{"", fmt.Sprintf(`gnc_poller_rows{%s}`, psel)}}, nil
+		}
+		if !pollerFieldRe.MatchString(q.Field) {
+			return nil, fmt.Errorf("invalid poller field %q", q.Field)
+		}
+		fsel := fmt.Sprintf(`%s,field="%s"`, psel, q.Field)
+		if q.Kind == "poller_counter" {
+			return []Expr{{"", fmt.Sprintf(`rate(gnc_poller_counter{%s}[%s])`, fsel, w)}}, nil
+		}
+		return []Expr{{"", fmt.Sprintf(`gnc_poller_value{%s}`, fsel)}}, nil
+	}
 	switch q.Kind {
 	case "traffic":
 		return []Expr{
@@ -203,9 +234,10 @@ func (v *VM) Range(ctx context.Context, q Query) ([]Series, error) {
 		for _, r := range rr.Data.Result {
 			s := Series{Label: e.Label, Points: [][2]float64{}}
 			if s.Label == "" {
-				s.Label = r.Metric["descr"]
-				if s.Label == "" {
-					s.Label = r.Metric["sensor"]
+				for _, k := range []string{"descr", "sensor", "label", "row"} {
+					if s.Label = r.Metric[k]; s.Label != "" {
+						break
+					}
 				}
 			}
 			for _, p := range r.Values {

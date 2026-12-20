@@ -241,6 +241,7 @@ func (s *Server) deviceGraph(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := metrics.Query{TenantID: d.TenantID, DeviceID: d.ID, Kind: qv.Get("kind"), IfIndex: queryInt(r, "ifindex", 0),
+		Poller: qv.Get("poller"), Field: qv.Get("field"),
 		Start: start, End: end, Step: step}
 	if _, err := metrics.BuildPromQL(q); err != nil {
 		fail(w, http.StatusBadRequest, "jenis grafik tidak dikenal")

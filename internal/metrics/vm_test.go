@@ -67,7 +67,7 @@ func TestWriteReportsServerError(t *testing.T) {
 
 func TestBuildPromQLInjectsTenant(t *testing.T) {
 	for _, kind := range Kinds {
-		exprs, err := BuildPromQL(Query{TenantID: 2, DeviceID: 5, Kind: kind, IfIndex: 3, Step: time.Minute})
+		exprs, err := BuildPromQL(Query{TenantID: 2, DeviceID: 5, Kind: kind, IfIndex: 3, Poller: "p", Field: "f", Step: time.Minute})
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
@@ -137,5 +137,60 @@ func TestRangeKeepsTheNewestPartialStep(t *testing.T) {
 	defer srv.Close()
 	if _, err := NewVM(srv.URL).Range(context.Background(), Query{TenantID: 1, DeviceID: 1, Kind: "cpu", Start: now.Add(-24 * time.Hour), End: now, Step: 5 * time.Minute}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPromQLPoller(t *testing.T) {
+	base := Query{TenantID: 1, DeviceID: 2, Poller: "mikrotik.optical", Field: "rx_dbm", Step: time.Minute}
+	cases := []struct{ kind, want string }{
+		{"poller", `gnc_poller_value{tenant="1",device="2",poller="mikrotik.optical",field="rx_dbm"}`},
+		{"poller_counter", `rate(gnc_poller_counter{tenant="1",device="2",poller="mikrotik.optical",field="rx_dbm"}[180s])`},
+		{"poller_rows", `gnc_poller_rows{tenant="1",device="2",poller="mikrotik.optical"}`},
+	}
+	for _, c := range cases {
+		q := base
+		q.Kind = c.kind
+		exprs, err := BuildPromQL(q)
+		if err != nil {
+			t.Fatalf("%s: %v", c.kind, err)
+		}
+		if len(exprs) != 1 || exprs[0].PromQL != c.want || exprs[0].Label != "" {
+			t.Fatalf("%s: got %+v, want %s", c.kind, exprs, c.want)
+		}
+	}
+	rows := base
+	rows.Kind, rows.Field = "poller_rows", ""
+	if _, err := BuildPromQL(rows); err != nil {
+		t.Fatalf("poller_rows needs no field: %v", err)
+	}
+	bad := []Query{
+		{Poller: `a"}`, Field: "rx_dbm", Kind: "poller"},
+		{Poller: "mikrotik.optical", Field: "X", Kind: "poller"},
+		{Poller: "mikrotik.optical", Field: `rx"}`, Kind: "poller_counter"},
+		{Poller: "", Field: "rx_dbm", Kind: "poller"},
+		{Poller: "mikrotik.optical", Field: "", Kind: "poller"},
+		{Poller: `a"}`, Kind: "poller_rows"},
+	}
+	for _, q := range bad {
+		q.TenantID, q.DeviceID, q.Step = 1, 2, time.Minute
+		if exprs, err := BuildPromQL(q); err == nil {
+			t.Fatalf("%+v must error, got %+v", q, exprs)
+		}
+	}
+}
+
+func TestRangePollerLabels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[
+		 {"metric":{"row":"7","label":"sfp1"},"values":[[1700000000,"-3.5"]]},
+		 {"metric":{"row":"8"},"values":[[1700000000,"-4"]]}]}}`)
+	}))
+	defer srv.Close()
+	got, err := NewVM(srv.URL).Range(context.Background(), Query{TenantID: 1, DeviceID: 2, Kind: "poller", Poller: "mikrotik.optical", Field: "rx_dbm", Step: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Label != "sfp1" || got[1].Label != "8" {
+		t.Fatalf("labels %+v", got)
 	}
 }
