@@ -33,6 +33,19 @@ func (s *Server) pollersChanged() {
 // Cross-customer assignment is platform_admin only; noc assigns through
 // device_ids inside its own tenants (spec 6.4).
 func (s *Server) scopeAllowed(ctx context.Context, p auth.Principal, sc store.PollerScope) (bool, error) {
+	return scopeAllowedBy(p, sc, func(id int64) (bool, error) {
+		if _, err := s.Store.Devices.Get(ctx, p.Scope, id); errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+}
+
+// scopeAllowedBy is scopeAllowed with the device lookup passed in, so the
+// list can answer it for every poller from devices it already loaded.
+func scopeAllowedBy(p auth.Principal, sc store.PollerScope, visible func(int64) (bool, error)) (bool, error) {
 	if p.User.Role == auth.RolePlatformAdmin {
 		return true, nil
 	}
@@ -40,9 +53,7 @@ func (s *Server) scopeAllowed(ctx context.Context, p auth.Principal, sc store.Po
 		return false, nil
 	}
 	for _, id := range sc.DeviceIDs {
-		if _, err := s.Store.Devices.Get(ctx, p.Scope, id); errors.Is(err, store.ErrNotFound) {
-			return false, nil
-		} else if err != nil {
+		if ok, err := visible(id); err != nil || !ok {
 			return false, err
 		}
 	}
@@ -78,8 +89,9 @@ func (s *Server) pollerStoreFail(w http.ResponseWriter, err error) {
 
 type pollerView struct {
 	store.Poller
-	Assigned int `json:"assigned"` // active devices in the caller's scope it runs on
-	Errors   int `json:"errors"`   // of those, devices whose last run failed
+	Assigned int  `json:"assigned"` // active devices in the caller's scope it runs on
+	Errors   int  `json:"errors"`   // of those, devices whose last run failed
+	Editable bool `json:"editable"` // the caller may change, switch or delete it (scopeAllowed)
 }
 
 func (s *Server) listPollers(w http.ResponseWriter, r *http.Request) {
@@ -99,9 +111,15 @@ func (s *Server) listPollers(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	visible := make(map[int64]bool, len(devs))
+	for _, d := range devs {
+		visible[d.ID] = true
+	}
+	inScope := func(id int64) (bool, error) { return visible[id], nil }
 	out := make([]pollerView, 0, len(ps))
 	for _, pl := range ps {
 		v := pollerView{Poller: pl}
+		v.Editable, _ = scopeAllowedBy(p, pl.Scope, inScope)
 		assigned := map[int64]bool{}
 		for _, d := range devs {
 			if !d.Disabled && custompoll.Matches(pl.Scope, d) {

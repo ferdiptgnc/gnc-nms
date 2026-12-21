@@ -288,3 +288,66 @@ func TestPollersChangedHook(t *testing.T) {
 		t.Fatalf("PollersChanged calls = %d, want 4", calls.Load())
 	}
 }
+
+// The list says which pollers the caller may change, by the same rule the
+// PATCH and DELETE handlers apply, so the page can hide buttons that would
+// only answer 403.
+func TestPollerListEditableFollowsScope(t *testing.T) {
+	e := newEnv(t)
+	dA := e.device(e.tA.ID, "10.1.0.1")
+	dB := e.device(e.tB.ID, "10.2.0.1")
+	_, adm := e.user("root@gnc.example", auth.RolePlatformAdmin, nil)
+	_, noc := e.user("noc@gnc.example", auth.RoleNOC, nil, e.tA.ID)
+	ids := map[string]int64{}
+	for key, c := range map[string]struct {
+		cl    *http.Client
+		scope map[string]any
+	}{
+		"all.optical":   {adm, map[string]any{"all": true}},
+		"other.optical": {adm, map[string]any{"device_ids": []int64{dB.ID}}},
+		"noc.optical":   {noc, map[string]any{"device_ids": []int64{dA.ID}}},
+	} {
+		code, b := e.do(c.cl, "POST", "/api/v1/pollers", pollerBody(key, c.scope))
+		if code != 201 {
+			t.Fatalf("create %s: %d %s", key, code, b)
+		}
+		ids[key] = decodeID(t, b)
+	}
+	builtinPoller(t, e, "mikrotik.dhcp_leases")
+	list := func(cl *http.Client) map[string]bool {
+		code, b := e.do(cl, "GET", "/api/v1/pollers", nil)
+		var vs []struct {
+			Key      string `json:"key"`
+			Editable *bool  `json:"editable"`
+		}
+		if err := json.Unmarshal(b, &vs); code != 200 || err != nil {
+			t.Fatalf("list: %d %s", code, b)
+		}
+		out := map[string]bool{}
+		for _, v := range vs {
+			if v.Editable == nil {
+				t.Fatalf("%s has no editable flag: %s", v.Key, b)
+			}
+			out[v.Key] = *v.Editable
+		}
+		return out
+	}
+	want := map[string]bool{"all.optical": false, "other.optical": false, "noc.optical": true, "mikrotik.dhcp_leases": false}
+	got := list(noc)
+	for key, w := range want {
+		if got[key] != w {
+			t.Fatalf("noc editable %s = %v, want %v (all: %v)", key, got[key], w, got)
+		}
+	}
+	for key, id := range ids {
+		code, _ := e.do(noc, "PATCH", fmt.Sprintf("/api/v1/pollers/%d", id), map[string]any{"name": "Optik ganti"})
+		if (code == 200) != want[key] {
+			t.Fatalf("noc PATCH %s answered %d but list says editable=%v", key, code, want[key])
+		}
+	}
+	for key, ed := range list(adm) {
+		if !ed {
+			t.Fatalf("platform_admin sees %s as not editable", key)
+		}
+	}
+}
