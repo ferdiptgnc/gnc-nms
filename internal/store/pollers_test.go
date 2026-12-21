@@ -294,3 +294,52 @@ func TestPollersWithRows(t *testing.T) {
 		t.Errorf("empty input: %v %v", got, err)
 	}
 }
+
+// A table that empties (no hotspot users at night) keeps its poller listed:
+// a successful run that once stored rows marks the pair until the poller's
+// data is cleared. A poller that never stored a row stays unlisted.
+func TestPollersWithRowsSticky(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, _, d, p1 := pollerDevice(t, s)
+	p2, err := s.Pollers.Create(ctx, samplePoller("mikrotik.poe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(p store.Poller, rows []store.PollerRow) {
+		t.Helper()
+		at := time.Now()
+		if err := s.Pollers.ReplaceRows(ctx, a.ID, d.ID, p.ID, rows, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Pollers.SaveState(ctx, store.PollerState{DeviceID: d.ID, PollerID: p.ID, LastRunAt: at, LastOKAt: &at, Rows: len(rows)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func(p store.Poller) bool {
+		t.Helper()
+		got, err := s.Pollers.WithRows(ctx, []int64{d.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got[d.ID][p.ID]
+	}
+	run(p1, rowsOf("1", "2"))
+	run(p1, nil) // the table emptied
+	if !listed(p1) {
+		t.Error("an emptied table dropped its poller")
+	}
+	run(p2, nil) // never had rows: the device lacks this MIB
+	if listed(p2) {
+		t.Error("a poller that never stored rows is listed")
+	}
+	if _, err := s.Pollers.SetEnabled(ctx, p1.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Pollers.SetEnabled(ctx, p1.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if listed(p1) {
+		t.Error("switching the poller off and on kept the mark")
+	}
+}

@@ -185,13 +185,16 @@ func (r *Pollers) UpgradeBuiltin(ctx context.Context, p Poller) (Poller, error) 
 	return out, invalidOnCheck(err)
 }
 
-// WithRows reports, per device, the pollers that have stored rows there.
+// WithRows reports, per device, the pollers that stored rows there: rows
+// now, or a successful run with rows since the poller's data was last
+// cleared (a table that emptied keeps its poller listed).
 func (r *Pollers) WithRows(ctx context.Context, deviceIDs []int64) (map[int64]map[int64]bool, error) {
 	out := map[int64]map[int64]bool{}
 	if len(deviceIDs) == 0 {
 		return out, nil
 	}
-	rows, err := r.pool.Query(ctx, "SELECT DISTINCT device_id, poller_id FROM poller_rows WHERE device_id = ANY($1)", deviceIDs)
+	rows, err := r.pool.Query(ctx, `SELECT device_id, poller_id FROM poller_state WHERE device_id = ANY($1) AND had_rows
+		UNION SELECT device_id, poller_id FROM poller_rows WHERE device_id = ANY($1)`, deviceIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -312,14 +315,16 @@ func (r *Pollers) ReplaceRows(ctx context.Context, tenantID, deviceID, pollerID 
 	return fkMissing(tx.Commit(ctx))
 }
 
-// SaveState records the last run. Nothing is written for a disabled or
+// SaveState records the last run; a run with rows also marks the pair as
+// having had rows (see WithRows). Nothing is written for a disabled or
 // deleted poller; a deleted device yields ErrNotFound.
 func (r *Pollers) SaveState(ctx context.Context, s PollerState) error {
-	tag, err := r.pool.Exec(ctx, `INSERT INTO poller_state(device_id, poller_id, last_run_at, last_ok_at, last_error, duration_ms, rows, limited)
-		SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE EXISTS (SELECT 1 FROM pollers WHERE id=$2 AND enabled)
+	tag, err := r.pool.Exec(ctx, `INSERT INTO poller_state(device_id, poller_id, last_run_at, last_ok_at, last_error, duration_ms, rows, limited, had_rows)
+		SELECT $1,$2,$3,$4,$5,$6,$7,$8,$7 > 0 WHERE EXISTS (SELECT 1 FROM pollers WHERE id=$2 AND enabled)
 		ON CONFLICT (device_id, poller_id) DO UPDATE SET last_run_at=EXCLUDED.last_run_at,
 			last_ok_at=COALESCE(EXCLUDED.last_ok_at, poller_state.last_ok_at), last_error=EXCLUDED.last_error,
-			duration_ms=EXCLUDED.duration_ms, rows=EXCLUDED.rows, limited=EXCLUDED.limited`,
+			duration_ms=EXCLUDED.duration_ms, rows=EXCLUDED.rows, limited=EXCLUDED.limited,
+			had_rows=poller_state.had_rows OR EXCLUDED.had_rows`,
 		s.DeviceID, s.PollerID, s.LastRunAt, s.LastOKAt, s.LastError, s.DurationMs, s.Rows, s.Limited)
 	if err != nil {
 		return fkMissing(err)

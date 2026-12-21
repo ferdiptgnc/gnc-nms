@@ -509,6 +509,11 @@ func (s *Server) devicePollerRows(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	has, err := s.Store.Pollers.WithRows(r.Context(), []int64{d.ID})
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
 	byID := map[int64]store.Poller{}
 	for _, pl := range ps {
 		byID[pl.ID] = pl
@@ -519,8 +524,8 @@ func (s *Server) devicePollerRows(w http.ResponseWriter, r *http.Request) {
 		if !ok || !pl.Enabled || !custompoll.Matches(pl.Scope, d) {
 			continue // rows left from before the poller stopped running here
 		}
-		if len(sn.Rows) == 0 && !(isStaff(p) && sn.State != nil && sn.State.LastError != "") {
-			continue // no data here; staff still see a poller that is failing
+		if !has[d.ID][sn.PollerID] && !(isStaff(p) && sn.State != nil && sn.State.LastError != "") {
+			continue // never had data here; staff still see a poller that is failing
 		}
 		v := pollerRowsView{DevicePoller: devicePoller(pl), Rows: make([]store.PollerRow, 0, len(sn.Rows))}
 		for _, row := range sn.Rows { // only the fields a viewer may see

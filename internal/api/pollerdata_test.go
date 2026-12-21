@@ -89,3 +89,36 @@ func pollerRuleFor(tid int64, poller string) map[string]any {
 	r["params"].(map[string]any)["poller"] = poller
 	return r
 }
+
+// A poller whose table emptied after storing rows stays on the device page
+// (graphs and Tabel) and in the rule form.
+func TestEmptiedTableStaysListed(t *testing.T) {
+	e := newEnv(t)
+	d := e.device(e.tA.ID, "10.1.0.1")
+	_, adm := e.user("root@gnc.example", auth.RolePlatformAdmin, nil)
+	_, tv := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	code, b := e.do(adm, "POST", "/api/v1/pollers", pollerBody("demo.optical", map[string]any{"device_ids": []int64{d.ID}}))
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, b)
+	}
+	id := decodeID(t, b)
+	ctx := context.Background()
+	for _, rows := range [][]store.PollerRow{{{Index: "1", Values: map[string]any{"name": "sfp1", "rx_dbm": -7.4, "status": "up"}}}, nil} {
+		at := time.Now()
+		if err := e.st.Pollers.ReplaceRows(ctx, e.tA.ID, d.ID, id, rows, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.st.Pollers.SaveState(ctx, store.PollerState{DeviceID: d.ID, PollerID: id, LastRunAt: at, LastOKAt: &at, Rows: len(rows)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{
+		fmt.Sprintf("/api/v1/devices/%d/pollers", d.ID),
+		fmt.Sprintf("/api/v1/devices/%d/poller-rows", d.ID),
+		fmt.Sprintf("/api/v1/pollers/available?tenant=%d", e.tA.ID),
+	} {
+		if code, b := e.do(tv, "GET", path, nil); code != 200 || !strings.Contains(string(b), `"key":"demo.optical"`) {
+			t.Errorf("%s: %d %s", path, code, b)
+		}
+	}
+}
