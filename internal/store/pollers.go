@@ -175,6 +175,16 @@ func (r *Pollers) Update(ctx context.Context, p Poller) (Poller, error) {
 	return out, tx.Commit(ctx)
 }
 
+// UpgradeBuiltin rewrites a builtin poller from a newer pack: name, kind,
+// definition, scope, interval and pack version change; id and enabled stay.
+// ErrNotFound when the row is missing or not builtin.
+func (r *Pollers) UpgradeBuiltin(ctx context.Context, p Poller) (Poller, error) {
+	out, err := one[Poller](r.pool.Query(ctx, `UPDATE pollers SET name=$2, kind=$3, definition=$4, scope=$5,
+		interval_seconds=$6, pack_version=$7, updated_at=now() WHERE id=$1 AND builtin RETURNING `+pollerCols,
+		p.ID, strings.TrimSpace(p.Name), p.Kind, p.Definition, p.Scope, p.IntervalSeconds, p.PackVersion))
+	return out, invalidOnCheck(err)
+}
+
 type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }

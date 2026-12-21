@@ -26,6 +26,7 @@ import (
 	"gncnms/internal/mib"
 	"gncnms/internal/notify"
 	"gncnms/internal/poller"
+	"gncnms/internal/pollerpack"
 	"gncnms/internal/secret"
 	"gncnms/internal/snmpx"
 	"gncnms/internal/store"
@@ -117,6 +118,17 @@ func server(ctx context.Context, log *slog.Logger) error {
 		for module, err := range holder.Rebuild(srcs) {
 			log.Warn("mib: module not loaded", "module", module, "err", err)
 		}
+	}
+	// Builtin poller packs are synced before the scheduler loads pollers. A
+	// broken pack is logged and the app runs without packs.
+	packs, err := pollerpack.Load()
+	if err != nil {
+		log.Error("poller packs not loaded", "err", err)
+		packs = nil
+	} else if res, err := pollerpack.Sync(ctx, st.Pollers, packs, log); err != nil {
+		log.Error("poller packs not synced", "err", err)
+	} else {
+		log.Info("poller packs synced", "created", len(res.Created), "upgraded", len(res.Upgraded), "skipped", len(res.Skipped))
 	}
 	csched := custompoll.NewScheduler(custompoll.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Log: log,
 		Workers: cfg.CustomWorkers, MaxSeries: cfg.PollerMaxSeries,

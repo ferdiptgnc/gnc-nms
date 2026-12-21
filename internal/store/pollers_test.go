@@ -259,3 +259,15 @@ func TestMibs(t *testing.T) {
 		t.Errorf("delete twice: err=%v", err)
 	}
 }
+
+func TestUpgradeBuiltinRefusesCustom(t *testing.T) {
+	s := newStore(t)
+	p, err := s.Pollers.Create(context.Background(), samplePoller("gnc.custom"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Name = "diubah"
+	if _, err := s.Pollers.UpgradeBuiltin(context.Background(), p); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

@@ -5,8 +5,8 @@ usage: dev-seed.py BASE_URL ADMIN_EMAIL ADMIN_PASSWORD SIM_IP x5
 
 Creates tenant "PT Demo Nusantara" with the five snmpsim vendors (community
 = vendor name) and tenant "CV Contoh Jaya" with one unreachable device, plus
-a NOC user and a tenant viewer, two custom pollers for MikroTik and a
-poller_value rule that fires on the simulated weak SFP.
+a NOC user and a tenant viewer, and a poller_value rule on the builtin
+mikrotik.optical poller that fires on the simulated weak SFP.
 """
 import http.cookiejar
 import json
@@ -16,24 +16,6 @@ import urllib.request
 
 VENDORS = ["cisco", "mikrotik", "ruijie", "fortigate", "aruba"]
 LOCATIONS = ["DC Cyber Jakarta", "POP Bekasi", "POP Bekasi", "Kantor pusat", "Kantor pusat"]
-
-# Interval 60 s so demo values appear within a couple of minutes.
-POLLERS = [
-    {"key": "demo.dhcp_leases", "name": "Lease DHCP", "kind": "scalar", "interval_seconds": 60, "enabled": True,
-     "scope": {"vendors": ["MikroTik"]},
-     "definition": {"graph": ["leases"], "fields": [
-         {"name": "leases", "oid": ".1.3.6.1.4.1.14988.1.1.6.1.0", "type": "gauge",
-          "mib": "MIKROTIK-MIB::mtxrDHCPLeaseCount"}]}},
-    {"key": "demo.optical", "name": "Optik SFP", "kind": "table", "interval_seconds": 60, "enabled": True,
-     "scope": {"vendors": ["MikroTik"]},
-     "definition": {"table": ".1.3.6.1.4.1.14988.1.1.19.1.1", "label": "name", "graph": ["rx_dbm"], "fields": [
-         {"name": "name", "oid": ".2", "type": "text", "mib": "MIKROTIK-MIB::mtxrOpticalName"},
-         {"name": "temperature", "oid": ".6", "type": "gauge", "unit": "°C"},
-         {"name": "tx", "oid": ".9", "type": "gauge", "hidden": True},
-         {"name": "rx", "oid": ".10", "type": "gauge", "hidden": True},
-         {"name": "tx_dbm", "type": "gauge", "formula": "tx/1000", "unit": "dBm"},
-         {"name": "rx_dbm", "type": "gauge", "formula": "rx/1000", "unit": "dBm"}]}},
-]
 
 
 class Client:
@@ -83,16 +65,20 @@ def main():
         c.call("POST", "/devices", {"tenant_id": other["id"], "ip": "192.0.2.10", "hostname": "router-cabang-bogor", "location": "Cabang Bogor"})
         print(f"  tenant {other['name']}: 1 unreachable device")
 
-    have = {p["key"] for p in c.call("GET", "/pollers")}
-    for body in POLLERS:
-        if body["key"] not in have:
-            c.call("POST", "/pollers", body)
-            print(f"  poller {body['name']}")
+    # The builtin packs replaced the demo pollers older dev databases still have.
+    legacy = {"demo.dhcp_leases", "demo.optical"}
+    for r in c.call("GET", "/rules"):
+        if r["kind"] == "poller_value" and r["params"].get("poller") in legacy:
+            c.call("DELETE", f"/rules/{r['id']}")
+    for p in c.call("GET", "/pollers"):
+        if p["key"] in legacy:
+            c.call("DELETE", f"/pollers/{p['id']}")
+            print(f"  removed demo poller {p['key']}")
     rules = c.call("GET", "/rules")
     if not any(r["tenant_id"] == demo["id"] and r["kind"] == "poller_value" for r in rules):
         c.call("POST", "/rules", {"tenant_id": demo["id"], "name": "Sinyal SFP lemah", "kind": "poller_value",
                                   "severity": "warning", "enabled": True,
-                                  "params": {"poller": "demo.optical", "field": "rx_dbm", "op": "<",
+                                  "params": {"poller": "mikrotik.optical", "field": "rx_dbm", "op": "<",
                                              "threshold": -25, "for_seconds": 0}})
         print("  rule Sinyal SFP lemah")
 
