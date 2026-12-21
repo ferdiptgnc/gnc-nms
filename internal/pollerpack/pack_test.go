@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"gncnms/internal/custompoll"
+	"gncnms/internal/store"
 )
 
 const validYAML = `- key: t.a
@@ -50,8 +53,13 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 			t.Errorf("%s: builtin=%v pack_version=%d", e.Key, p.Builtin, p.PackVersion)
 		}
 		if e.Key == "mikrotik.simple_queues" {
-			if p.Enabled || !slices.Equal(p.Scope.Tags, []string{"queue-monitor"}) {
-				t.Errorf("simple_queues: enabled=%v tags=%v", p.Enabled, p.Scope.Tags)
+			// Off by default, and once on only for devices tagged
+			// queue-monitor: an ISP can have thousands of queues.
+			untagged := store.Device{Vendor: "MikroTik", Model: "CCR2004-1G-12S+2XS"}
+			tagged := untagged
+			tagged.Tags = []string{"queue-monitor"}
+			if p.Enabled || custompoll.Matches(p.Scope, untagged) || !custompoll.Matches(p.Scope, tagged) {
+				t.Errorf("simple_queues: enabled=%v scope=%+v", p.Enabled, p.Scope)
 			}
 		} else if !p.Enabled {
 			t.Errorf("%s: disabled", e.Key)

@@ -4,6 +4,7 @@ package pollerpack
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,16 +15,14 @@ import (
 )
 
 // community picks the simulator data file for an entry's scope.
+// community picks the simulated device by the entry key's vendor prefix
+// (scopes can be tag-only, like mikrotik.simple_queues).
 func community(e Entry) string {
-	if len(e.Scope.Vendors) == 0 {
+	prefix, _, _ := strings.Cut(e.Key, ".")
+	if prefix == "standard" {
 		return "cisco" // standard MIBs: the simulated Cisco answers them
 	}
-	switch e.Scope.Vendors[0] {
-	case "fortinet":
-		return "fortigate"
-	default:
-		return e.Scope.Vendors[0]
-	}
+	return prefix // mikrotik, fortigate, cisco: the snmprec file names
 }
 
 // TestSnmpsimPacks runs every pack poller against the simulator over real
