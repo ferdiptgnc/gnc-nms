@@ -117,8 +117,15 @@ func runScalars(ctx context.Context, c snmpx.Client, ps []store.Poller, idx []in
 			continue
 		}
 		row := Row{Index: "0", Values: map[string]any{}}
+		answered := false
 		for _, f := range oidFields(ps[i]) {
-			row.Values[f.Name] = Convert(f, values[snmpx.Normalize(f.OID)])
+			v := Convert(f, values[snmpx.Normalize(f.OID)])
+			row.Values[f.Name] = v
+			answered = answered || v != nil
+		}
+		if !answered { // the device has none of these objects: no data, not an error
+			out[i] = RunResult{}
+			continue
 		}
 		applyFormulas(ps[i], &row)
 		out[i] = RunResult{Rows: []Row{row}}

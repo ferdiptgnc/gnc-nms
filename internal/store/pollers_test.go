@@ -271,3 +271,26 @@ func TestUpgradeBuiltinRefusesCustom(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestPollersWithRows(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, _, d, p1 := pollerDevice(t, s)
+	p2, err := s.Pollers.Create(ctx, samplePoller("mikrotik.poe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Pollers.ReplaceRows(ctx, a.ID, d.ID, p1.ID, rowsOf("1", "2"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Pollers.WithRows(ctx, []int64{d.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got[d.ID]) != 1 || !got[d.ID][p1.ID] || got[d.ID][p2.ID] {
+		t.Errorf("WithRows = %v", got)
+	}
+	if got, err := s.Pollers.WithRows(ctx, nil); err != nil || len(got) != 0 {
+		t.Errorf("empty input: %v %v", got, err)
+	}
+}

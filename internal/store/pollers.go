@@ -185,6 +185,30 @@ func (r *Pollers) UpgradeBuiltin(ctx context.Context, p Poller) (Poller, error) 
 	return out, invalidOnCheck(err)
 }
 
+// WithRows reports, per device, the pollers that have stored rows there.
+func (r *Pollers) WithRows(ctx context.Context, deviceIDs []int64) (map[int64]map[int64]bool, error) {
+	out := map[int64]map[int64]bool{}
+	if len(deviceIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, "SELECT DISTINCT device_id, poller_id FROM poller_rows WHERE device_id = ANY($1)", deviceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d, p int64
+		if err := rows.Scan(&d, &p); err != nil {
+			return nil, err
+		}
+		if out[d] == nil {
+			out[d] = map[int64]bool{}
+		}
+		out[d][p] = true
+	}
+	return out, rows.Err()
+}
+
 type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }

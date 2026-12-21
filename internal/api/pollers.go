@@ -466,9 +466,14 @@ func (s *Server) devicePollers(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	has, err := s.Store.Pollers.WithRows(r.Context(), []int64{d.ID})
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
 	out := []DevicePoller{}
-	for _, p := range ps {
-		if custompoll.Matches(p.Scope, d) {
+	for _, p := range ps { // only pollers that returned data here
+		if custompoll.Matches(p.Scope, d) && has[d.ID][p.ID] {
 			out = append(out, devicePoller(p))
 		}
 	}
@@ -514,6 +519,9 @@ func (s *Server) devicePollerRows(w http.ResponseWriter, r *http.Request) {
 		if !ok || !pl.Enabled || !custompoll.Matches(pl.Scope, d) {
 			continue // rows left from before the poller stopped running here
 		}
+		if len(sn.Rows) == 0 && !(isStaff(p) && sn.State != nil && sn.State.LastError != "") {
+			continue // no data here; staff still see a poller that is failing
+		}
 		v := pollerRowsView{DevicePoller: devicePoller(pl), Rows: make([]store.PollerRow, 0, len(sn.Rows))}
 		for _, row := range sn.Rows { // only the fields a viewer may see
 			vals := map[string]any{}
@@ -542,9 +550,6 @@ func (s *Server) devicePollerRows(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// availablePollers lists enabled pollers that run on at least one device of
-// the tenant picked with ?tenant=N (inside the caller's scope), for the alert
-// rule form.
 // pollersFor lists the enabled pollers that run on at least one
 // non-disabled device in scope.
 func (s *Server) pollersFor(ctx context.Context, scope store.Scope) ([]store.Poller, error) {
@@ -568,8 +573,42 @@ func (s *Server) pollersFor(ctx context.Context, scope store.Scope) ([]store.Pol
 	return out, nil
 }
 
+// pollersWithData lists the enabled pollers that have stored rows on at
+// least one non-disabled device in scope that they run on.
+func (s *Server) pollersWithData(ctx context.Context, scope store.Scope) ([]store.Poller, error) {
+	devs, err := s.Store.Devices.List(ctx, scope, store.DeviceFilter{})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(devs))
+	for _, d := range devs {
+		ids = append(ids, d.ID)
+	}
+	has, err := s.Store.Pollers.WithRows(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := s.Store.Pollers.Enabled(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.Poller
+	for _, p := range ps {
+		for _, d := range devs {
+			if !d.Disabled && has[d.ID][p.ID] && custompoll.Matches(p.Scope, d) {
+				out = append(out, p)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// availablePollers lists the enabled pollers that returned data on at least
+// one device of the tenant picked with ?tenant=N (inside the caller's
+// scope), for the alert rule form.
 func (s *Server) availablePollers(w http.ResponseWriter, r *http.Request) {
-	ps, err := s.pollersFor(r.Context(), viewScope(r))
+	ps, err := s.pollersWithData(r.Context(), viewScope(r))
 	if err != nil {
 		s.storeFail(w, err)
 		return

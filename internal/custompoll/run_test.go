@@ -162,3 +162,16 @@ func TestRunBatchGetErrorIsolated(t *testing.T) {
 		t.Errorf("table affected: %+v", res[2])
 	}
 }
+
+func TestRunScalarsAllNilNoRow(t *testing.T) {
+	data := map[string]snmpx.Value{".1.3.6.1.4.1.9.2.0": snmpx.Int(7)}
+	missing := scalarPoller("t.none", ".1.3.6.1.4.1.8", 2)
+	partial := scalarPoller("t.some", ".1.3.6.1.4.1.9", 2)
+	res := RunBatch(context.Background(), snmpx.NewFake(data), []store.Poller{missing, partial})
+	if res[0].Err != nil || len(res[0].Rows) != 0 {
+		t.Errorf("all nil: %+v", res[0])
+	}
+	if res[1].Err != nil || len(res[1].Rows) != 1 || res[1].Rows[0].Values["f2"] != 7.0 || res[1].Rows[0].Values["f1"] != nil {
+		t.Errorf("one value: %+v", res[1])
+	}
+}
