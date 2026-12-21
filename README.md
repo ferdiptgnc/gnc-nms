@@ -35,6 +35,12 @@ yang dipakai hanya fakta OID vendor.
   SNMP walk, dan MIB yang bisa diunggah. Hasilnya tampil sebagai grafik dan
   tab Tabel di halaman perangkat (riwayat 30 hari) dan bisa dipakai di aturan
   alert "Nilai poller".
+- Paket poller bawaan yang langsung jalan tanpa disusun: MikroTik (lease DHCP,
+  pengguna hotspot, klien wireless dan CAPsMAN, optik SFP, PoE, LTE, IPsec,
+  simple queue), FortiGate (HA, VPN, VDOM, DHCP), Cisco (suhu, kipas, PSU,
+  stack) dan PoE standar. Poller hanya tampil di perangkat yang benar-benar
+  mengirim datanya, dan tiap paket membawa aturan alert siap pakai yang
+  tinggal dinyalakan pelanggan di halaman Aturan alert.
 - Alert dengan anti-alert-palsu dan notifikasi Telegram, WhatsApp, e-mail, webhook.
 - Antarmuka berbahasa Indonesia (bisa diganti ke Inggris per pengguna).
 - Log audit untuk setiap perubahan konfigurasi.
@@ -148,6 +154,7 @@ docs/superpowers/    desain dan rencana implementasi
 
 ## Roadmap
 
+- Paket poller Ruijie dan Aruba, menyusul setelah desain singkat.
 - Collector remote (binary yang sama, mode `collector`) dengan buffer saat WAN putus.
 - Topologi otomatis (LLDP/CDP/MNDP) dan peta dengan warna utilisasi link.
 - Driver API vendor: RouterOS API (CAPsMAN, queue, PPPoE/hotspot), FortiGate

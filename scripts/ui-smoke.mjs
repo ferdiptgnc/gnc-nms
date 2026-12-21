@@ -52,13 +52,21 @@ try {
   await page.getByRole("link", { name: "mikrotik-edge-01" }).click();
   await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
   await page.locator(".chart").first().waitFor();
-  await page.locator(".metrics", { hasText: "Lease DHCP" }).waitFor({ timeout: 15000 });
+  // A pack poller shows on a device only once it stored data, and a new
+  // device's first run lands at a random point within the poller's
+  // interval (60 s for Lease DHCP, 120 s for Optik SFP).
+  const waitUntil = Date.now() + 150_000;
+  while (!(await page.locator(".metrics", { hasText: "Lease DHCP" }).count())) {
+    if (Date.now() > waitUntil) throw new Error("the device graphs never showed Lease DHCP");
+    await page.waitForTimeout(5000);
+    await page.reload();
+    await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+    await page.locator(".chart").first().waitFor();
+  }
   await page.waitForTimeout(1500);
   await shot("04-device-graphs");
 
-  // The demo pollers run every 60 s, so the first rows land within one
-  // interval of the stack starting.
-  const deadline = Date.now() + 90_000;
+  const deadline = Date.now() + 150_000;
   for (;;) {
     const tab = page.getByRole("tab", { name: /Tabel/ });
     if (await tab.count()) {
