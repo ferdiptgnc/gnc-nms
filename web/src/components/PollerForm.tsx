@@ -236,6 +236,16 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                       </>
                     )}
                   </Field>
+                  {table && (
+                    <Field label={t("po.fieldIndex")} help={t("po.fieldIndexHelp")}>
+                      {(id) => (
+                        <>
+                          <input id={id} className="mono" value={f.index} onChange={(e) => setField(i, { index: e.target.value })} aria-invalid={!!fe(`${at}.index`)} />
+                          <FieldErr text={fe(`${at}.index`)} />
+                        </>
+                      )}
+                    </Field>
+                  )}
                   <Field label={t("po.fieldUnit")}>
                     {(id) => <input id={id} value={f.unit} onChange={(e) => setField(i, { unit: e.target.value })} />}
                   </Field>

@@ -358,6 +358,8 @@ export const id = {
   "po.fieldName": "Nama field",
   "po.fieldOid": "OID",
   "po.fieldOidHelpTable": "Relatif terhadap entry, mis. .2",
+  "po.fieldIndex": "Indeks",
+  "po.fieldIndexHelp": "Ambil nilai dari indeks baris, misalnya 1-6 untuk alamat MAC. Kosongkan OID bila diisi.",
   "po.fieldType": "Tipe",
   "po.fieldUnit": "Satuan",
   "po.fieldFormula": "Rumus",

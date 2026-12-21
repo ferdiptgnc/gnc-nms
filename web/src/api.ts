@@ -56,7 +56,7 @@ export type PollerKind = "scalar" | "table";
 export type FieldType = "gauge" | "counter" | "text" | "enum" | "ip" | "mac" | "timeticks" | "seconds";
 export interface PollerField {
   name: string; type: FieldType; oid?: string; unit?: string; enum?: Record<string, string>;
-  formula?: string; mib?: string; hidden?: boolean;
+  formula?: string; mib?: string; hidden?: boolean; index?: string;
 }
 export interface PollerDefinition {
   table?: string; fields: PollerField[]; label?: string; graph?: string[]; count?: boolean; max_rows?: number; feeds_clients?: string;

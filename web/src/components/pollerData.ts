@@ -13,6 +13,8 @@ export interface FieldDraft {
   /** Enum values, one "raw = label" per line. */
   enumText: string;
   formula: string; mib: string; hidden: boolean; graph: boolean;
+  /** Row index range such as "1-6"; empty for OID fields. */
+  index: string;
 }
 
 export interface ScopeDraft {
@@ -29,7 +31,7 @@ export interface PollerDraft {
 }
 
 export function emptyField(): FieldDraft {
-  return { name: "", oid: "", type: "gauge", unit: "", enumText: "", formula: "", mib: "", hidden: false, graph: false };
+  return { name: "", oid: "", type: "gauge", unit: "", enumText: "", formula: "", mib: "", hidden: false, graph: false, index: "" };
 }
 
 /** emptyDraft matches the server defaults: 300 s for tables, 60 s for scalars, 2000 rows. */
@@ -76,10 +78,12 @@ export function toPayload(d: PollerDraft): Partial<Poller> {
   const table = d.kind === "table";
   const fields = d.fields.map((f) => {
     const formula = f.formula.trim();
+    const index = f.index.trim();
     const en = f.type === "enum" ? parseEnum(f.enumText) : {};
     return prune({
-      name: f.name.trim(), type: f.type, oid: formula ? undefined : f.oid.trim(), unit: f.unit.trim(),
+      name: f.name.trim(), type: f.type, oid: formula || index ? undefined : f.oid.trim(), unit: f.unit.trim(),
       enum: Object.keys(en).length ? en : undefined, formula, mib: f.mib.trim(), hidden: f.hidden,
+      index: table ? index : undefined,
     });
   });
   const scope = prune({
@@ -107,7 +111,7 @@ export function fromPoller(p: Partial<Poller>): PollerDraft {
     max_rows: def.max_rows ?? base.max_rows, interval_seconds: p.interval_seconds ?? base.interval_seconds, enabled: !!p.enabled,
     fields: def.fields.map((f) => ({
       name: f.name, oid: f.oid ?? "", type: f.type, unit: f.unit ?? "", enumText: formatEnum(f.enum), formula: f.formula ?? "",
-      mib: f.mib ?? "", hidden: !!f.hidden, graph: (def.graph ?? []).includes(f.name),
+      mib: f.mib ?? "", hidden: !!f.hidden, graph: (def.graph ?? []).includes(f.name), index: f.index ?? "",
     })),
     scope: {
       all: !!s.all, vendors: (s.vendors ?? []).join(", "), models: (s.models ?? []).join(", "), tags: (s.tags ?? []).join(", "),

@@ -358,6 +358,8 @@ export const en = {
   "po.fieldName": "Field name",
   "po.fieldOid": "OID",
   "po.fieldOidHelpTable": "Relative to the entry, e.g. .2",
+  "po.fieldIndex": "Index",
+  "po.fieldIndexHelp": "Read the value from the row index, for example 1-6 for a MAC address. Leave the OID empty when set.",
   "po.fieldType": "Type",
   "po.fieldUnit": "Unit",
   "po.fieldFormula": "Formula",

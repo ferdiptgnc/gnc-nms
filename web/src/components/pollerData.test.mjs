@@ -191,3 +191,23 @@ test("a single-value poller's graph is named after its field, a row count after 
   const items = metricItems([], pollers, t);
   assert.deepEqual(items.map((x) => x.series), [undefined, "jumlah baris", "leases"]);
 });
+
+test("emptyField starts with no index", () => {
+  assert.equal(emptyField().index, "");
+});
+
+test("index fields survive fromPoller and toPayload", () => {
+  const d = fromPoller({
+    kind: "table", name: "Klien wireless", key: "w.c",
+    definition: { table: ".1.3.6.1.4.1.14988.1.1.1.2.1", fields: [
+      { name: "mac", type: "mac", index: "1-6" },
+      { name: "signal", type: "gauge", oid: ".3" },
+    ] },
+  });
+  assert.equal(d.fields[0].index, "1-6");
+  assert.equal(d.fields[0].oid, "");
+  const p = toPayload(d);
+  assert.equal(p.definition.fields[0].index, "1-6");
+  assert.ok(!("oid" in p.definition.fields[0]));
+  assert.ok(!("index" in p.definition.fields[1]));
+});
