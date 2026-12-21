@@ -346,6 +346,15 @@ p {
   margin-bottom: 14px;
 }
 
+/* Ready-made rules sit above the rule list of the Rules page. */
+.ru-templates {
+  margin-bottom: 16px;
+}
+.panel > h2 + .ru-templates-help {
+  margin: -8px 0 12px;
+  max-width: 72ch;
+}
+
 /* An empty list says what to do next and carries the action itself. */
 .empty {
   background: var(--surface);

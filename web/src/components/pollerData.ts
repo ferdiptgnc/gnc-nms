@@ -1,6 +1,6 @@
 // Pure helpers for the poller form: a flat, editable draft and the API
 // payload it becomes. Kept free of React so node --test can run them.
-import type { DeviceField, DevicePoller, FieldType, Poller, PollerKind, PollerScope, RuleParams } from "../api";
+import type { DeviceField, DevicePoller, FieldType, Poller, PollerKind, PollerScope, RuleParams, RuleTemplate } from "../api";
 import type { Key } from "../i18n/id";
 
 export const FIELD_TYPES: FieldType[] = ["gauge", "counter", "text", "enum", "ip", "mac", "timeticks", "seconds"];
@@ -239,4 +239,12 @@ export function ruleOps(f: DeviceField | undefined): string[] {
 /** ruleCondition shows a poller_value rule's test, e.g. "rx_dbm < -25" or "status != up". */
 export function ruleCondition(p: RuleParams): string {
   return `${p.field ?? ""} ${p.op ?? ""} ${p.value ? p.value : p.threshold}`;
+}
+
+/** templateCondition adds how long a ready-made rule's test must hold, e.g. "status == down, selama 120 detik". */
+export function templateCondition(tpl: RuleTemplate, t?: T): string {
+  const s = ruleCondition(tpl.params);
+  const n = tpl.params.for_seconds;
+  if (!n) return s;
+  return `${s}, ${t ? t("ru.holdFor", { n }) : `selama ${n} detik`}`;
 }

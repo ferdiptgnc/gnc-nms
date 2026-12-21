@@ -4,6 +4,7 @@ import { useAsync } from "../hooks";
 import { canEditTenant, useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
 import { ruleCondition, ruleFields, ruleOps } from "../components/pollerData";
+import { RuleTemplates } from "../components/RuleTemplates";
 import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, SevBadge, TenantSelect, errText, useToast } from "../components/ui";
 
 const KINDS = ["device_down", "port_down", "cpu_high", "mem_high", "temp_high", "if_util_high", "if_errors", "icmp_loss", "icmp_rtt_high", "poller_value"];
@@ -47,6 +48,7 @@ export function Rules() {
   return (
     <div>
       <PageHead title={t("ru.title")}>{list.data?.length ? add : null}</PageHead>
+      {tenant !== 0 && <RuleTemplates rules={list.data} onChange={list.reload} />}
       <ErrorNote error={list.error} onRetry={list.reload} />
       {!list.data ? (
         !list.error && <Loading />
@@ -73,7 +75,17 @@ export function Rules() {
                 const editable = canEditTenant(me, r.tenant_id);
                 return (
                   <tr key={r.id} className={r.enabled ? undefined : "row-off"}>
-                    <td className="strong">{r.name}</td>
+                    <td className="strong">
+                      {r.name}
+                      {r.template && (
+                        <>
+                          {" "}
+                          <span className="tag" title={r.template}>
+                            {t("ru.templateTag")}
+                          </span>
+                        </>
+                      )}
+                    </td>
                     {showTenant && <td>{tenantName(r.tenant_id)}</td>}
                     <td>{t(`kind.${r.kind}` as Key)}</td>
                     <td className={r.kind === "poller_value" ? "r mono" : "r num"}>{r.kind === "poller_value" ? ruleCondition(r.params) : NO_THRESHOLD.has(r.kind) ? "—" : r.params.threshold}</td>

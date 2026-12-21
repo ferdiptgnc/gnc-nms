@@ -40,6 +40,13 @@ export interface RuleParams {
 export interface Rule {
   id: number; tenant_id: number; name: string; kind: string; params: RuleParams; severity: Severity;
   scope: { device_ids?: number[]; tags?: string[] }; enabled: boolean; created_at: string;
+  /** Key of the ready-made rule this rule was switched on from. */
+  template?: string;
+}
+/** A ready-made alert rule from a poller pack (GET /rules/templates). */
+export interface RuleTemplate {
+  key: string; name: string; poller: string; poller_name: string; params: RuleParams; severity: Severity;
+  rule_id?: number; enabled: boolean;
 }
 export type ChannelKind = "telegram" | "whatsapp_cloud" | "whatsapp_gateway" | "email" | "webhook";
 export interface Channel { id: number; tenant_id: number; kind: ChannelKind; name: string; enabled: boolean; created_at: string }
@@ -122,6 +129,7 @@ export const api = {
   get: <T,>(p: string) => request<T>("GET", p),
   post: <T,>(p: string, b?: unknown) => request<T>("POST", p, b ?? {}),
   patch: <T,>(p: string, b: unknown) => request<T>("PATCH", p, b),
+  put: <T,>(p: string, b: unknown) => request<T>("PUT", p, b),
   del: <T,>(p: string) => request<T>("DELETE", p),
 };
 

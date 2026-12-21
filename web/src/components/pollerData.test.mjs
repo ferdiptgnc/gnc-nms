@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { LIMITS, emptyDraft, emptyField, fieldError, fromPoller, hideField, metricItems, pollerAccess, pollerSource, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, toPayload } from "./pollerData.ts";
+import { LIMITS, emptyDraft, emptyField, fieldError, fromPoller, hideField, metricItems, pollerAccess, pollerSource, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, templateCondition, toPayload } from "./pollerData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -210,4 +210,10 @@ test("index fields survive fromPoller and toPayload", () => {
   assert.equal(p.definition.fields[0].index, "1-6");
   assert.ok(!("oid" in p.definition.fields[0]));
   assert.ok(!("index" in p.definition.fields[1]));
+});
+
+test("templateCondition adds how long the condition must hold", () => {
+  const tpl = (params) => ({ key: "k", name: "n", poller: "p", poller_name: "P", severity: "warning", enabled: false, params });
+  assert.equal(templateCondition(tpl({ field: "status", op: "==", value: "down", threshold: 0, for_seconds: 120 })), "status == down, selama 120 detik");
+  assert.equal(templateCondition(tpl({ field: "rx_dbm", op: "<", threshold: -25, for_seconds: 0 })), "rx_dbm < -25");
 });

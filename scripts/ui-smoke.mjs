@@ -1,6 +1,7 @@
 // UI smoke test against a running dev stack (scripts/dev-stack.sh):
 // logs in, visits Dashboard, Devices, DeviceDetail (graphs, Tabel, ports),
-// Alerts and SNMP pollers, then checks what a customer viewer must not see;
+// Alerts, SNMP pollers and the ready-made rules of the demo tenant, then
+// checks what a customer viewer must not see;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
 //
@@ -91,6 +92,19 @@ try {
   const absent = ["Lease DHCP", "Optik SFP"].filter((n) => !pollers.includes(n));
   if (absent.length) throw new Error(`poller list is missing ${absent.join(", ")}`);
   await shot("06b-pollers");
+
+  // The seed switched on the ready-made rule for the weak SFP of the demo tenant.
+  await page.locator(".tenant-pick select").selectOption({ label: "PT Demo Nusantara" });
+  await page.getByRole("link", { name: "Aturan alert" }).click();
+  await page.getByRole("heading", { name: "Aturan alert", level: 1 }).waitFor();
+  const ready = page.locator(".ru-templates");
+  await ready.getByRole("heading", { name: "Aturan siap pakai" }).waitFor();
+  const weak = ready.getByRole("checkbox", { name: "Aktif Sinyal SFP lemah" });
+  await weak.waitFor({ timeout: 15000 });
+  if (!(await weak.isChecked())) throw new Error("the ready-made rule Sinyal SFP lemah is not switched on");
+  await page.waitForTimeout(300);
+  await shot("06c-rules");
+  await page.locator(".tenant-pick select").selectOption({ value: "0" });
 
   // A customer viewer sees poller results but no poller admin or SNMP walk.
   const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "id-ID" });
