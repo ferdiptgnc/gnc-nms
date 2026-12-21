@@ -22,6 +22,7 @@ import (
 	"gncnms/internal/auth"
 	"gncnms/internal/metrics"
 	"gncnms/internal/mib"
+	"gncnms/internal/pollerpack"
 	"gncnms/internal/snmpx"
 	"gncnms/internal/store"
 )
@@ -52,6 +53,8 @@ type Server struct {
 	SNMP func(ctx context.Context, d store.Device) (snmpx.Client, error)
 	// MIB is the shared OID name index.
 	MIB *mib.Holder
+	// Templates are the ready-made alert rules from the poller packs.
+	Templates []pollerpack.Template
 
 	limiterOnce sync.Once
 	limiter     *loginLimiter
@@ -135,6 +138,8 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/alerts/{id}/ack", s.ackAlert)
 
 			r.Get("/rules", s.listRules)
+			r.Get("/rules/templates", s.listRuleTemplates)
+			r.Put("/rules/templates/{key}", s.setRuleTemplate)
 			r.Post("/rules", s.createRule)
 			r.Patch("/rules/{id}", s.updateRule)
 			r.Delete("/rules/{id}", s.deleteRule)

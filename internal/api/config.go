@@ -200,6 +200,7 @@ func (s *Server) createRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.TenantID = tid
+	in.Template = "" // only PUT /rules/templates/{key} makes template rules
 	if err := alerting.Validate(in); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return

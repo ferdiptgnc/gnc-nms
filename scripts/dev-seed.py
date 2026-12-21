@@ -5,12 +5,13 @@ usage: dev-seed.py BASE_URL ADMIN_EMAIL ADMIN_PASSWORD SIM_IP x5
 
 Creates tenant "PT Demo Nusantara" with the five snmpsim vendors (community
 = vendor name) and tenant "CV Contoh Jaya" with one unreachable device, plus
-a NOC user and a tenant viewer, and a poller_value rule on the builtin
-mikrotik.optical poller that fires on the simulated weak SFP.
+a NOC user and a tenant viewer, and switches on the ready-made rule
+mikrotik.optical.weak, which fires on the simulated weak SFP.
 """
 import http.cookiejar
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -23,7 +24,8 @@ class Client:
         self.base = base.rstrip("/") + "/api/v1"
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
-    def call(self, method, path, body=None):
+    def try_call(self, method, path, body=None):
+        """Return (status, decoded body or error text)."""
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=data, method=method)
         if data is not None:
@@ -31,9 +33,15 @@ class Client:
         try:
             with self.opener.open(req, timeout=30) as r:
                 raw = r.read()
-                return json.loads(raw) if raw else None
+                return r.status, (json.loads(raw) if raw else None)
         except urllib.error.HTTPError as e:
-            raise SystemExit(f"{method} {path}: {e.code} {e.read().decode(errors='replace')}")
+            return e.code, e.read().decode(errors="replace")
+
+    def call(self, method, path, body=None):
+        code, out = self.try_call(method, path, body)
+        if code >= 400:
+            raise SystemExit(f"{method} {path}: {code} {out}")
+        return out
 
 
 def ensure_tenant(c, tenants, name, slug):
@@ -41,6 +49,29 @@ def ensure_tenant(c, tenants, name, slug):
         if t["slug"] == slug:
             return t, False
     return c.call("POST", "/tenants", {"name": name, "slug": slug, "down_after": 3}), True
+
+
+def ensure_template(c, tenant_id, key, legacy_name):
+    """Switch on a ready-made rule once; a rule already made from it, even
+    one switched off since, is left alone."""
+    listed = c.call("GET", f"/rules/templates?tenant={tenant_id}")
+    if any(t["key"] == key and t.get("rule_id") for t in listed):
+        return
+    # Older dev databases have the same rule made by hand.
+    for r in c.call("GET", f"/rules?tenant={tenant_id}"):
+        if r["kind"] == "poller_value" and r["name"] == legacy_name and not r.get("template"):
+            c.call("DELETE", f"/rules/{r['id']}")
+    # The pack poller matches by vendor, known only after the first poll of
+    # a new device: retry while the rule is refused for that.
+    for _ in range(60):
+        code, out = c.try_call("PUT", f"/rules/templates/{key}", {"tenant_id": tenant_id, "enabled": True})
+        if code == 200:
+            print(f"  rule {legacy_name} ({key})")
+            return
+        if code != 400:
+            break
+        time.sleep(1)
+    raise SystemExit(f"PUT /rules/templates/{key}: {code} {out}")
 
 
 def main():
@@ -74,13 +105,7 @@ def main():
         if p["key"] in legacy:
             c.call("DELETE", f"/pollers/{p['id']}")
             print(f"  removed demo poller {p['key']}")
-    rules = c.call("GET", "/rules")
-    if not any(r["tenant_id"] == demo["id"] and r["kind"] == "poller_value" for r in rules):
-        c.call("POST", "/rules", {"tenant_id": demo["id"], "name": "Sinyal SFP lemah", "kind": "poller_value",
-                                  "severity": "warning", "enabled": True,
-                                  "params": {"poller": "mikrotik.optical", "field": "rx_dbm", "op": "<",
-                                             "threshold": -25, "for_seconds": 0}})
-        print("  rule Sinyal SFP lemah")
+    ensure_template(c, demo["id"], "mikrotik.optical.weak", "Sinyal SFP lemah")
 
     users = {u["email"] for u in c.call("GET", "/users")}
     if "noc@gnc.local" not in users:

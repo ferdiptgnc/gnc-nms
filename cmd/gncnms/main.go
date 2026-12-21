@@ -169,7 +169,8 @@ func server(ctx context.Context, log *slog.Logger) error {
 		SNMP: func(ctx context.Context, d store.Device) (snmpx.Client, error) {
 			return custompoll.DialDevice(ctx, st, snmpx.Dial, d)
 		},
-		MIB: holder,
+		MIB:       holder,
+		Templates: pollerpack.Templates(packs),
 	}
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 

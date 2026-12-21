@@ -40,17 +40,22 @@ type Rule struct {
 	Scope     RuleScope  `json:"scope" db:"scope"`
 	Enabled   bool       `json:"enabled" db:"enabled"`
 	CreatedAt time.Time  `json:"created_at" db:"created_at"`
+	// Template is the poller pack template key ("<poller>.<alert>") of a
+	// rule switched on from the ready-made list; empty for other rules. It
+	// is set on create only.
+	Template string `json:"template,omitempty" db:"template"`
 }
 
 // Rules is the alert rule repository.
 type Rules struct{ pool *pgxpool.Pool }
 
-const ruleCols = "id, tenant_id, name, kind, params, severity, scope, enabled, created_at"
+const ruleCols = "id, tenant_id, name, kind, params, severity, scope, enabled, created_at, COALESCE(template, '') AS template"
 
 func validSeverity(s string) bool { return s == "info" || s == "warning" || s == "critical" }
 
 // Create inserts a rule in a tenant inside the scope. Kind validation is the
-// alerting package's job; the store checks name and severity.
+// alerting package's job; the store checks name and severity. A second rule
+// of a tenant from the same template is ErrConflict.
 func (r *Rules) Create(ctx context.Context, sc Scope, ru Rule) (Rule, error) {
 	if !sc.Allows(ru.TenantID) {
 		return Rule{}, ErrNotFound
@@ -59,9 +64,10 @@ func (r *Rules) Create(ctx context.Context, sc Scope, ru Rule) (Rule, error) {
 	if ru.Name == "" || ru.Kind == "" || !validSeverity(ru.Severity) {
 		return Rule{}, ErrInvalid
 	}
-	return one[Rule](r.pool.Query(ctx, `INSERT INTO alert_rules(tenant_id, name, kind, params, severity, scope, enabled)
-		VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING `+ruleCols,
-		ru.TenantID, ru.Name, ru.Kind, ru.Params, ru.Severity, ru.Scope, ru.Enabled))
+	out, err := one[Rule](r.pool.Query(ctx, `INSERT INTO alert_rules(tenant_id, name, kind, params, severity, scope, enabled, template)
+		VALUES($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')) RETURNING `+ruleCols,
+		ru.TenantID, ru.Name, ru.Kind, ru.Params, ru.Severity, ru.Scope, ru.Enabled, ru.Template))
+	return out, conflict(err)
 }
 
 // Get returns a rule inside the scope.
@@ -76,7 +82,7 @@ func (r *Rules) List(ctx context.Context, sc Scope) ([]Rule, error) {
 	return many[Rule](r.pool.Query(ctx, "SELECT "+ruleCols+" FROM alert_rules WHERE ($1::bool OR tenant_id = ANY($2)) ORDER BY tenant_id, id", all, ids))
 }
 
-// Update changes a rule inside the scope (tenant cannot change).
+// Update changes a rule inside the scope (tenant and template cannot change).
 func (r *Rules) Update(ctx context.Context, sc Scope, ru Rule) (Rule, error) {
 	cur, err := r.Get(ctx, sc, ru.ID)
 	if err != nil {
@@ -101,6 +107,19 @@ func (r *Rules) Delete(ctx context.Context, sc Scope, id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// ByTemplate returns a tenant's rules made from templates, by template key.
+func (r *Rules) ByTemplate(ctx context.Context, tenantID int64) (map[string]Rule, error) {
+	rs, err := many[Rule](r.pool.Query(ctx, "SELECT "+ruleCols+" FROM alert_rules WHERE tenant_id=$1 AND template IS NOT NULL", tenantID))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Rule, len(rs))
+	for _, ru := range rs {
+		out[ru.Template] = ru
+	}
+	return out, nil
 }
 
 // Enabled returns a tenant's enabled rules (alert engine only).
