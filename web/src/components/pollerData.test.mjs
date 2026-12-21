@@ -217,3 +217,13 @@ test("templateCondition adds how long the condition must hold", () => {
   assert.equal(templateCondition(tpl({ field: "status", op: "==", value: "down", threshold: 0, for_seconds: 120 })), "status == down, selama 120 detik");
   assert.equal(templateCondition(tpl({ field: "rx_dbm", op: "<", threshold: -25, for_seconds: 0 })), "rx_dbm < -25");
 });
+
+test("a scalar keeps its OID when a field still carries an index from table mode", () => {
+  const d = emptyDraft("table");
+  d.fields = [{ ...emptyField(), name: "uptime", type: "gauge", index: "1" }];
+  d.kind = "scalar"; // the index input is hidden for scalars
+  d.fields[0].oid = ".1.3.6.1.2.1.1.3.0";
+  const f = toPayload(d).definition.fields[0];
+  assert.equal(f.oid, ".1.3.6.1.2.1.1.3.0");
+  assert.ok(!("index" in f));
+});

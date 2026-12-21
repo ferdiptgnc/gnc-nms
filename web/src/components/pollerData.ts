@@ -78,12 +78,11 @@ export function toPayload(d: PollerDraft): Partial<Poller> {
   const table = d.kind === "table";
   const fields = d.fields.map((f) => {
     const formula = f.formula.trim();
-    const index = f.index.trim();
+    const index = table ? f.index.trim() : ""; // scalars have no row index, and the form hides it
     const en = f.type === "enum" ? parseEnum(f.enumText) : {};
     return prune({
       name: f.name.trim(), type: f.type, oid: formula || index ? undefined : f.oid.trim(), unit: f.unit.trim(),
-      enum: Object.keys(en).length ? en : undefined, formula, mib: f.mib.trim(), hidden: f.hidden,
-      index: table ? index : undefined,
+      enum: Object.keys(en).length ? en : undefined, formula, mib: f.mib.trim(), hidden: f.hidden, index,
     });
   });
   const scope = prune({
