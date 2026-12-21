@@ -4,7 +4,7 @@ import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { ErrorNote, Field, errText } from "./ui";
-import { FIELD_TYPES, emptyDraft, emptyField, fieldError, hideField, toPayload, type FieldDraft, type PollerDraft } from "./pollerData";
+import { FIELD_TYPES, LIMITS, emptyDraft, emptyField, fieldError, hideField, pollerAccess, toPayload, type FieldDraft, type PollerDraft } from "./pollerData";
 
 const NUMERIC_OID = /^\.?\d+(\.\d+)*$/;
 const GRAPHABLE = new Set(["gauge", "counter"]);
@@ -16,7 +16,8 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
   const { t } = useI18n();
   const { me, scope, tenants } = useSession();
   const admin = me?.user.role === "platform_admin";
-  const readOnly = !!poller?.builtin;
+  const access = poller ? pollerAccess(poller) : null;
+  const readOnly = !!access && !access.edit;
   const [v, setV] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [err, setErr] = useState<unknown>(null);
@@ -87,7 +88,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
     }
   };
 
-  const title = readOnly ? t("po.viewBuiltin") : poller ? t("po.edit") : t("po.add");
+  const title = access?.locked === "builtin" ? t("po.viewBuiltin") : readOnly ? t("po.viewLocked") : poller ? t("po.edit") : t("po.add");
 
   return (
     <div className="pf">
@@ -97,7 +98,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
       <form className="form" onSubmit={submit}>
         <section className="panel">
           <h2>{title}</h2>
-          {readOnly && <p className="note">{t("po.builtinNote")}</p>}
+          {access?.locked && <p className="note">{t(access.locked === "builtin" ? "po.builtinNote" : "po.scopeNote")}</p>}
           <fieldset className="pf-set" disabled={readOnly}>
             <div className="form-grid">
               <Field label={t("common.name")}>
@@ -137,7 +138,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
               <Field label={t("po.interval")}>
                 {(id) => (
                   <>
-                    <input id={id} type="number" min={30} max={86400} required value={v.interval_seconds} onChange={(e) => set("interval_seconds", Number(e.target.value))} />
+                    <input id={id} type="number" min={LIMITS.intervalMin} max={LIMITS.intervalMax} required value={v.interval_seconds} onChange={(e) => set("interval_seconds", Number(e.target.value))} />
                     <FieldErr text={fe("interval_seconds")} />
                   </>
                 )}
@@ -155,7 +156,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                   <Field label={t("po.maxRows")}>
                     {(id) => (
                       <>
-                        <input id={id} type="number" min={1} max={10000} value={v.max_rows} onChange={(e) => set("max_rows", Number(e.target.value))} />
+                        <input id={id} type="number" min={1} max={LIMITS.maxRows} value={v.max_rows} onChange={(e) => set("max_rows", Number(e.target.value))} />
                         <FieldErr text={fe("definition.max_rows")} />
                       </>
                     )}

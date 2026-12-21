@@ -7,7 +7,7 @@ import { useI18n } from "../i18n";
 import { fmtTime } from "../format";
 import { ConfirmDelete, Empty, ErrorNote, Loading, PageHead, Tabs, errText, useToast } from "../components/ui";
 import { PollerForm } from "../components/PollerForm";
-import { emptyDraft, fromPoller, prefillDraft, scopeSummary, type PollerDraft } from "../components/pollerData";
+import { emptyDraft, fromPoller, pollerAccess, pollerSource, prefillDraft, scopeSummary, type PollerDraft } from "../components/pollerData";
 
 type Editing = { poller?: Poller; draft: PollerDraft };
 
@@ -126,17 +126,19 @@ function PollerList({ list, add, onOpen, onCopy }: {
                   </button>
                   <div className="mono muted small">{p.key}</div>
                 </td>
-                <td>{source(p, t)}</td>
+                <td><Source p={p} /></td>
                 <td>
                   {scopeSummary(p.scope, t)}
                   {p.assigned !== undefined && <div className="muted small">{t("po.assignedN", { n: p.assigned })}</div>}
                 </td>
                 <td>
                   <div className="po-status">
-                    <label className="switch">
-                      <input type="checkbox" checked={p.enabled} onChange={() => void toggle(p)} aria-label={`${t("common.enabled")} ${p.name}`} />
-                      <span aria-hidden="true" />
-                    </label>
+                    {pollerAccess(p).toggle && (
+                      <label className="switch">
+                        <input type="checkbox" checked={p.enabled} onChange={() => void toggle(p)} aria-label={`${t("common.enabled")} ${p.name}`} />
+                        <span aria-hidden="true" />
+                      </label>
+                    )}
                     <span>{p.enabled ? t("common.enabled") : t("common.disabled")}</span>
                     {p.builtin && <span className="tag">{t("po.builtin")}</span>}
                     {!!p.errors && <span className="tag tag-down">{t("po.errorsN", { n: p.errors })}</span>}
@@ -144,12 +146,12 @@ function PollerList({ list, add, onOpen, onCopy }: {
                 </td>
                 <td className="r nowrap">
                   <button type="button" className="btn btn-small btn-quiet" onClick={() => onOpen(p)}>
-                    {p.builtin ? t("po.viewBuiltin") : t("common.edit")}
+                    {pollerAccess(p).edit ? t("common.edit") : t("po.view")}
                   </button>
                   <button type="button" className="btn btn-small btn-quiet" onClick={() => onCopy(p)}>
                     {t("po.copy")}
                   </button>
-                  {!p.builtin && (
+                  {pollerAccess(p).remove && (
                     <button type="button" className="btn btn-small btn-quiet danger" onClick={() => setDel(p)}>
                       {t("common.delete")}
                     </button>
@@ -174,11 +176,10 @@ function PollerList({ list, add, onOpen, onCopy }: {
   );
 }
 
-function source(p: Poller, t: ReturnType<typeof useI18n>["t"]): ReactNode {
-  const fields = p.definition.fields ?? [];
-  if (p.kind === "table") return t("po.tableCols", { n: fields.length });
-  const oids = fields.filter((f) => f.oid).map((f) => f.oid!);
-  return <span className="mono">{oids[0] ?? ""}{oids.length > 1 ? ` +${oids.length - 1}` : ""}</span>;
+function Source({ p }: { p: Poller }) {
+  const { t } = useI18n();
+  const s = pollerSource(p, t);
+  return s.mono ? <span className="mono">{s.text}</span> : <>{s.text}</>;
 }
 
 function MibList() {

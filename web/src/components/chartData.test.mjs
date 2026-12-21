@@ -1,7 +1,8 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, peakSeries, sparkPath } from "./chartData.ts";
+import { align, legendLabel, peakSeries, sparkPath } from "./chartData.ts";
+import { id } from "../i18n/id.ts";
 
 const every = (start, step, n, value = 1) => Array.from({ length: n }, (_, i) => [start + i * step, value]);
 
@@ -68,4 +69,18 @@ test("sparkPath draws a flat series across the middle, and nothing without data"
 test("sparkPath places samples within the requested time window", () => {
   // Data for the last quarter of the window only: the line starts at 3/4 of the width.
   assert.equal(sparkPath([[750, 0], [1000, 10]], 100, 22, [0, 1000]), "M75,21L100,1");
+});
+
+test("built-in series names are translated, a poller's row labels are shown as the device sends them", () => {
+  const tr = (k) => id[k] ?? k;
+  assert.equal(legendLabel("traffic", "in", undefined, tr), "Masuk");
+  assert.equal(legendLabel("cpu", "CPU 1", undefined, tr), "CPU 1");
+  assert.equal(legendLabel("poller", "in", undefined, tr), "in");
+  assert.equal(legendLabel("poller_counter", "out", undefined, tr), "out");
+});
+
+test("a series whose own label means nothing takes the name it is given", () => {
+  const tr = (k) => id[k] ?? k;
+  assert.equal(legendLabel("poller", "0", "leases", tr), "leases");
+  assert.equal(legendLabel("poller_rows", "", "jumlah baris", tr), "jumlah baris");
 });

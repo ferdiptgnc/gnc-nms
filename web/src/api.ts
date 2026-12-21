@@ -70,6 +70,8 @@ export interface Poller {
   created_by: number | null; updated_by: number | null; created_at: string; updated_at: string;
   /** Staff list only: active devices in the caller's scope it runs on, and those whose last run failed. */
   assigned?: number; errors?: number;
+  /** Staff list only: the caller may change, switch or delete it. */
+  editable?: boolean;
 }
 export interface DeviceField { name: string; type: FieldType; unit: string; graph: boolean; enum_labels?: string[] }
 export interface DevicePoller { key: string; name: string; kind: PollerKind; label: string; count: boolean; fields: DeviceField[] }

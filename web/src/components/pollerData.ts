@@ -5,6 +5,9 @@ import type { Key } from "../i18n/id";
 
 export const FIELD_TYPES: FieldType[] = ["gauge", "counter", "text", "enum", "ip", "mac", "timeticks", "seconds"];
 
+/** The server's limits (internal/custompoll/definition.go), so the form refuses what the server would. */
+export const LIMITS = { intervalMin: 60, intervalMax: 86400, maxRows: 5000 };
+
 export interface FieldDraft {
   name: string; oid: string; type: FieldType; unit: string;
   /** Enum values, one "raw = label" per line. */
@@ -146,8 +149,42 @@ export function scopeSummary(s: PollerScope, t: T): string {
   return parts.join(", ");
 }
 
-/** A graph a device page can pick: the query parameters of /devices/{id}/graph. */
-export type MetricItem = { id: string; label: string; params: Record<string, string>; unit?: string };
+/**
+ * pollerSource is the list's Sumber column: a table poller's column count,
+ * or a single-value poller's first polled object by MIB name where the form
+ * stored one, else by OID, with how many more it polls.
+ */
+export function pollerSource(p: Pick<Poller, "kind" | "definition">, t: T): { text: string; mono: boolean } {
+  const fields = p.definition.fields ?? [];
+  if (p.kind === "table") return { text: t("po.tableCols", { n: fields.length }), mono: false };
+  const polled = fields.filter((f) => f.oid);
+  if (!polled.length) return { text: "", mono: true };
+  const first = polled[0].mib || polled[0].oid!;
+  return { text: polled.length > 1 ? `${first} +${polled.length - 1}` : first, mono: true };
+}
+
+/**
+ * pollerAccess says what the list and form offer. A built-in definition is
+ * never changed; editable (from the server) is false where the caller's role
+ * may not touch the poller's scope, and a poller without the flag (a create
+ * or copy answer) is the caller's own.
+ */
+export function pollerAccess(p: Pick<Poller, "builtin" | "editable">): { edit: boolean; toggle: boolean; remove: boolean; locked: "builtin" | "scope" | null } {
+  const allowed = p.editable !== false;
+  return {
+    edit: allowed && !p.builtin,
+    toggle: allowed,
+    remove: allowed && !p.builtin,
+    locked: p.builtin ? "builtin" : allowed ? null : "scope",
+  };
+}
+
+/**
+ * A graph a device page can pick: the query parameters of /devices/{id}/graph.
+ * series names the one line of a graph whose own series label means nothing
+ * (a single-value poller's row "0", a row count).
+ */
+export type MetricItem = { id: string; label: string; params: Record<string, string>; unit?: string; series?: string };
 
 /** metricItems lists the built-in graphs first, then each poller's graph fields and its row count. */
 export function metricItems(builtin: string[], pollers: DevicePoller[], t: T): MetricItem[] {
@@ -161,9 +198,12 @@ export function metricItems(builtin: string[], pollers: DevicePoller[], t: T): M
         label: t("po.metric", { name: p.name, field: f.name }),
         params: { kind: counter ? "poller_counter" : "poller", poller: p.key, field: f.name },
         unit: counter ? `${f.unit}/s` : f.unit,
+        ...(p.kind === "scalar" ? { series: f.name } : {}),
       });
     }
-    if (p.count) out.push({ id: `poller_rows:${p.key}`, label: t("po.rowCount", { name: p.name }), params: { kind: "poller_rows", poller: p.key } });
+    if (p.count) {
+      out.push({ id: `poller_rows:${p.key}`, label: t("po.rowCount", { name: p.name }), params: { kind: "poller_rows", poller: p.key }, series: t("po.rowsSeries") });
+    }
   }
   return out;
 }

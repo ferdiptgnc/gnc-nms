@@ -1,7 +1,8 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { emptyDraft, emptyField, fieldError, fromPoller, hideField, metricItems, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, toPayload } from "./pollerData.ts";
+import { readFileSync } from "node:fs";
+import { LIMITS, emptyDraft, emptyField, fieldError, fromPoller, hideField, metricItems, pollerAccess, pollerSource, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, toPayload } from "./pollerData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -153,4 +154,40 @@ test("hiding a field stops its graph and frees the row label", () => {
   assert.equal(b.label, "");
   assert.equal(d.fields[1].graph, true, "the draft passed in is not changed");
   assert.equal(hideField(b, 1, false).fields[1].hidden, false);
+});
+
+test("the form limits are the server's", () => {
+  const go = readFileSync(new URL("../../../internal/custompoll/definition.go", import.meta.url), "utf8");
+  const val = (name) => Number(go.match(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`))[1]);
+  assert.deepEqual(LIMITS, { intervalMin: val("MinInterval"), intervalMax: val("MaxInterval"), maxRows: val("MaxRowsLimit") });
+});
+
+test("a single-value poller's source is its MIB object name, else its OID", () => {
+  const scalar = (fields) => ({ kind: "scalar", definition: { fields } });
+  const leases = { name: "leases", type: "gauge", oid: ".1.3.6.1.4.1.14988.1.1.6.1.0", mib: "MIKROTIK-MIB::mtxrDHCPLeaseCount" };
+  assert.deepEqual(pollerSource(scalar([leases]), t), { text: "MIKROTIK-MIB::mtxrDHCPLeaseCount", mono: true });
+  const mixed = [
+    { name: "up", type: "timeticks", oid: ".1.3.6.1.2.1.1.3.0" },
+    { name: "up_s", type: "seconds", formula: "up/100" },
+    { name: "svc", type: "gauge", oid: ".1.3.6.1.2.1.1.7.0", mib: "SNMPv2-MIB::sysServices" },
+  ];
+  assert.deepEqual(pollerSource(scalar(mixed), t), { text: ".1.3.6.1.2.1.1.3.0 +1", mono: true });
+  assert.deepEqual(pollerSource({ kind: "table", definition: { fields: [leases, leases, leases] } }, t), { text: "tabel, 3 kolom", mono: false });
+});
+
+test("a poller the caller cannot change offers only viewing and copying", () => {
+  assert.deepEqual(pollerAccess({ builtin: false, editable: true }), { edit: true, toggle: true, remove: true, locked: null });
+  assert.deepEqual(pollerAccess({ builtin: false }), { edit: true, toggle: true, remove: true, locked: null });
+  assert.deepEqual(pollerAccess({ builtin: true, editable: true }), { edit: false, toggle: true, remove: false, locked: "builtin" });
+  assert.deepEqual(pollerAccess({ builtin: true, editable: false }), { edit: false, toggle: false, remove: false, locked: "builtin" });
+  assert.deepEqual(pollerAccess({ builtin: false, editable: false }), { edit: false, toggle: false, remove: false, locked: "scope" });
+});
+
+test("a single-value poller's graph is named after its field, a row count after its rows", () => {
+  const pollers = [
+    { key: "demo.optical", name: "Optik SFP", kind: "table", label: "name", count: true, fields: [{ name: "rx_dbm", type: "gauge", unit: "dBm", graph: true }] },
+    { key: "demo.leases", name: "Lease DHCP", kind: "scalar", label: "", count: false, fields: [{ name: "leases", type: "gauge", unit: "", graph: true }] },
+  ];
+  const items = metricItems([], pollers, t);
+  assert.deepEqual(items.map((x) => x.series), [undefined, "jumlah baris", "leases"]);
 });

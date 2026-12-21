@@ -22,7 +22,7 @@ export function Metrics({ deviceId, items, range, picked, onPick }: { deviceId: 
           </li>
         ))}
       </ul>
-      {on && <Chart key={on.id} deviceId={deviceId} kind={on.params.kind} params={on.params} unit={on.unit} range={range} title={on.label} height={300} />}
+      {on && <Chart key={on.id} deviceId={deviceId} kind={on.params.kind} params={on.params} unit={on.unit} legend={on.series} range={range} title={on.label} height={300} />}
     </div>
   );
 }

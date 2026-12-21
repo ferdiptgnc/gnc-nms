@@ -42,6 +42,19 @@ export function align(series: Series[], from?: number, to?: number): Aligned {
   return [xs, ...cols];
 }
 
+/**
+ * legendLabel names a series in the legend. Built-in series ("in", "out")
+ * are translated; a poller's row labels are the device's own words and are
+ * shown as they are. fixed replaces a label that means nothing on its own.
+ */
+export function legendLabel(kind: string, label: string, fixed: string | undefined, translate: (key: string) => string): string {
+  if (fixed) return fixed;
+  if (kind.startsWith("poller")) return label;
+  const k = `chart.${label}`;
+  const s = translate(k);
+  return s === k ? label : s;
+}
+
 /** peakSeries folds several series (CPU cores, temperature sensors) into the highest value at each time. */
 export function peakSeries(series: Series[]): [number, number][] {
   const peak = new Map<number, number>();

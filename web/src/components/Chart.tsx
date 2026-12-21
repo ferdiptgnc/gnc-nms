@@ -7,7 +7,7 @@ import { api, qs, type Series } from "../api";
 import { useI18n, type Key } from "../i18n";
 import { fmtBps, fmtNum } from "../format";
 import { colors, severityColors, statusColors } from "../theme";
-import { align } from "./chartData";
+import { align, legendLabel } from "./chartData";
 
 export type RangeKey = "1h" | "6h" | "24h" | "7d" | "30d";
 export const RANGES: RangeKey[] = ["1h", "6h", "24h", "7d", "30d"];
@@ -54,8 +54,10 @@ function wibFormat(locale: string, long: boolean) {
 }
 
 /** Chart draws one graph; params (from metricItems) replace kind and ifIndex as the query, and unit formats poller values. */
-export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, params, unit }: {
+export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, params, unit, legend }: {
   deviceId: number; kind: string; range: RangeKey; ifIndex?: number; title?: string; height?: number; params?: Record<string, string>; unit?: string;
+  /** Names a lone series whose own label means nothing (MetricItem.series). */
+  legend?: string;
 }) {
   const { t, locale } = useI18n();
   const box = useRef<HTMLDivElement>(null);
@@ -87,11 +89,7 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, par
     const el = box.current;
     if (!el || state !== "ok") return;
     const fmt = metricFormat(kind, unit);
-    const label = (l: string) => {
-      const k = `chart.${l}` as Key;
-      const s = t(k);
-      return s === k ? l : s;
-    };
+    const label = (l: string) => legendLabel(kind, l, legend, (k) => t(k as Key));
     const opts: uPlot.Options = {
       width: el.clientWidth || 600,
       height,
