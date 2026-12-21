@@ -172,3 +172,26 @@ func TestLoadFSUnquotedOIDHint(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Spec 17.1: the unit of mtxrHotspotActiveUserValidTillTime is to be checked
+// on RouterOS v6 and v7 before customers see it; it is stored meanwhile.
+func TestHotspotValidUntilHidden(t *testing.T) {
+	entries, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Key != "mikrotik.hotspot_active" {
+			continue
+		}
+		for _, f := range e.Definition.Fields {
+			if f.Name == "valid_until" {
+				if !f.Hidden {
+					t.Fatal("valid_until is shown before its unit was checked")
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("mikrotik.hotspot_active.valid_until not found")
+}

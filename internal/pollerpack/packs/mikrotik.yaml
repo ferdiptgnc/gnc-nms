@@ -26,7 +26,8 @@
       - {name: ip, oid: ".5", type: ip, mib: MIKROTIK-MIB::mtxrHotspotActiveUserIP}
       - {name: mac, oid: ".6", type: mac, mib: MIKROTIK-MIB::mtxrHotspotActiveUserMAC}
       - {name: connected, oid: ".7", type: seconds, mib: MIKROTIK-MIB::mtxrHotspotActiveUserConnectTime}
-      - {name: valid_until, oid: ".8", type: seconds, mib: MIKROTIK-MIB::mtxrHotspotActiveUserValidTillTime}
+      # Hidden until spec 17.1 checks its unit on RouterOS v6 and v7.
+      - {name: valid_until, oid: ".8", type: seconds, hidden: true, mib: MIKROTIK-MIB::mtxrHotspotActiveUserValidTillTime}
       - {name: bytes_in, oid: ".12", type: counter, unit: B, mib: MIKROTIK-MIB::mtxrHotspotActiveUserBytesIn}
       - {name: bytes_out, oid: ".13", type: counter, unit: B, mib: MIKROTIK-MIB::mtxrHotspotActiveUserBytesOut}
 
