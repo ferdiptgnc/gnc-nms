@@ -629,12 +629,18 @@ var errPollerRuleField = errors.New("pilih poller dan field yang tersedia untuk 
 // an enabled poller running on one of the tenant's devices and a visible
 // field that is graphed or an enum.
 func (s *Server) checkPollerRule(ctx context.Context, tid int64, rp store.RuleParams) error {
+	return s.checkRuleOn(ctx, tid, rp, false)
+}
+
+// checkRuleOn is checkPollerRule; with builtinOnly the poller must also be
+// a pack poller (ready-made rules), not a GNC-made one holding its key.
+func (s *Server) checkRuleOn(ctx context.Context, tid int64, rp store.RuleParams, builtinOnly bool) error {
 	ps, err := s.pollersFor(ctx, store.Scope{TenantIDs: []int64{tid}})
 	if err != nil {
 		return err
 	}
 	for _, p := range ps {
-		if p.Key != rp.Poller {
+		if p.Key != rp.Poller || (builtinOnly && !p.Builtin) {
 			continue
 		}
 		for _, f := range deviceFields(p) {

@@ -13,11 +13,32 @@ import (
 	"gncnms/internal/store"
 )
 
-// templateEnv has two hand-made templates on t.optical (a poller with rows
-// on a device of tenant A) and one on t.fw (a poller of tenant B only).
+// templateEnv has two hand-made templates on t.optical (a builtin poller
+// with rows on a device of tenant A) and one on t.fw (a builtin poller of
+// tenant B only).
 type templateEnv struct {
 	*env
+	dA          store.Device
 	ta, tv, adm *http.Client
+}
+
+// packPoller stores pollerBody(key) as a pack poller, as Sync would.
+func packPoller(t *testing.T, e *env, key string, deviceIDs ...int64) int64 {
+	t.Helper()
+	b, err := json.Marshal(pollerBody(key, map[string]any{"device_ids": deviceIDs}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p store.Poller
+	if err := json.Unmarshal(b, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Builtin, p.PackVersion = true, 1
+	out, err := e.st.Pollers.Create(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out.ID
 }
 
 func newTemplateEnv(t *testing.T) templateEnv {
@@ -28,17 +49,12 @@ func newTemplateEnv(t *testing.T) templateEnv {
 	_, adm := e.user("root@gnc.example", auth.RolePlatformAdmin, nil)
 	_, ta := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
 	_, tv := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
-	code, b := e.do(adm, "POST", "/api/v1/pollers", pollerBody("t.optical", map[string]any{"device_ids": []int64{dA.ID}}))
-	if code != 201 {
-		t.Fatalf("create t.optical: %d %s", code, b)
-	}
+	optical := packPoller(t, e, "t.optical", dA.ID)
 	rows := []store.PollerRow{{Index: "1", Values: map[string]any{"name": "sfp1", "rx_dbm": -7.4, "status": "up"}}}
-	if err := e.st.Pollers.ReplaceRows(context.Background(), e.tA.ID, dA.ID, decodeID(t, b), rows, time.Now()); err != nil {
+	if err := e.st.Pollers.ReplaceRows(context.Background(), e.tA.ID, dA.ID, optical, rows, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if code, b := e.do(adm, "POST", "/api/v1/pollers", pollerBody("t.fw", map[string]any{"device_ids": []int64{dB.ID}})); code != 201 {
-		t.Fatalf("create t.fw: %d %s", code, b)
-	}
+	packPoller(t, e, "t.fw", dB.ID)
 	e.s.Templates = []pollerpack.Template{
 		{Key: "t.optical.weak", Name: "Sinyal SFP lemah", Poller: "t.optical", PollerName: "Optik t.optical", Severity: "warning",
 			Params: store.RuleParams{Poller: "t.optical", Field: "rx_dbm", Op: "<", Threshold: -25, ForSeconds: 300}},
@@ -47,7 +63,7 @@ func newTemplateEnv(t *testing.T) templateEnv {
 		{Key: "t.fw.down", Name: "Firewall mati", Poller: "t.fw", PollerName: "Optik t.fw", Severity: "critical",
 			Params: store.RuleParams{Poller: "t.fw", Field: "status", Op: "==", Value: "down"}},
 	}
-	return templateEnv{env: e, ta: ta, tv: tv, adm: adm}
+	return templateEnv{env: e, dA: dA, ta: ta, tv: tv, adm: adm}
 }
 
 func (e templateEnv) templates(c *http.Client, tid int64) map[string]templateView {
@@ -214,5 +230,30 @@ func TestCreateRuleIgnoresTemplate(t *testing.T) {
 	}
 	if got := e.templates(e.ta, e.tA.ID)["t.optical.weak"]; got.RuleID != 0 {
 		t.Fatalf("template claims the plain rule: %+v", got)
+	}
+}
+
+// A GNC-made poller holding a pack key (Sync skipped the pack entry) does
+// not get the pack's templates: its fields may mean something else.
+func TestRuleTemplateIgnoresCustomPoller(t *testing.T) {
+	e := newTemplateEnv(t)
+	code, b := e.do(e.adm, "POST", "/api/v1/pollers", pollerBody("t.custom", map[string]any{"device_ids": []int64{e.dA.ID}}))
+	if code != 201 {
+		t.Fatalf("create t.custom: %d %s", code, b)
+	}
+	rows := []store.PollerRow{{Index: "1", Values: map[string]any{"name": "sfp1", "rx_dbm": -7.4, "status": "up"}}}
+	if err := e.st.Pollers.ReplaceRows(context.Background(), e.tA.ID, e.dA.ID, decodeID(t, b), rows, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Templates = append(e.s.Templates, pollerpack.Template{Key: "t.custom.down", Name: "Status down", Poller: "t.custom",
+		PollerName: "Optik t.custom", Severity: "critical", Params: store.RuleParams{Poller: "t.custom", Field: "status", Op: "==", Value: "down"}})
+	if got := e.templates(e.ta, e.tA.ID); len(got) != 2 {
+		t.Fatalf("template offered on a GNC-made poller: %+v", got)
+	}
+	if code, _, b := e.put(e.ta, "t.custom.down", e.tA.ID, true); code != 400 {
+		t.Fatalf("switch on: %d %s", code, b)
+	}
+	if rs := e.rules(e.tA.ID); len(rs) != 0 {
+		t.Fatalf("created %+v", rs)
 	}
 }

@@ -44,8 +44,9 @@ func (s *Server) template(key string) (pollerpack.Template, bool) {
 }
 
 // listRuleTemplates lists the templates of a tenant (?tenant=N): those on
-// pollers that returned data on its devices, plus those it already
-// switched on.
+// pack pollers that returned data on its devices, plus those it already
+// switched on. A GNC-made poller holding a pack key (Sync skipped that
+// entry) gets none: its fields may mean something else.
 func (s *Server) listRuleTemplates(w http.ResponseWriter, r *http.Request) {
 	requested, _ := strconv.ParseInt(r.URL.Query().Get("tenant"), 10, 64)
 	tid, ok := tenantFor(w, principal(r), requested)
@@ -65,7 +66,9 @@ func (s *Server) listRuleTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]bool{}
 	for _, p := range ps {
-		data[p.Key] = true
+		if p.Builtin {
+			data[p.Key] = true
+		}
 	}
 	out := []templateView{}
 	for _, t := range s.Templates {
@@ -117,7 +120,7 @@ func (s *Server) setRuleTemplate(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, viewOf(t, nil))
 			return
 		}
-		if err := s.checkPollerRule(ctx, tid, t.Params); err != nil {
+		if err := s.checkRuleOn(ctx, tid, t.Params, true); err != nil {
 			if errors.Is(err, errPollerRuleField) {
 				fail(w, http.StatusBadRequest, err.Error())
 			} else {
