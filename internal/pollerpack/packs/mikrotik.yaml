@@ -1,0 +1,182 @@
+- key: mikrotik.dhcp_leases
+  name: Lease DHCP
+  version: 1
+  kind: scalar
+  interval: 60
+  scope: {vendors: [mikrotik]}
+  definition:
+    graph: [leases]
+    fields:
+      - {name: leases, oid: ".1.3.6.1.4.1.14988.1.1.6.1.0", type: gauge, mib: MIKROTIK-MIB::mtxrDHCPLeaseCount}
+
+- key: mikrotik.hotspot_active
+  name: Pengguna hotspot aktif
+  version: 1
+  kind: table
+  interval: 300
+  scope: {vendors: [mikrotik]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.5.1.1"
+    label: user
+    count: true
+    max_rows: 5000
+    feeds_clients: hotspot
+    fields:
+      - {name: user, oid: ".3", type: text, mib: MIKROTIK-MIB::mtxrHotspotActiveUserName}
+      - {name: ip, oid: ".5", type: ip, mib: MIKROTIK-MIB::mtxrHotspotActiveUserIP}
+      - {name: mac, oid: ".6", type: mac, mib: MIKROTIK-MIB::mtxrHotspotActiveUserMAC}
+      - {name: connected, oid: ".7", type: seconds, mib: MIKROTIK-MIB::mtxrHotspotActiveUserConnectTime}
+      - {name: valid_until, oid: ".8", type: seconds, mib: MIKROTIK-MIB::mtxrHotspotActiveUserValidTillTime}
+      - {name: bytes_in, oid: ".12", type: counter, unit: B, mib: MIKROTIK-MIB::mtxrHotspotActiveUserBytesIn}
+      - {name: bytes_out, oid: ".13", type: counter, unit: B, mib: MIKROTIK-MIB::mtxrHotspotActiveUserBytesOut}
+
+- key: mikrotik.wireless_clients
+  name: Klien wireless
+  version: 1
+  kind: table
+  interval: 300
+  scope: {vendors: [mikrotik]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.1.2.1"
+    label: mac
+    count: true
+    max_rows: 5000
+    feeds_clients: wireless
+    fields:
+      - {name: mac, type: mac, index: "1-6"}
+      - {name: iface, type: gauge, index: "7", hidden: true}
+      - {name: radio, oid: ".20", type: text, mib: MIKROTIK-MIB::mtxrWlRtabRadioName}
+      - {name: signal, oid: ".3", type: gauge, unit: dBm, mib: MIKROTIK-MIB::mtxrWlRtabStrength}
+      - {name: snr, oid: ".12", type: gauge, unit: dB, mib: MIKROTIK-MIB::mtxrWlRtabSignalToNoise}
+      - {name: tx_rate, oid: ".8", type: gauge, unit: bps, mib: MIKROTIK-MIB::mtxrWlRtabTxRate}
+      - {name: rx_rate, oid: ".9", type: gauge, unit: bps, mib: MIKROTIK-MIB::mtxrWlRtabRxRate}
+      - {name: uptime, oid: ".11", type: timeticks, mib: MIKROTIK-MIB::mtxrWlRtabUptime}
+
+- key: mikrotik.capsman_clients
+  name: Klien CAPsMAN
+  version: 1
+  kind: table
+  interval: 300
+  scope: {vendors: [mikrotik]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.1.5.1"
+    label: mac
+    count: true
+    max_rows: 5000
+    feeds_clients: capsman
+    fields:
+      - {name: mac, oid: ".1", type: mac, mib: MIKROTIK-MIB::mtxrWlCMRtabAddr}
+      - {name: ssid, oid: ".12", type: text, mib: MIKROTIK-MIB::mtxrWlCMRtabSsid}
+      - {name: signal, oid: ".11", type: gauge, unit: dBm, mib: MIKROTIK-MIB::mtxrWlCMRtabRxStrength}
+      - {name: tx_rate, oid: ".8", type: gauge, unit: bps, mib: MIKROTIK-MIB::mtxrWlCMRtabTxRate}
+      - {name: rx_rate, oid: ".9", type: gauge, unit: bps, mib: MIKROTIK-MIB::mtxrWlCMRtabRxRate}
+      - {name: uptime, oid: ".3", type: timeticks, mib: MIKROTIK-MIB::mtxrWlCMRtabUptime}
+
+- key: mikrotik.optical
+  name: Optik SFP
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [mikrotik]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.19.1.1"
+    label: name
+    graph: [rx_dbm, tx_dbm, temperature]
+    fields:
+      - {name: name, oid: ".2", type: text, mib: MIKROTIK-MIB::mtxrOpticalName}
+      - {name: rx_loss, oid: ".3", type: enum, enum: {0: tidak, 1: ya}, mib: MIKROTIK-MIB::mtxrOpticalRxLoss}
+      - {name: temperature, oid: ".6", type: gauge, unit: °C, mib: MIKROTIK-MIB::mtxrOpticalTemperature}
+      - {name: tx, oid: ".9", type: gauge, hidden: true, mib: MIKROTIK-MIB::mtxrOpticalTxPower}
+      - {name: rx, oid: ".10", type: gauge, hidden: true, mib: MIKROTIK-MIB::mtxrOpticalRxPower}
+      - {name: tx_dbm, type: gauge, formula: tx/1000, unit: dBm}
+      - {name: rx_dbm, type: gauge, formula: rx/1000, unit: dBm}
+  alerts:
+    - {key: rx_loss, name: SFP kehilangan sinyal, field: rx_loss, op: "==", value: ya, severity: critical}
+    - {key: weak, name: Sinyal SFP lemah, field: rx_dbm, op: "<", threshold: -25, severity: warning}
+
+- key: mikrotik.poe
+  name: PoE MikroTik
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [mikrotik]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.15.1.1"
+    label: name
+    graph: [power]
+    fields:
+      - {name: name, oid: ".2", type: text, mib: MIKROTIK-MIB::mtxrPOEName}
+      - name: status
+        oid: ".3"
+        type: enum
+        mib: MIKROTIK-MIB::mtxrPOEStatus
+        enum: {1: mati, 2: menunggu beban, 3: menyala, 4: gangguan, 5: gangguan, 6: gangguan, 7: gangguan,
+               8: reset daya, 9: gangguan, 10: gangguan, 11: pembaruan, 12: PoE-in terdeteksi, 13: gangguan,
+               14: inisialisasi, 15: gangguan}
+      - {name: voltage_raw, oid: ".4", type: gauge, hidden: true, mib: MIKROTIK-MIB::mtxrPOEVoltage}
+      - {name: current, oid: ".5", type: gauge, unit: mA, mib: MIKROTIK-MIB::mtxrPOECurrent}
+      - {name: power_raw, oid: ".6", type: gauge, hidden: true, mib: MIKROTIK-MIB::mtxrPOEPower}
+      - {name: voltage, type: gauge, formula: voltage_raw/10, unit: V}
+      - {name: power, type: gauge, formula: power_raw/10, unit: W}
+  alerts:
+    - {key: fault, name: Port PoE bermasalah, field: status, op: "==", value: gangguan, severity: warning}
+
+- key: mikrotik.lte
+  name: Sinyal LTE
+  version: 1
+  kind: table
+  interval: 300
+  scope: {vendors: [mikrotik]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.16.1.1"
+    graph: [rsrp, rsrq, sinr, rssi]
+    fields:
+      - {name: rssi, oid: ".2", type: gauge, unit: dBm, mib: MIKROTIK-MIB::mtxrLTEModemSignalRSSI}
+      - {name: rsrq, oid: ".3", type: gauge, unit: dB, mib: MIKROTIK-MIB::mtxrLTEModemSignalRSRQ}
+      - {name: rsrp, oid: ".4", type: gauge, unit: dBm, mib: MIKROTIK-MIB::mtxrLTEModemSignalRSRP}
+      - {name: sinr, oid: ".7", type: gauge, unit: dB, mib: MIKROTIK-MIB::mtxrLTEModemSignalSINR}
+      - name: tech
+        oid: ".6"
+        type: enum
+        mib: MIKROTIK-MIB::mtxrLTEModemAccessTechnology
+        enum: {-1: tidak diketahui, 0: GSM compact, 1: GSM, 2: UMTS, 3: EDGE, 4: HSDPA, 5: HSUPA, 6: HSPA,
+               7: LTE, 11: 5G SA, 13: 5G NSA}
+  alerts:
+    - {key: weak, name: Sinyal LTE lemah, field: rsrp, op: "<", threshold: -110, severity: warning, for_seconds: 600}
+
+- key: mikrotik.ipsec_sa
+  name: IPsec SA
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [mikrotik]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.20.2.1"
+    label: peer
+    count: true
+    fields:
+      - {name: peer, oid: ".16", type: ip, mib: MIKROTIK-MIB::mtxrIkeSAPeerAddress}
+      - {name: identity, oid: ".10", type: text, mib: MIKROTIK-MIB::mtxrIkeSAIdentity}
+      - {name: state, oid: ".7", type: enum, enum: {1: negosiasi, 2: established, 3: kedaluwarsa, 4: EAP}, mib: MIKROTIK-MIB::mtxrIkeSAState}
+      - {name: uptime, oid: ".8", type: timeticks, mib: MIKROTIK-MIB::mtxrIkeSAUptime}
+      - {name: ph2, oid: ".11", type: gauge, mib: MIKROTIK-MIB::mtxrIkeSAPh2Count}
+  alerts:
+    - {key: down, name: IPsec SA tidak established, field: state, op: "!=", value: established, severity: warning, for_seconds: 300}
+
+- key: mikrotik.simple_queues
+  name: Simple queue
+  version: 1
+  kind: table
+  interval: 300
+  enabled: false
+  scope: {vendors: [mikrotik], tags: [queue-monitor]}
+  definition:
+    table: ".1.3.6.1.4.1.14988.1.1.2.1.1"
+    label: name
+    graph: [bytes_in, bytes_out]
+    fields:
+      - {name: name, oid: ".2", type: text, mib: MIKROTIK-MIB::mtxrQueueSimpleName}
+      - {name: bytes_in, oid: ".8", type: counter, unit: B, mib: MIKROTIK-MIB::mtxrQueueSimpleBytesIn}
+      - {name: bytes_out, oid: ".9", type: counter, unit: B, mib: MIKROTIK-MIB::mtxrQueueSimpleBytesOut}
+      - {name: dropped_in, oid: ".14", type: counter, mib: MIKROTIK-MIB::mtxrQueueSimpleDroppedIn}
+      - {name: dropped_out, oid: ".15", type: counter, mib: MIKROTIK-MIB::mtxrQueueSimpleDroppedOut}

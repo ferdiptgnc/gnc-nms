@@ -1,0 +1,82 @@
+- key: cisco.env_temperature
+  name: Suhu Cisco
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [cisco]}
+  definition:
+    table: ".1.3.6.1.4.1.9.9.13.1.3.1"
+    label: descr
+    graph: [value]
+    fields:
+      - {name: descr, oid: ".2", type: text, mib: CISCO-ENVMON-MIB::ciscoEnvMonTemperatureStatusDescr}
+      - {name: value, oid: ".3", type: gauge, unit: °C, mib: CISCO-ENVMON-MIB::ciscoEnvMonTemperatureStatusValue}
+      - {name: threshold, oid: ".4", type: gauge, unit: °C, mib: CISCO-ENVMON-MIB::ciscoEnvMonTemperatureThreshold}
+      - name: state
+        oid: ".6"
+        type: enum
+        mib: CISCO-ENVMON-MIB::ciscoEnvMonTemperatureState
+        enum: {1: normal, 2: peringatan, 3: kritis, 4: shutdown, 5: tidak terpasang, 6: sensor gagal}
+  alerts:
+    - {key: critical, name: Suhu Cisco kritis, field: state, op: "==", value: kritis, severity: critical}
+
+- key: cisco.env_fan
+  name: Kipas Cisco
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [cisco]}
+  definition:
+    table: ".1.3.6.1.4.1.9.9.13.1.4.1"
+    label: descr
+    fields:
+      - {name: descr, oid: ".2", type: text, mib: CISCO-ENVMON-MIB::ciscoEnvMonFanStatusDescr}
+      - name: state
+        oid: ".3"
+        type: enum
+        mib: CISCO-ENVMON-MIB::ciscoEnvMonFanState
+        enum: {1: normal, 2: peringatan, 3: gagal, 4: shutdown, 5: tidak terpasang, 6: gagal}
+  alerts:
+    - {key: failed, name: Kipas gagal, field: state, op: "==", value: gagal, severity: critical}
+
+- key: cisco.env_psu
+  name: Catu daya Cisco
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [cisco]}
+  definition:
+    table: ".1.3.6.1.4.1.9.9.13.1.5.1"
+    label: descr
+    fields:
+      - {name: descr, oid: ".2", type: text, mib: CISCO-ENVMON-MIB::ciscoEnvMonSupplyStatusDescr}
+      - name: state
+        oid: ".3"
+        type: enum
+        mib: CISCO-ENVMON-MIB::ciscoEnvMonSupplyState
+        enum: {1: normal, 2: peringatan, 3: gagal, 4: shutdown, 5: tidak terpasang, 6: gagal}
+      - {name: source, oid: ".4", type: enum, enum: {1: tidak diketahui, 2: AC, 3: DC, 4: eksternal, 5: redundan internal}, mib: CISCO-ENVMON-MIB::ciscoEnvMonSupplySource}
+  alerts:
+    - {key: failed, name: PSU gagal, field: state, op: "==", value: gagal, severity: critical}
+
+- key: cisco.stack
+  name: Stack Cisco
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [cisco]}
+  definition:
+    table: ".1.3.6.1.4.1.9.9.500.1.2.1.1"
+    label: number
+    fields:
+      - {name: number, oid: ".1", type: gauge, mib: CISCO-STACKWISE-MIB::cswSwitchNumCurrent}
+      - {name: role, oid: ".3", type: enum, enum: {1: master, 2: member, 3: bukan anggota, 4: standby}, mib: CISCO-STACKWISE-MIB::cswSwitchRole}
+      - name: state
+        oid: ".6"
+        type: enum
+        mib: CISCO-STACKWISE-MIB::cswSwitchState
+        enum: {1: waiting, 2: progressing, 3: added, 4: ready, 5: SDM mismatch, 6: version mismatch,
+               7: feature mismatch, 8: new master init, 9: provisioned, 10: invalid, 11: removed}
+      - {name: mac, oid: ".7", type: mac, mib: CISCO-STACKWISE-MIB::cswSwitchMacAddress}
+  alerts:
+    - {key: not_ready, name: Anggota stack tidak ready, field: state, op: "!=", value: ready, severity: critical, for_seconds: 300}

@@ -1,0 +1,82 @@
+- key: fortigate.ha_mode
+  name: Mode HA FortiGate
+  version: 1
+  kind: scalar
+  interval: 60
+  scope: {vendors: [fortinet]}
+  definition:
+    fields:
+      - {name: mode, oid: ".1.3.6.1.4.1.12356.101.13.1.1.0", type: enum, enum: {1: standalone, 2: active-active, 3: active-passive}, mib: FORTINET-FORTIGATE-MIB::fgHaSystemMode}
+
+- key: fortigate.ha
+  name: Anggota HA FortiGate
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [fortinet]}
+  definition:
+    table: ".1.3.6.1.4.1.12356.101.13.2.1.1"
+    label: hostname
+    graph: [cpu, memory, sessions]
+    fields:
+      - {name: hostname, oid: ".11", type: text, mib: FORTINET-FORTIGATE-MIB::fgHaStatsHostname}
+      - {name: serial, oid: ".2", type: text, mib: FORTINET-FORTIGATE-MIB::fgHaStatsSerial}
+      - {name: cpu, oid: ".3", type: gauge, unit: "%", mib: FORTINET-FORTIGATE-MIB::fgHaStatsCpuUsage}
+      - {name: memory, oid: ".4", type: gauge, unit: "%", mib: FORTINET-FORTIGATE-MIB::fgHaStatsMemUsage}
+      - {name: sessions, oid: ".6", type: gauge, mib: FORTINET-FORTIGATE-MIB::fgHaStatsSesCount}
+      - {name: sync, oid: ".12", type: enum, enum: {0: tidak sinkron, 1: sinkron}, mib: FORTINET-FORTIGATE-MIB::fgHaStatsSyncStatus}
+  alerts:
+    - {key: unsync, name: HA tidak sinkron, field: sync, op: "==", value: tidak sinkron, severity: critical, for_seconds: 300}
+
+- key: fortigate.vpn
+  name: Tunnel VPN FortiGate
+  version: 1
+  kind: table
+  interval: 120
+  scope: {vendors: [fortinet]}
+  definition:
+    table: ".1.3.6.1.4.1.12356.101.12.2.2.1"
+    label: phase2
+    graph: [bytes_in, bytes_out]
+    fields:
+      - {name: phase1, oid: ".2", type: text, mib: FORTINET-FORTIGATE-MIB::fgVpnTunEntPhase1Name}
+      - {name: phase2, oid: ".3", type: text, mib: FORTINET-FORTIGATE-MIB::fgVpnTunEntPhase2Name}
+      - {name: remote_gw, oid: ".4", type: ip, mib: FORTINET-FORTIGATE-MIB::fgVpnTunEntRemGwyIp}
+      - {name: bytes_in, oid: ".18", type: counter, unit: B, mib: FORTINET-FORTIGATE-MIB::fgVpnTunEntInOctets}
+      - {name: bytes_out, oid: ".19", type: counter, unit: B, mib: FORTINET-FORTIGATE-MIB::fgVpnTunEntOutOctets}
+      - {name: status, oid: ".20", type: enum, enum: {1: down, 2: up}, mib: FORTINET-FORTIGATE-MIB::fgVpnTunEntStatus}
+  alerts:
+    - {key: down, name: Tunnel VPN down, field: status, op: "==", value: down, severity: critical, for_seconds: 120}
+
+- key: fortigate.vdom
+  name: VDOM FortiGate
+  version: 1
+  kind: table
+  interval: 300
+  scope: {vendors: [fortinet]}
+  definition:
+    table: ".1.3.6.1.4.1.12356.101.3.2.1.1"
+    label: name
+    graph: [cpu, memory, sessions]
+    fields:
+      - {name: name, oid: ".2", type: text, mib: FORTINET-FORTIGATE-MIB::fgVdEntName}
+      - {name: ha_state, oid: ".4", type: enum, enum: {1: primary, 2: secondary, 3: standalone}, mib: FORTINET-FORTIGATE-MIB::fgVdEntHaState}
+      - {name: cpu, oid: ".5", type: gauge, unit: "%", mib: FORTINET-FORTIGATE-MIB::fgVdEntCpuUsage}
+      - {name: memory, oid: ".6", type: gauge, unit: "%", mib: FORTINET-FORTIGATE-MIB::fgVdEntMemUsage}
+      - {name: sessions, oid: ".7", type: gauge, mib: FORTINET-FORTIGATE-MIB::fgVdEntSesCount}
+
+- key: fortigate.dhcp
+  name: DHCP FortiGate
+  version: 1
+  kind: table
+  interval: 300
+  scope: {vendors: [fortinet]}
+  definition:
+    table: ".1.3.6.1.4.1.12356.101.23.2.1.1"
+    graph: [usage]
+    fields:
+      - {name: vdom, type: gauge, index: "1"}
+      - {name: server, type: gauge, index: "2"}
+      - {name: usage, oid: ".2", type: gauge, unit: "%", mib: FORTINET-FORTIGATE-MIB::fgDhcpLeaseUsage}
+  alerts:
+    - {key: full, name: Pool DHCP hampir penuh, field: usage, op: ">=", threshold: 90, severity: warning, for_seconds: 600}

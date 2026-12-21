@@ -1,0 +1,40 @@
+- key: standard.poe
+  name: Anggaran PoE
+  version: 1
+  kind: table
+  interval: 120
+  scope: {all: true}
+  definition:
+    table: ".1.3.6.1.2.1.105.1.3.1.1"
+    graph: [consumption, usage]
+    fields:
+      - {name: power, oid: ".2", type: gauge, unit: W, mib: POWER-ETHERNET-MIB::pethMainPsePower}
+      - {name: status, oid: ".3", type: enum, enum: {1: menyala, 2: mati, 3: rusak}, mib: POWER-ETHERNET-MIB::pethMainPseOperStatus}
+      - {name: consumption, oid: ".4", type: gauge, unit: W, mib: POWER-ETHERNET-MIB::pethMainPseConsumptionPower}
+      - {name: usage, type: gauge, formula: consumption/power*100, unit: "%"}
+  alerts:
+    - {key: faulty, name: PSE PoE rusak, field: status, op: "==", value: rusak, severity: critical}
+    - {key: budget, name: Anggaran PoE hampir habis, field: usage, op: ">", threshold: 90, severity: warning, for_seconds: 600}
+
+- key: standard.poe_ports
+  name: Port PoE
+  version: 1
+  kind: table
+  interval: 300
+  scope: {all: true}
+  definition:
+    table: ".1.3.6.1.2.1.105.1.1.1"
+    label: port
+    count: true
+    fields:
+      - {name: group, type: gauge, index: "1", hidden: true}
+      - {name: port, type: gauge, index: "2"}
+      - {name: admin, oid: ".3", type: enum, enum: {1: aktif, 2: nonaktif}, mib: POWER-ETHERNET-MIB::pethPsePortAdminEnable}
+      - name: detection
+        oid: ".6"
+        type: enum
+        mib: POWER-ETHERNET-MIB::pethPsePortDetectionStatus
+        enum: {1: nonaktif, 2: mencari, 3: menyalurkan daya, 4: gangguan, 5: uji, 6: gangguan}
+      - {name: class, oid: ".10", type: enum, enum: {1: class 0, 2: class 1, 3: class 2, 4: class 3, 5: class 4}, mib: POWER-ETHERNET-MIB::pethPsePortPowerClassifications}
+  alerts:
+    - {key: fault, name: Port PoE gangguan, field: detection, op: "==", value: gangguan, severity: warning}
