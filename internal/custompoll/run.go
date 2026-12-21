@@ -185,6 +185,11 @@ func runTable(ctx context.Context, c snmpx.Client, p store.Poller) RunResult {
 				list[i].Values[f.Name] = nil
 			}
 		}
+		for _, f := range p.Definition.Fields {
+			if f.Index != "" {
+				list[i].Values[f.Name] = IndexValue(f, list[i].Index)
+			}
+		}
 		applyFormulas(p, &list[i])
 	}
 	return RunResult{Rows: list, Truncated: truncated}

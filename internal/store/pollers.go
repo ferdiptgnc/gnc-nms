@@ -25,6 +25,9 @@ type PollerField struct {
 	Formula string            `json:"formula,omitempty"`
 	MIB     string            `json:"mib,omitempty"` // display only
 	Hidden  bool              `json:"hidden,omitempty"`
+	// Index reads the value from the row index instead of an OID: a 1-based
+	// sub-identifier range such as "7" or "1-6" (tables only).
+	Index string `json:"index,omitempty"`
 }
 
 // PollerDefinition says what a poller reads and what becomes a time series.

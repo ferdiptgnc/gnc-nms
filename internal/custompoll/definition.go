@@ -143,6 +143,10 @@ func validateDefinition(d store.PollerDefinition, table bool, errs Errors) {
 		if f.Type == TypeEnum && len(f.Enum) == 0 {
 			errs[at+".enum"] = "isi daftar nilai enum, mis. 1 = sinkron"
 		}
+		if f.Index != "" {
+			validateIndexField(f, table, errs, at+".index")
+			continue
+		}
 		if f.Formula != "" {
 			if f.OID != "" {
 				errs[at+".oid"] = "field rumus tidak memakai OID"
@@ -163,6 +167,11 @@ func validateDefinition(d store.PollerDefinition, table bool, errs Errors) {
 		case !table && !absOIDRe.MatchString(f.OID):
 			errs[at+".oid"] = "OID lengkap dalam bentuk angka, mis. .1.3.6.1.2.1.1.3.0"
 		}
+	}
+	if table && len(d.Fields) > 0 && !slices.ContainsFunc(d.Fields, func(f store.PollerField) bool {
+		return f.OID != "" && f.Formula == "" && f.Index == ""
+	}) {
+		errs["definition.fields"] = "tabel perlu minimal satu kolom OID"
 	}
 	if d.Label != "" {
 		if !table {
@@ -196,5 +205,25 @@ func validateDefinition(d store.PollerDefinition, table bool, errs Errors) {
 	}
 	if d.FeedsClients != "" && (!table || !slices.Contains(feeds, d.FeedsClients)) {
 		errs["definition.feeds_clients"] = "sumber klien: hotspot, wireless, atau capsman (khusus tabel)"
+	}
+}
+
+// indexTypes are the field types an index field may have.
+var indexTypes = []string{TypeGauge, TypeText, TypeMAC, TypeIP}
+
+// validateIndexField checks a field that reads the row index.
+func validateIndexField(f store.PollerField, table bool, errs Errors, at string) {
+	a, b, ok := indexRange(f.Index)
+	switch {
+	case !table:
+		errs[at] = "indeks baris hanya untuk tabel"
+	case f.OID != "" || f.Formula != "":
+		errs[at] = "field indeks tidak memakai OID atau rumus"
+	case !ok:
+		errs[at] = fmt.Sprintf("indeks berupa angka atau rentang, mis. 7 atau 1-6 (1 sampai %d)", maxIndexSub)
+	case !slices.Contains(indexTypes, f.Type):
+		errs[at] = "field indeks bertipe gauge, text, mac, atau ip"
+	case indexWidth(f.Type) != 0 && b-a+1 != indexWidth(f.Type):
+		errs[at] = fmt.Sprintf("tipe %s butuh tepat %d bagian indeks", f.Type, indexWidth(f.Type))
 	}
 }

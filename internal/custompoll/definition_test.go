@@ -115,3 +115,57 @@ func TestDefaults(t *testing.T) {
 		t.Errorf("defaults overwrote values: %+v", kept)
 	}
 }
+
+func TestValidateIndexFields(t *testing.T) {
+	macField := store.PollerField{Name: "mac", Type: TypeMAC, Index: "1-6"}
+	withField := func(f store.PollerField) store.Poller {
+		p := validTable()
+		p.Definition.Fields = append(p.Definition.Fields, f)
+		return p
+	}
+	const at = "definition.fields[4].index"
+	cases := []struct {
+		name string
+		p    store.Poller
+		key  string
+	}{
+		{"scalar", func() store.Poller {
+			p := validScalar()
+			p.Definition.Fields[0].Index = "1"
+			p.Definition.Fields[0].OID = ""
+			return p
+		}(), "definition.fields[0].index"},
+		{"with oid", withField(store.PollerField{Name: "x", Type: TypeGauge, Index: "1", OID: ".4"}), at},
+		{"with formula", withField(store.PollerField{Name: "x", Type: TypeGauge, Index: "1", Formula: "rx/2"}), at},
+		{"zero", withField(store.PollerField{Name: "x", Type: TypeGauge, Index: "0"}), at},
+		{"reversed", withField(store.PollerField{Name: "x", Type: TypeText, Index: "6-1"}), at},
+		{"too long", withField(store.PollerField{Name: "x", Type: TypeText, Index: "1-200"}), at},
+		{"not a number", withField(store.PollerField{Name: "x", Type: TypeText, Index: "x"}), at},
+		{"mac width", withField(store.PollerField{Name: "x", Type: TypeMAC, Index: "1-5"}), at},
+		{"ip width", withField(store.PollerField{Name: "x", Type: TypeIP, Index: "1-3"}), at},
+		{"gauge width", withField(store.PollerField{Name: "x", Type: TypeGauge, Index: "1-2"}), at},
+		{"enum", withField(store.PollerField{Name: "x", Type: TypeEnum, Index: "1", Enum: map[string]string{"1": "a"}}), at},
+		{"only index fields", func() store.Poller {
+			p := validTable()
+			p.Definition.Fields = []store.PollerField{macField}
+			p.Definition.Label, p.Definition.Graph = "", nil
+			return p
+		}(), "definition.fields"},
+	}
+	for _, c := range cases {
+		errs := Validate(c.p)
+		if _, ok := errs[c.key]; !ok {
+			t.Errorf("%s: want error on %s, got %v", c.name, c.key, errs)
+		}
+	}
+	if errs := Validate(func() store.Poller {
+		p := withField(macField)
+		p.Definition.Label = "mac"
+		return p
+	}()); errs != nil {
+		t.Errorf("mac index field as label: %v", errs)
+	}
+	if errs := Validate(withField(macField)); errs["definition.fields"] != "" {
+		t.Errorf("table with OID fields flagged: %v", errs)
+	}
+}
