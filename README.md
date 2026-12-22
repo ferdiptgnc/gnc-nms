@@ -46,6 +46,28 @@ yang dipakai hanya fakta OID vendor.
 - Antarmuka berbahasa Indonesia (bisa diganti ke Inggris per pengguna).
 - Log audit untuk setiap perubahan konfigurasi.
 
+## Pasang dengan satu perintah
+
+Di server Ubuntu 22.04/24.04 atau Debian 12 (RAM minimal 2 GB), sebagai root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ferdiptgnc/gnc-nms/main/install.sh | sudo bash
+```
+
+Skrip `install.sh` memasang Docker Engine dari repositori resmi Docker bila belum
+ada, mengunduh kode ke `/opt/gnc-nms`, membuat `deploy/.env` dengan kata sandi
+database, `GNC_SECRET_KEY` dan kata sandi admin acak, lalu menjalankan GNC NMS,
+PostgreSQL dan VictoriaMetrics lewat Docker Compose. Di akhir, skrip menampilkan
+alamat web serta e-mail dan kata sandi admin pertama. Cadangkan `deploy/.env`:
+`GNC_SECRET_KEY` di dalamnya tidak bisa dibuat ulang.
+
+Jalankan perintah yang sama untuk memperbarui ke versi terbaru; `deploy/.env`
+tidak pernah ditimpa. Pengaturan opsional lewat variabel lingkungan:
+`GNC_ADMIN_EMAIL` (bawaan `admin@gnc.local`) dan `GNC_HTTP_PORT` (bawaan `8080`)
+untuk pemasangan pertama, `GNC_DIR` (folder pemasangan) dan `GNC_BRANCH`.
+Contoh: `curl -fsSL .../install.sh | sudo GNC_ADMIN_EMAIL=noc@gnc.co.id bash`.
+Dari folder kode yang sudah ada: `sudo ./install.sh`.
+
 ## Mulai cepat dengan Docker Compose
 
 Butuh Docker dengan Compose v2.
