@@ -51,6 +51,9 @@ export interface RuleTemplate {
 export type ChannelKind = "telegram" | "whatsapp_cloud" | "whatsapp_gateway" | "email" | "webhook";
 export interface Channel { id: number; tenant_id: number; kind: ChannelKind; name: string; enabled: boolean; created_at: string }
 export interface Credential { id: number; tenant_id: number; name: string; version: string; created_at: string }
+export interface APICredential {
+  id: number; tenant_id: number; name: string; kind: "routeros"; port: number; tls_mode: "tls_pinned" | "plain"; created_at: string;
+}
 export interface DiscoveryJob {
   id: number; tenant_id: number; cidr: string; credential_ids: number[];
   status: "pending" | "running" | "done" | "failed"; found: number; created: number; error: string;

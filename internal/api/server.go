@@ -104,6 +104,10 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/credentials", s.createCredential)
 			r.Delete("/credentials/{id}", s.deleteCredential)
 
+			r.Get("/api-credentials", s.listAPICredentials)
+			r.Post("/api-credentials", s.createAPICredential)
+			r.Delete("/api-credentials/{id}", s.deleteAPICredential)
+
 			r.Get("/devices", s.listDevices)
 			r.Post("/devices", s.createDevice)
 			r.Get("/devices/{id}", s.getDevice)

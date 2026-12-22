@@ -113,6 +113,89 @@ func (s *Server) deleteCredential(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// ---- RouterOS API credentials ----
+
+// Responses carry store.APICredential, whose login is never serialised; no
+// handler may call APICredentials.Reveal.
+
+func (s *Server) listAPICredentials(w http.ResponseWriter, r *http.Request) {
+	cs, err := s.Store.APICredentials.List(r.Context(), viewScope(r))
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, nonNil(cs))
+}
+
+func (s *Server) createAPICredential(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	var in struct {
+		TenantID int64  `json:"tenant_id"`
+		Name     string `json:"name"`
+		User     string `json:"user"`
+		Password string `json:"password"`
+		Port     int    `json:"port"` // 0 takes the default of the mode
+		TLSMode  string `json:"tls_mode"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	tid, ok := tenantFor(w, p, in.TenantID)
+	if !ok {
+		return
+	}
+	if !auth.CanWrite(p, tid) {
+		forbidden(w)
+		return
+	}
+	var msg string
+	switch {
+	case in.User == "":
+		msg = "username wajib diisi"
+	case in.Password == "":
+		msg = "password wajib diisi"
+	case in.TLSMode != "" && in.TLSMode != store.TLSPinned && in.TLSMode != store.TLSPlain:
+		msg = "mode harus tls_pinned atau plain"
+	case in.Port < 0 || in.Port > 65535:
+		msg = "port harus 1–65535"
+	}
+	if msg != "" {
+		fail(w, http.StatusBadRequest, msg)
+		return
+	}
+	c, err := s.Store.APICredentials.Create(r.Context(), p.Scope, store.APICredential{
+		TenantID: tid, Name: strings.TrimSpace(in.Name), User: in.User, Password: in.Password, Port: in.Port, TLSMode: in.TLSMode})
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	s.audit(r, tid, "api_credential.create", target("api_credential", c.ID, c.Name))
+	writeJSON(w, http.StatusCreated, c)
+}
+
+func (s *Server) deleteAPICredential(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	id, ok := idParam(w, r)
+	if !ok {
+		return
+	}
+	c, err := s.Store.APICredentials.Get(r.Context(), p.Scope, id)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	if !auth.CanWrite(p, c.TenantID) {
+		forbidden(w)
+		return
+	}
+	if err := s.Store.APICredentials.Delete(r.Context(), p.Scope, id); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	s.audit(r, c.TenantID, "api_credential.delete", target("api_credential", c.ID, c.Name))
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ---- alerts ----
 
 func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
