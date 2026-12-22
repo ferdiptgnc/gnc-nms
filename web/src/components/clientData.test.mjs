@@ -8,9 +8,10 @@ const t = (k, vars) => {
   const s = id[k] ?? k;
   return vars ? s.replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m)) : s;
 };
-// Local time, so the expected clock times hold in any time zone.
-const now = new Date(2026, 11, 22, 12, 0);
-const at = (day, h, m) => new Date(2026, 11, day, h, m).toISOString();
+// Instants are written as WIB (UTC+7) wall-clock times of December 2026.
+const wib = (day, h, m) => new Date(Date.UTC(2026, 11, day, h - 7, m));
+const now = wib(22, 12, 0);
+const at = (day, h, m) => wib(day, h, m).toISOString();
 const client = (over = {}) => ({
   source: "dhcp", mac: "3c:22:fb:1a:2b:3c", ip: "10.10.1.23", name: "laptop-keuangan", connected: true, expires_at: null, ...over,
 });
@@ -82,4 +83,28 @@ test("staleNote speaks up only for a failing source", () => {
   assert.equal(staleNote({ ...failed, last_ok_at: null }, t, "id"), "DHCP: belum pernah berhasil diambil. Sertifikat router berubah");
   // Data from an earlier day than the failing fetch carries its date.
   assert.equal(staleNote({ ...failed, last_ok_at: at(20, 8, 0) }, t, "id"), "DHCP: data terakhir 20 Des 08.00. Pengambilan terakhir gagal: Sertifikat router berubah");
+});
+
+test("times and days are WIB whatever the local time zone is", () => {
+  const zone = process.env.TZ;
+  try {
+    for (const tz of ["UTC", "America/Los_Angeles", "Pacific/Kiritimati"]) {
+      process.env.TZ = tz;
+      // 23.30 WIB on 22 Dec is 16.30 UTC; 00.30 WIB on 23 Dec is still 22 Dec in UTC.
+      const late = at(22, 23, 30);
+      const next = wib(23, 0, 30);
+      assert.equal(seenText(late, next, t, "id"), "kemarin 23.30", tz);
+      assert.equal(seenText(at(23, 0, 5), next, t, "id"), "hari ini 00.05", tz);
+      assert.equal(seenText(late, wib(24, 12, 0), t, "id"), "22 Des 23.30", tz);
+      const gone = client({ connected: false, expires_at: late });
+      assert.equal(expiryText(gone, wib(22, 23, 50), t, "id"), "habis 23.30", tz);
+      assert.equal(expiryText(gone, next, t, "id"), "habis 22 Des 23.30", tz);
+      const s = { source: "dhcp", last_ok_at: late, last_run_at: at(22, 23, 35), last_error: "x" };
+      assert.equal(staleNote(s, t, "id"), "DHCP: data terakhir 23.30. Pengambilan terakhir gagal: x", tz);
+      assert.equal(staleNote({ ...s, last_run_at: at(23, 0, 30) }, t, "id"), "DHCP: data terakhir 22 Des 23.30. Pengambilan terakhir gagal: x", tz);
+    }
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
 });

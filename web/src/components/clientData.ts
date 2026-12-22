@@ -39,11 +39,16 @@ export function durationText(seconds: number, t: T): string {
   return t("cl.dur.dh", { d: Math.floor(h / 24), h: h % 24 });
 }
 
-// Times are shown in the browser's time zone.
-const format = (d: Date, locale: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, options).format(d);
+// Times are shown in WIB, as fmtTime does, whatever the browser's time zone.
+const format = (d: Date, locale: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "id-ID", { timeZone: "Asia/Jakarta", ...options }).format(d);
 const clock = (d: Date, locale: string) => format(d, locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const dayAndClock = (d: Date, locale: string) => `${format(d, locale, { day: "2-digit", month: "short" })} ${clock(d, locale)}`;
-const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+/** Whether two instants fall on the same WIB calendar day. */
+const sameDay = (a: Date, b: Date) => {
+  const day = (d: Date) => format(d, "en", { year: "numeric", month: "2-digit", day: "2-digit" });
+  return day(a) === day(b);
+};
 
 /** The time left on a lease, or when it ran out. A row that is no longer connected has none left. */
 export function expiryText(c: Client, now: Date, t: T, locale: string): string {
@@ -58,7 +63,7 @@ export function seenText(iso: string, now: Date, t: T, locale: string): string {
   const seen = new Date(iso);
   if (now.getTime() - seen.getTime() < 10 * 60_000) return t("cl.now");
   if (sameDay(seen, now)) return t("cl.today", { at: clock(seen, locale) });
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yesterday = new Date(now.getTime() - 24 * 3600_000); // WIB has no daylight saving
   if (sameDay(seen, yesterday)) return t("cl.yesterday", { at: clock(seen, locale) });
   return dayAndClock(seen, locale);
 }
