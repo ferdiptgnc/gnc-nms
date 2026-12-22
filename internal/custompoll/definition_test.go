@@ -67,6 +67,7 @@ func TestValidate(t *testing.T) {
 		{"count on scalar", func(p *store.Poller) { *p = validScalar(); p.Definition.Count = true }, "definition.count"},
 		{"max rows", func(p *store.Poller) { p.Definition.MaxRows = 6000 }, "definition.max_rows"},
 		{"feeds clients", func(p *store.Poller) { p.Definition.FeedsClients = "x" }, "definition.feeds_clients"},
+		{"blank os", func(p *store.Poller) { p.Scope.OS = []string{" "} }, "scope.os"},
 		{"model glob", func(p *store.Poller) { p.Scope.Models = []string{"["} }, "scope.models"},
 		{"empty name", func(p *store.Poller) { p.Name = " " }, "name"},
 		{"bad kind", func(p *store.Poller) { p.Kind = "list" }, "kind"},

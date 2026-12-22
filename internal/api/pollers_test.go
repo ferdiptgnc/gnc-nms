@@ -65,6 +65,9 @@ func TestPollerPermissions(t *testing.T) {
 	if code, _ := e.do(noc, "POST", "/api/v1/pollers", pollerBody("noc.vendors", map[string]any{"vendors": []string{"MikroTik"}})); code != 403 {
 		t.Fatalf("noc vendors: %d", code)
 	}
+	if code, _ := e.do(noc, "POST", "/api/v1/pollers", pollerBody("noc.os", map[string]any{"os": []string{"rgos"}})); code != 403 {
+		t.Fatalf("noc os: %d", code)
+	}
 	code, b = e.do(noc, "POST", "/api/v1/pollers", pollerBody("noc.optical", map[string]any{"device_ids": []int64{dA.ID}}))
 	if code != 201 {
 		t.Fatalf("noc own device: %d %s", code, b)

@@ -103,6 +103,12 @@ func Validate(p store.Poller) Errors {
 			break
 		}
 	}
+	for _, o := range p.Scope.OS {
+		if strings.TrimSpace(o) == "" {
+			errs["scope.os"] = "OS tidak boleh kosong"
+			break
+		}
+	}
 	if len(errs) == 0 {
 		return nil
 	}

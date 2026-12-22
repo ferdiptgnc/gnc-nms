@@ -46,6 +46,7 @@ type PollerScope struct {
 	All            bool     `json:"all,omitempty"`
 	Vendors        []string `json:"vendors,omitempty"`
 	Models         []string `json:"models,omitempty"`
+	OS             []string `json:"os,omitempty"`
 	Tags           []string `json:"tags,omitempty"`
 	DeviceIDs      []int64  `json:"device_ids,omitempty"`
 	ExcludeTenants []int64  `json:"exclude_tenants,omitempty"`

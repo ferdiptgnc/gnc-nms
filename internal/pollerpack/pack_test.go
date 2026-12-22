@@ -98,6 +98,16 @@ func TestLoadFSValid(t *testing.T) {
 	}
 }
 
+func TestLoadFSScopeOS(t *testing.T) {
+	entries, err := loadOne(t, "a.yaml", strings.Replace(validYAML, "scope: {all: true}", "scope: {os: [rgos]}", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := entries[0].Poller().Scope.OS; !slices.Equal(got, []string{"rgos"}) {
+		t.Errorf("scope os = %v", got)
+	}
+}
+
 func TestLoadFSIntEnumKeys(t *testing.T) {
 	entries, err := loadOne(t, "a.yaml", validYAML)
 	if err != nil {
