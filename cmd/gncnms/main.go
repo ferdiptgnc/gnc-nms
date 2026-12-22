@@ -133,7 +133,12 @@ func server(ctx context.Context, log *slog.Logger) error {
 	}
 	csched := custompoll.NewScheduler(custompoll.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Log: log,
 		Workers: cfg.CustomWorkers, MaxSeries: cfg.PollerMaxSeries,
-		OnRun:    func(o custompoll.Outcome) { engine.HandleCustom(ctx, o) },
+		OnRun: func(o custompoll.Outcome) {
+			engine.HandleCustom(ctx, o)
+			if err := clients.Feed(ctx, st, o); err != nil {
+				log.Warn("clients: feed", "device", o.Device.ID, "poller", o.Poller.Key, "err", err)
+			}
+		},
 		OnAssign: func(a map[int64]map[string]bool) { engine.ReconcilePollers(ctx, a, time.Now()) }})
 
 	sched := poller.NewScheduler(poller.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Ping: poller.NewICMP(), Log: log},
