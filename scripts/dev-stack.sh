@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Local development stack: PostgreSQL, VictoriaMetrics, snmpsim (five
-# simulated vendors) and GNC NMS itself, seeded with demo tenants.
+# simulated vendors), a fake RouterOS API router and GNC NMS itself, seeded
+# with demo tenants.
 #
 #   scripts/dev-stack.sh          start everything (idempotent)
 #   scripts/dev-stack.sh stop     stop what this script started
@@ -30,7 +31,7 @@ mkdir -p "$DEV/bin" "$RUN" "$LOGS"
 alive() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
 
 stop() {
-  for svc in gncnms snmpsim vm; do
+  for svc in gncnms fakeros snmpsim vm; do
     if alive "$svc"; then
       kill "$(cat "$RUN/$svc.pid")" && echo "stopped $svc"
     fi
@@ -39,7 +40,7 @@ stop() {
 }
 
 status() {
-  for svc in vm snmpsim gncnms; do
+  for svc in vm snmpsim fakeros gncnms; do
     if alive "$svc"; then echo "$svc: running (pid $(cat "$RUN/$svc.pid"))"; else echo "$svc: stopped"; fi
   done
   /usr/lib/postgresql/16/bin/pg_isready -h 127.0.0.1 -p "$PG_PORT" || true
@@ -91,6 +92,15 @@ if ! alive snmpsim; then
   echo $! >"$RUN/snmpsim.pid"
 fi
 
+echo "== Router tiruan (127.0.0.12:8729)"
+if [ "${GNC_DEV_REBUILD:-0}" = "1" ] || [ ! -x "$DEV/bin/fakerouteros" ] || [ -n "$(find "$ROOT/cmd" "$ROOT/internal" -newer "$DEV/bin/fakerouteros" -print -quit)" ]; then
+  (cd "$ROOT" && go build -o "$DEV/bin/fakerouteros" ./cmd/fakerouteros)
+fi
+if ! alive fakeros; then
+  nohup "$DEV/bin/fakerouteros" -cert "$DEV/fakeros.crt" -key "$DEV/fakeros.key" >"$LOGS/fakeros.log" 2>&1 &
+  echo $! >"$RUN/fakeros.pid"
+fi
+
 echo "== GNC NMS"
 if [ "${GNC_DEV_REBUILD:-0}" = "1" ] || [ ! -f "$ROOT/web/dist/index.html" ]; then
   (cd "$ROOT/web" && npm ci --no-audit --no-fund --loglevel=error && npm run build)
@@ -123,5 +133,6 @@ GNC NMS berjalan di http://127.0.0.1:$PORT
   Admin platform : $ADMIN_EMAIL / $ADMIN_PASSWORD
   NOC GNC        : noc@gnc.local / gnc-noc-123
   Pemantau demo  : viewer@demo.local / gnc-viewer-123
+Router tiruan (RouterOS API): 127.0.0.12:8729
 Log ada di $LOGS. Hentikan dengan: scripts/dev-stack.sh stop
 MSG

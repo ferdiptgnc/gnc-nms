@@ -113,6 +113,13 @@ Selesai bila: admin membuat poller dari OID, mengujinya, memasangnya ke banyak
 perangkat, melihat grafiknya, dan menerima alert; MikroTik menampilkan klien
 hotspot, wireless, dan DHCP beserta waktu habisnya.
 
+Status tahap 1c (Klien aktif): **sudah dibangun** (2026-12-22). Isinya tab Klien
+di halaman perangkat, halaman Cari klien, dan alert "Pool DHCP penuh", untuk
+butir 7 dan 8. Butir 8 memakai RouterOS API biner (kredensial jenis `routeros`),
+bukan REST, agar router v6 ikut terlayani. Waktu habis baru tampil untuk lease
+DHCP; sisa waktu hotspot disembunyikan sampai satuannya dipastikan. Daftar cek
+di router asli (README) belum dijalankan.
+
 ### Fase 2 — Pusat event & alert (M)
 
 Padanan: Log Analyzer, trap, AlertActive, AlertSuppression, MaintenancePlan,

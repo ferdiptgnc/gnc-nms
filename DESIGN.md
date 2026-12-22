@@ -181,6 +181,25 @@ status on their label.
   wide for a dialog); each row offers "Buat poller dari baris ini".
 - **Neutral tag:** `.tag` uses the severity tag's shape in muted ink
   ("bawaan"); `.tag-warn` and `.tag-down` reuse the status colours.
+- **Klien tab:** on the device page, shown once the device has clients or a
+  client source; its count is the connected clients. One filter row (search
+  box for MAC, IP or name; a segmented control of sources, "Semua" first,
+  each with its count and only sources that have rows; the "tampilkan yang
+  sudah putus" checkbox) over a plain table: status (up or hollow LED with
+  "terhubung" or "putus"), name or user, IP and MAC in mono, source, expiry
+  and last seen. A source whose last fetch failed adds one line in the down
+  colour above the table with the time of its last data.
+- **Cari klien page:** the same filters as a search form with a source select
+  and a primary "Cari" button. Nothing is sent while typing, because staff
+  searches are audited, and the subtitle says so to staff. Results reuse the
+  Klien table with a "Perangkat" link and, for staff viewing all customers,
+  "Pelanggan".
+- **Credential kind picker:** the add-credential dialog starts with a "Jenis"
+  select (SNMP or RouterOS API) that swaps the fields below it. RouterOS shows
+  user, password, connection mode (the plain mode carries "Hanya untuk jalur
+  VPN" as field help), port, and the router setup commands folded in a
+  `details` block. The list shows both kinds in one table with a "Jenis"
+  column.
 - Empty, loading and error states are written as directions, not mood.
   An empty list says what to add and why, and carries the add button
   itself; the page-head button appears once the list has rows.
@@ -267,3 +286,5 @@ Known gaps, accepted for now:
   device names in the device list no longer wrap.
 - 2026-12-21: SNMP pollers (stage 1a): poller form, Tabel blocks, walk
   panel and the neutral tag added; radios share the checkbox size.
+- 2026-12-22: active clients (stage 1c): the Klien tab, the Cari klien page
+  and the credential kind picker added.

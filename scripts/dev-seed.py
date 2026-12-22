@@ -6,7 +6,9 @@ usage: dev-seed.py BASE_URL ADMIN_EMAIL ADMIN_PASSWORD SIM_IP x5
 Creates tenant "PT Demo Nusantara" with the five snmpsim vendors (community
 = vendor name) and tenant "CV Contoh Jaya" with one unreachable device, plus
 a NOC user and a tenant viewer, and switches on the ready-made rule
-mikrotik.optical.weak, which fires on the simulated weak SFP.
+mikrotik.optical.weak, which fires on the simulated weak SFP. The simulated
+MikroTik also gets the RouterOS API credential of the fake router
+(cmd/fakerouteros), and a "Pool DHCP penuh" rule that fires on its guest pool.
 """
 import http.cookiejar
 import json
@@ -74,6 +76,22 @@ def ensure_template(c, tenant_id, key, legacy_name):
     raise SystemExit(f"PUT /rules/templates/{key}: {code} {out}")
 
 
+def ensure_router_api(c, tenant_id, ip):
+    """Give the MikroTik simulator the fake router's API credential. The rule
+    comes first, so that it sees the first collection."""
+    if not any(r["name"] == "Pool DHCP penuh" for r in c.call("GET", f"/rules?tenant={tenant_id}")):
+        c.call("POST", "/rules", {"tenant_id": tenant_id, "name": "Pool DHCP penuh", "kind": "dhcp_pool_usage", "params": {"threshold": 90, "for_seconds": 0}, "severity": "warning", "enabled": True})
+        print("  rule Pool DHCP penuh")
+    creds = c.call("GET", f"/api-credentials?tenant={tenant_id}")
+    cred = next((x for x in creds if x["name"] == "Router tiruan"), None)
+    if cred is None:
+        cred = c.call("POST", "/api-credentials", {"tenant_id": tenant_id, "name": "Router tiruan", "kind": "routeros", "user": "gnc-nms", "password": "gnc-demo-api", "tls_mode": "tls_pinned", "port": 8729})
+    for d in c.call("GET", f"/devices?tenant={tenant_id}"):
+        if d["ip"] == ip and d["api_credential_id"] is None:
+            c.call("PATCH", f"/devices/{d['id']}", {"api_credential_id": cred["id"]})
+            print("  RouterOS API: mikrotik-edge-01 -> Router tiruan")
+
+
 def main():
     base, email, password, *ips = sys.argv[1:]
     if len(ips) != len(VENDORS):
@@ -106,6 +124,7 @@ def main():
             c.call("DELETE", f"/pollers/{p['id']}")
             print(f"  removed demo poller {p['key']}")
     ensure_template(c, demo["id"], "mikrotik.optical.weak", "Sinyal SFP lemah")
+    ensure_router_api(c, demo["id"], ips[VENDORS.index("mikrotik")])
 
     users = {u["email"] for u in c.call("GET", "/users")}
     if "noc@gnc.local" not in users:

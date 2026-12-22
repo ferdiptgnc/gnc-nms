@@ -82,7 +82,8 @@ make dev
 
 Perintah ini menjalankan PostgreSQL lokal, mengunduh VictoriaMetrics, menjalankan
 simulator SNMP (snmpsim) untuk lima vendor di `127.0.0.11` sampai `127.0.0.15`
-port 1161, lalu menjalankan GNC NMS di `http://127.0.0.1:8080` dengan data demo:
+port 1161 dan router tiruan RouterOS API di `127.0.0.12:8729` (sumber lease DHCP
+dan pool demo), lalu menjalankan GNC NMS di `http://127.0.0.1:8080` dengan data demo:
 
 | Akun | Kata sandi | Peran |
 |---|---|---|
@@ -115,10 +116,57 @@ Semua data pengembangan ada di `.dev/` (tidak masuk git).
 | `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
 | `GNC_CUSTOM_WORKERS` | | `8` | Jumlah sesi SNMP paralel untuk poller buatan sendiri (minimal 1) |
 | `GNC_POLLER_MAX_SERIES` | | `2000` | Batas seri metrik poller buatan sendiri per perangkat; baris tabel di atas batas tidak digrafikkan dan ditandai "dibatasi" (minimal 100) |
+| `GNC_CLIENT_RETENTION` | | `720h` | Lama riwayat klien disimpan sejak terakhir terlihat; dihapus tiap hari (minimal 1h) |
 | `GNC_NOTIFY_ALLOW_NETS` | | kosong | CIDR/alamat internal yang tetap boleh dihubungi kanal notifikasi (mis. gateway WhatsApp di LAN). Tanpa ini, webhook/WhatsApp/Telegram/e-mail ke alamat privat, loopback, link-local, dan CGNAT ditolak agar pelanggan tidak bisa menembak layanan internal server. Jika server memakai proxy HTTP privat, masukkan juga alamat proxy-nya. |
 
 Migrasi database berjalan otomatis saat server mulai; bisa juga dijalankan
 terpisah dengan `gncnms migrate`.
+
+## RouterOS API (klien DHCP)
+
+Daftar lease DHCP dan pemakaian pool dibaca dari router MikroTik lewat RouterOS
+API, tiap 5 menit, hanya untuk perangkat yang diberi kredensial RouterOS API.
+GNC NMS hanya menjalankan perintah baca (lease, pool, pool terpakai).
+
+Siapkan tiap router sekali:
+
+```routeros
+/certificate add name=gnc-api common-name=gnc-api days-valid=3650 key-size=2048
+/certificate sign gnc-api
+/ip service set api-ssl certificate=gnc-api address=<IP-server-GNC>/32 disabled=no
+/user group add name=gnc-ro policy=read,api
+/user add name=gnc-nms group=gnc-ro address=<IP-server-GNC>/32 password=<sandi-kuat>
+```
+
+Lalu di GNC NMS buat kredensial jenis "RouterOS API" di halaman Kredensial dan
+pilih kredensial itu di form perangkat.
+
+**Pin sertifikat.** Mode bawaan memakai TLS (port 8729). Sertifikat router
+self-signed, jadi yang dipercaya adalah sidik SHA-256-nya: sidik disimpan saat
+koneksi pertama berhasil (form perangkat menampilkan "Sertifikat dipin"). Bila
+sertifikat router berubah, pengambilan gagal dengan "Sertifikat router berubah"
+dan data klien lama tidak diubah. Jika pergantian itu disengaja (router diganti
+atau sertifikat dibuat ulang), tekan "Reset pin" di form perangkat; sidik baru
+disimpan pada koneksi berikutnya.
+
+**Mode plain** (port 8728) mengirim sandi tanpa enkripsi. **Hanya untuk jalur
+VPN.** Mode ini hanya dipakai bila dipilih, dan perlu `/ip service` `api` yang
+aktif sebagai ganti `api-ssl`.
+
+Sebelum rilis, periksa di satu router v6 dan satu router v7 asli (belum bisa
+diuji dari lingkungan build):
+
+- [ ] Properti lease `active-address`, `active-mac-address`, `host-name`,
+  `status`, `expires-after`, `last-seen` dan `server` ada di kedua versi.
+- [ ] `/ip/pool/print` dan `/ip/pool/used/print` mengembalikan `ranges` dan
+  daftar terpakai per pool.
+- [ ] Perintah penyiapan di atas jalan apa adanya, dan user grup `gnc-ro` hanya
+  bisa membaca.
+- [ ] Satuan `mtxrHotspotActiveUserValidTillTime` (sisa waktu hotspot
+  disembunyikan sampai satuannya pasti).
+- [ ] Klien wireless paket `wifi` di v7 tampil atau tidak di
+  `mtxrWlRtabTable`.
+- [ ] `api-ssl` menawarkan TLS 1.2.
 
 ## Peran
 

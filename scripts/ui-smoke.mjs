@@ -1,7 +1,9 @@
 // UI smoke test against a running dev stack (scripts/dev-stack.sh):
 // logs in, visits Dashboard, Devices, DeviceDetail (graphs, Tabel, ports),
-// Alerts, SNMP pollers and the ready-made rules of the demo tenant, then
-// checks what a customer viewer must not see;
+// Alerts, SNMP pollers and the ready-made rules of the demo tenant, the
+// clients read from the fake router (Kredensial, the Klien tab, the pinned
+// certificate, Cari klien, the pool alert), then checks what a customer
+// viewer must not see;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
 //
@@ -47,6 +49,23 @@ try {
       await page.getByRole("heading", { name: host }).waitFor();
     }
   }
+
+  // Reloads the page every 5 s, for up to 30 s unless told longer, until the
+  // locator shows: what a collector stores is not pushed to every page.
+  async function waitReloading(locator, what, timeout = 30_000) {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      try {
+        await locator.first().waitFor({ timeout: 5000 });
+        return;
+      } catch (e) {
+        if (Date.now() > deadline) throw new Error(`${what} never showed`, { cause: e });
+        await page.reload();
+      }
+    }
+  }
+  const cell = (name) => page.getByRole("cell", { name, exact: true });
+  const rowWith = (name) => page.getByRole("row").filter({ has: cell(name) });
 
   await page.goto(base);
   await page.getByLabel("E-mail").fill(process.env.GNC_ADMIN_EMAIL ?? "admin@gnc.local");
@@ -132,6 +151,43 @@ try {
   await page.waitForTimeout(300);
   await shot("06c-rules");
   await page.locator(".tenant-pick select").selectOption({ value: "0" });
+
+  // The seed gave the simulated MikroTik the fake router's API credential.
+  await page.getByRole("link", { name: "Kredensial", exact: true }).click();
+  await page.getByRole("heading", { name: "Kredensial", level: 1 }).waitFor();
+  await rowWith("Router tiruan").getByRole("cell", { name: /^RouterOS API/ }).waitFor();
+
+  await page.getByRole("link", { name: "Perangkat", exact: true }).click();
+  await page.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
+  await page.getByRole("link", { name: "mikrotik-edge-01", exact: true }).click();
+  await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+  const device = new URL(page.url());
+  device.searchParams.set("tab", "clients");
+  await page.goto(device.href);
+  await waitReloading(rowWith("laptop-keuangan"), "laptop-keuangan in the Klien tab");
+  const chips = page.getByRole("group", { name: "Sumber", exact: true });
+  await waitReloading(chips.getByRole("button", { name: /^DHCP\s*\d+$/ }), "the DHCP chip");
+  // Hotspot clients come from an SNMP poller with a 300 s interval, so on a
+  // fresh database its first run can be more than 5 minutes away.
+  await waitReloading(chips.getByRole("button", { name: /^Hotspot\s*\d+$/ }), "the Hotspot chip", 360_000);
+  await shot("clients-tab");
+
+  // The first connection to the router pinned its certificate.
+  await page.getByRole("button", { name: "Ubah perangkat", exact: true }).click();
+  await page.getByRole("dialog").getByText(/^Sertifikat dipin:/).waitFor();
+
+  // Reload first: the edit dialog is modal and covers the menu.
+  await page.goto(base);
+  await page.getByRole("link", { name: "Cari klien", exact: true }).click();
+  await page.getByRole("heading", { name: "Cari klien", level: 1 }).waitFor();
+  await page.getByRole("searchbox", { name: "Cari MAC, IP, atau nama", exact: true }).fill("3c22fb");
+  await page.getByRole("button", { name: "Cari", exact: true }).click();
+  await rowWith("laptop-keuangan").getByRole("link", { name: "mikrotik-edge-01", exact: true }).waitFor();
+  await shot("client-search");
+
+  await page.getByRole("link", { name: /^Alert( \d+)?$/ }).click();
+  await page.getByRole("heading", { name: "Alert", level: 1 }).waitFor();
+  await waitReloading(page.getByRole("link", { name: /Pool DHCP penuh/ }), "the open Pool DHCP penuh alert");
 
   // A customer viewer sees poller results but no poller admin or SNMP walk.
   const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "id-ID" });
