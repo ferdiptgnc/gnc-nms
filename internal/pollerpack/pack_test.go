@@ -1,6 +1,7 @@
 package pollerpack
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -42,7 +43,8 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 		"mikrotik.capsman_clients", "mikrotik.optical", "mikrotik.poe", "mikrotik.lte", "mikrotik.ipsec_sa",
 		"mikrotik.simple_queues", "fortigate.ha_mode", "fortigate.ha", "fortigate.vpn", "fortigate.vdom",
 		"fortigate.dhcp", "cisco.env_temperature", "cisco.env_fan", "cisco.env_psu", "cisco.stack",
-		"standard.poe", "standard.poe_ports"}
+		"standard.poe", "standard.poe_ports",
+		"ruijie.optical", "ruijie.fans", "ruijie.power", "ruijie.temperature"}
 	var got []string
 	names := map[string]string{}
 	for _, e := range entries {
@@ -51,6 +53,13 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 		p := e.Poller()
 		if !p.Builtin || p.PackVersion != e.Version {
 			t.Errorf("%s: builtin=%v pack_version=%d", e.Key, p.Builtin, p.PackVersion)
+		}
+		if strings.HasPrefix(e.Key, "ruijie.") {
+			if !custompoll.Matches(p.Scope, store.Device{Vendor: "ruijie", OS: "RGOS"}) ||
+				custompoll.Matches(p.Scope, store.Device{Vendor: "ruijie"}) ||
+				custompoll.Matches(p.Scope, store.Device{Vendor: "mikrotik", OS: "routeros"}) {
+				t.Errorf("%s: wrong OS scope match, scope=%+v", e.Key, p.Scope)
+			}
 		}
 		if e.Key == "mikrotik.simple_queues" {
 			// Off by default, and once on only for devices tagged
@@ -81,8 +90,8 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 		}
 		seen[x.Key] = true
 	}
-	if len(tmpl) != 15 {
-		t.Errorf("templates = %d, want 15", len(tmpl))
+	if len(tmpl) != 20 {
+		t.Errorf("templates = %d, want 20", len(tmpl))
 	}
 }
 
@@ -204,4 +213,57 @@ func TestHotspotValidUntilHidden(t *testing.T) {
 		}
 	}
 	t.Fatal("mikrotik.hotspot_active.valid_until not found")
+}
+
+// evalField parses the named field's formula with every field of the poller
+// allowed as a variable, and evaluates it.
+func evalField(t *testing.T, entries []Entry, key, field string, vars map[string]float64) (float64, bool) {
+	t.Helper()
+	for _, e := range entries {
+		if e.Key != key {
+			continue
+		}
+		allowed := map[string]bool{}
+		for _, f := range e.Definition.Fields {
+			allowed[f.Name] = true
+		}
+		for _, f := range e.Definition.Fields {
+			if f.Name != field {
+				continue
+			}
+			expr, err := custompoll.ParseFormula(f.Formula, allowed)
+			if err != nil {
+				t.Fatalf("%s.%s: %v", key, field, err)
+			}
+			return expr.Eval(vars)
+		}
+		t.Fatalf("%s: field %s not found", key, field)
+	}
+	t.Fatalf("poller %s not found", key)
+	return 0, false
+}
+
+func TestPackFormulas(t *testing.T) {
+	entries, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		key, field string
+		vars       map[string]float64
+		want       float64
+		ok         bool
+	}{
+		{"ruijie.optical", "rx_dbm", map[string]float64{"rx": -10000}, 0, false},
+		{"ruijie.optical", "rx_dbm", map[string]float64{"rx": -612}, -6.12, true},
+		{"ruijie.optical", "tx_dbm", map[string]float64{"tx": -10000}, 0, false},
+		{"ruijie.optical", "temperature", map[string]float64{"temp_raw": 0}, 0, false},
+		{"ruijie.optical", "temperature", map[string]float64{"temp_raw": 38}, 38, true},
+	}
+	for _, c := range cases {
+		got, ok := evalField(t, entries, c.key, c.field, c.vars)
+		if ok != c.ok || (ok && math.Abs(got-c.want) > 1e-9) {
+			t.Errorf("%s.%s%v = %v, %v; want %v, %v", c.key, c.field, c.vars, got, ok, c.want, c.ok)
+		}
+	}
 }

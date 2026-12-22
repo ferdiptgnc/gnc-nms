@@ -1,0 +1,75 @@
+# Ruijie RGOS switches: RUIJIE-FIBER-MIB and RUIJIE-SYSTEM-MIB.
+- key: ruijie.optical
+  name: Optik SFP Ruijie
+  version: 1
+  kind: table
+  interval: 120
+  scope: {os: [rgos]}
+  definition:
+    table: ".1.3.6.1.4.1.4881.1.1.10.2.105.1.1.1"
+    label: port
+    graph: [rx_dbm, tx_dbm]
+    fields:
+      - {name: port, oid: ".2", type: text, mib: RUIJIE-FIBER-MIB::ruijieFiberPortDescr}
+      - {name: rx, oid: ".76", type: gauge, hidden: true, mib: RUIJIE-FIBER-MIB::ruijieFiberRXpower}
+      - {name: tx, oid: ".81", type: gauge, hidden: true, mib: RUIJIE-FIBER-MIB::ruijieFiberTXpower}
+      - {name: temp_raw, oid: ".17", type: gauge, hidden: true, mib: RUIJIE-FIBER-MIB::ruijieFiberTemp}
+      # Power is in 0.01 dBm and -10000 means no reading: 0/(rx+10000)
+      # divides by zero there, which leaves no value instead of -100 dBm.
+      - {name: rx_dbm, type: gauge, formula: rx/100 + 0/(rx+10000), unit: dBm}
+      - {name: tx_dbm, type: gauge, formula: tx/100 + 0/(tx+10000), unit: dBm}
+      # 0 means the module has no DDM: no value rather than 0 °C.
+      - {name: temperature, type: gauge, formula: temp_raw + 0/temp_raw, unit: °C}
+      - {name: rx_status, oid: ".34", type: enum, enum: {1: tidak diketahui, 2: normal, 3: peringatan, 4: alarm}, mib: RUIJIE-FIBER-MIB::ruijieFiberRXpowerStatus}
+  alerts:
+    - {key: weak, name: Sinyal SFP lemah, field: rx_dbm, op: "<", threshold: -25, severity: warning}
+    - {key: rx_alarm, name: Daya terima SFP alarm, field: rx_status, op: "==", value: alarm, severity: critical}
+
+- key: ruijie.fans
+  name: Kipas Ruijie
+  version: 1
+  kind: table
+  interval: 300
+  scope: {os: [rgos]}
+  definition:
+    table: ".1.3.6.1.4.1.4881.1.1.10.2.1.1.43.1"
+    label: fan
+    graph: [speed]
+    fields:
+      - {name: fan, type: text, index: "1-3"}
+      - {name: status, oid: ".4", type: enum, enum: {1: tidak terpasang, 2: gangguan, 3: siaga, 4: normal, 5: gangguan, 6: tidak diketahui}, mib: RUIJIE-SYSTEM-MIB::ruijieSystemFanStatus}
+      - {name: speed, oid: ".6", type: gauge, unit: RPM, mib: RUIJIE-SYSTEM-MIB::ruijieSystemFanStatusSpeed}
+  alerts:
+    - {key: fault, name: Kipas Ruijie gangguan, field: status, op: "==", value: gangguan, severity: critical}
+
+- key: ruijie.power
+  name: PSU Ruijie
+  version: 1
+  kind: table
+  interval: 300
+  scope: {os: [rgos]}
+  definition:
+    table: ".1.3.6.1.4.1.4881.1.1.10.2.1.1.41.1"
+    label: psu
+    fields:
+      - {name: psu, type: text, index: "1-2"}
+      - {name: status, oid: ".3", type: enum, enum: {1: tidak terpasang, 2: gangguan, 3: siaga, 4: normal, 5: gangguan, 6: tidak diketahui}, mib: RUIJIE-SYSTEM-MIB::ruijieSystemElectricalInformationStatus}
+  alerts:
+    - {key: fault, name: PSU Ruijie gangguan, field: status, op: "==", value: gangguan, severity: critical}
+
+- key: ruijie.temperature
+  name: Suhu Ruijie
+  version: 1
+  kind: table
+  interval: 300
+  scope: {os: [rgos]}
+  definition:
+    table: ".1.3.6.1.4.1.4881.1.1.10.2.1.1.44.1"
+    label: name
+    graph: [current]
+    fields:
+      - {name: name, oid: ".4", type: text, mib: RUIJIE-SYSTEM-MIB::ruijieSystemMultipleTemperatureName}
+      - {name: current, oid: ".5", type: gauge, unit: °C, mib: RUIJIE-SYSTEM-MIB::ruijieSystemMultipleTemperatureCurrent}
+      - {name: status, oid: ".8", type: enum, enum: {1: normal, 2: peringatan, 3: kritis, 4: gagal}, mib: RUIJIE-SYSTEM-MIB::ruijieSystemMultipleTemperatureStatus}
+  alerts:
+    - {key: hot, name: Suhu Ruijie tidak normal, field: status, op: "!=", value: normal, severity: warning, for_seconds: 300}

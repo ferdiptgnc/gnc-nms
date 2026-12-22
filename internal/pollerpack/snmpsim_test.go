@@ -14,7 +14,6 @@ import (
 	"gncnms/internal/testutil"
 )
 
-// community picks the simulator data file for an entry's scope.
 // community picks the simulated device by the entry key's vendor prefix
 // (scopes can be tag-only, like mikrotik.simple_queues).
 func community(e Entry) string {
@@ -22,7 +21,7 @@ func community(e Entry) string {
 	if prefix == "standard" {
 		return "cisco" // standard MIBs: the simulated Cisco answers them
 	}
-	return prefix // mikrotik, fortigate, cisco: the snmprec file names
+	return prefix // mikrotik, fortigate, cisco, ruijie, aruba: the snmprec file names
 }
 
 // TestSnmpsimPacks runs every pack poller against the simulator over real
@@ -58,6 +57,23 @@ func TestSnmpsimPacks(t *testing.T) {
 			}
 			if !found {
 				t.Errorf("%s: field %s has no value in %d rows", e.Key, f.Name, len(res.Rows))
+			}
+		}
+		if e.Key == "ruijie.optical" {
+			// Port 26 has no DDM (RX/TX -10000, temperature 0): no readings,
+			// so "Sinyal SFP lemah" cannot fire for it. Port 25 has DDM.
+			for _, r := range res.Rows {
+				switch r.Index {
+				case "26":
+					if r.Values["rx_dbm"] != nil || r.Values["temperature"] != nil {
+						t.Errorf("ruijie.optical port 26 (no DDM) values = %v", r.Values)
+					}
+				case "25":
+					rx, ok := r.Values["rx_dbm"].(float64)
+					if !ok || rx < -7 || rx > -5 {
+						t.Errorf("ruijie.optical port 25 rx_dbm = %v, want -7..-5", r.Values["rx_dbm"])
+					}
+				}
 			}
 		}
 	}
