@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"math"
 	"strings"
 	"time"
 
@@ -166,4 +167,40 @@ func (r *Clients) Failed(ctx context.Context, tenantID, deviceID int64, source, 
 func (r *Clients) Sources(ctx context.Context, deviceID int64) ([]ClientSource, error) {
 	return many[ClientSource](r.pool.Query(ctx,
 		"SELECT source, last_run_at, last_ok_at, last_error FROM client_sources WHERE device_id=$1 ORDER BY source", deviceID))
+}
+
+// ClientPool is the use of one DHCP pool of a device, as last read.
+type ClientPool struct {
+	Name      string    `json:"name" db:"name"`
+	Used      int       `json:"used" db:"used"`
+	Size      int       `json:"size" db:"size"`
+	Percent   float64   `json:"percent" db:"percent"` // computed on read
+	UpdatedAt time.Time `json:"-" db:"updated_at"`
+}
+
+// SetPools replaces a device's pools with those of one read. A name listed
+// twice keeps its first entry. It is unscoped (collector only).
+func (r *Clients) SetPools(ctx context.Context, deviceID int64, pools []ClientPool, at time.Time) error {
+	names, used, size := make([]string, len(pools)), make([]int32, len(pools)), make([]int32, len(pools))
+	for i, p := range pools {
+		// A router can claim any size ("0.0.0.0/0" twice); the columns are INT.
+		names[i], used[i], size[i] = p.Name, int32(min(p.Used, math.MaxInt32)), int32(min(p.Size, math.MaxInt32))
+	}
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "DELETE FROM client_pools WHERE device_id=$1", deviceID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO client_pools(device_id, name, used, size, updated_at)
+			SELECT $1, p.name, p.used, p.size, $5 FROM unnest($2::text[], $3::int[], $4::int[]) AS p(name, used, size)
+			ON CONFLICT (device_id, name) DO NOTHING`, deviceID, names, used, size, at)
+		return err
+	})
+}
+
+// Pools returns a device's pools by name. It is unscoped; callers check the
+// device.
+func (r *Clients) Pools(ctx context.Context, deviceID int64) ([]ClientPool, error) {
+	return many[ClientPool](r.pool.Query(ctx, `SELECT name, used, size,
+			CASE WHEN size > 0 THEN used * 100.0 / size ELSE 0 END::float8 AS percent, updated_at
+		FROM client_pools WHERE device_id=$1 ORDER BY name`, deviceID))
 }

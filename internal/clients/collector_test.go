@@ -686,3 +686,55 @@ func TestCollectStoreFailureIsNotASourceError(t *testing.T) {
 		})
 	}
 }
+
+func (e *env) pools(t *testing.T) []store.ClientPool {
+	t.Helper()
+	p, err := e.st.Clients.Pools(context.Background(), e.dev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// Each successful pool read replaces the stored pools; a failed one leaves them.
+func TestCollectStoresPools(t *testing.T) {
+	e := newEnv(t)
+	e.router.pools = []routeros.Pool{{Name: "pool-tamu\xff", Size: 11}, {Name: "pool-kosong"}}
+	e.router.used = map[string]int{"pool-tamu\xff": 10}
+	e.collect(t)
+	if p := e.pools(t); len(p) != 1 || p[0].Name != "pool-tamu" || p[0].Used != 10 || p[0].Size != 11 || !p[0].UpdatedAt.Equal(now) {
+		t.Fatalf("pools = %+v", p)
+	}
+	e.router.poolsErr = errors.New("routeros: /ip/pool/print: no such command")
+	e.c.CollectDevice(context.Background(), e.dev)
+	if p := e.pools(t); len(p) != 1 || p[0].Name != "pool-tamu" {
+		t.Fatalf("pools after a failed read = %+v", p)
+	}
+	e.router.poolsErr = nil
+	for i := range 300 {
+		e.router.pools = append(e.router.pools, routeros.Pool{Name: fmt.Sprintf("pool-%03d", i), Size: 10})
+	}
+	e.collect(t)
+	if p := e.pools(t); len(p) != 256 {
+		t.Fatalf("%d pools stored, want the 256 measured", len(p))
+	}
+}
+
+// Failing to store the pools is ours: it is logged, the rest of the read stands.
+func TestCollectPoolStoreFailureIsLogged(t *testing.T) {
+	e := newEnv(t)
+	e.router.leases = []routeros.Lease{lease("3C:22:FB:1A:2B:3C")}
+	e.router.pools = []routeros.Pool{{Name: "pool-tamu", Size: 11}}
+	e.failOn(t, "client_pools", "INSERT")
+	var logged strings.Builder
+	e.c.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	called := 0
+	e.c.OnPools = func(PoolOutcome) { called++ }
+	e.collect(t)
+	if s := e.sources(t); len(s) != 1 || s[0].LastError != "" || called != 1 || len(e.w.samples) != 1 {
+		t.Fatalf("sources = %+v, OnPools %d, %d samples", s, called, len(e.w.samples))
+	}
+	if !strings.Contains(logged.String(), "disk penuh") {
+		t.Fatalf("log = %q", logged.String())
+	}
+}

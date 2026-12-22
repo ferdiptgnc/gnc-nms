@@ -95,8 +95,8 @@ func (s *Server) auditSearch(r *http.Request, q store.ClientQuery, connected str
 	s.audit(r, tid, "clients.search", strings.Join(parts, " "))
 }
 
-// deviceClients is one device's client list and the state of its sources.
-// It is a device view, so it is not audited.
+// deviceClients is one device's client list, the state of its sources and
+// the use of its DHCP pools. It is a device view, so it is not audited.
 func (s *Server) deviceClients(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.device(w, r)
 	if !ok {
@@ -111,5 +111,10 @@ func (s *Server) deviceClients(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"clients": out, "sources": nonNil(sources), "truncated": truncated})
+	pools, err := s.Store.Clients.Pools(r.Context(), d.ID)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"clients": out, "sources": nonNil(sources), "pools": nonNil(pools), "truncated": truncated})
 }

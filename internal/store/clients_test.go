@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -275,5 +276,55 @@ func TestClientsPurge(t *testing.T) {
 	rows := clientRows(t, s, d.ID)
 	if _, ok := rows["hotspot/"+mac2]; !ok || len(rows) != 1 {
 		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+// SetPools replaces a device's pools as one; Pools reads them back by name.
+func TestClientPoolsReplace(t *testing.T) {
+	s, d := clientDevice(t)
+	ctx := context.Background()
+	other, err := s.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: d.TenantID, IP: "10.0.0.253"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Clients.SetPools(ctx, other.ID, []store.ClientPool{{Name: "lain", Used: 1, Size: 2}}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Clients.SetPools(ctx, d.ID, []store.ClientPool{{Name: "pool-tamu", Used: 10, Size: 11}, {Name: "lama", Used: 1, Size: 4}}, t0); err != nil {
+		t.Fatal(err)
+	}
+	// The next read replaces the list; a name listed twice keeps its first entry.
+	if err := s.Clients.SetPools(ctx, d.ID, []store.ClientPool{{Name: "pool-tamu", Used: 10, Size: 11}, {Name: "pool-kantor", Used: 4, Size: 245}, {Name: "pool-tamu", Used: 1, Size: 1}}, t1); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Clients.Pools(ctx, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []store.ClientPool{{Name: "pool-kantor", Used: 4, Size: 245, Percent: 400.0 / 245}, {Name: "pool-tamu", Used: 10, Size: 11, Percent: 1000.0 / 11}}
+	if len(got) != len(want) {
+		t.Fatalf("pools = %+v", got)
+	}
+	for i := range want {
+		g := got[i]
+		if g.Name != want[i].Name || g.Used != want[i].Used || g.Size != want[i].Size || math.Abs(g.Percent-want[i].Percent) > 1e-9 || !g.UpdatedAt.Equal(t1) {
+			t.Fatalf("pool %d = %+v, want %+v", i, g, want[i])
+		}
+	}
+	if err := s.Clients.SetPools(ctx, d.ID, nil, t2); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Clients.Pools(ctx, d.ID); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("after an empty read: %+v, %v", got, err)
+	}
+	if got, _ := s.Clients.Pools(ctx, other.ID); len(got) != 1 || got[0].Name != "lain" {
+		t.Fatalf("another device's pools: %+v", got)
+	}
+	// Sizes past the INT column are kept at its largest value.
+	if err := s.Clients.SetPools(ctx, d.ID, []store.ClientPool{{Name: "semua", Used: 1, Size: 1 << 33}}, t2); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Clients.Pools(ctx, d.ID); len(got) != 1 || got[0].Size != math.MaxInt32 {
+		t.Fatalf("huge pool: %+v", got)
 	}
 }

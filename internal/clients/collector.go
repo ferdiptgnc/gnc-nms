@@ -336,7 +336,15 @@ func (c *Collector) read(ctx context.Context, d store.Device, cred store.APICred
 			"tenant": strconv.FormatInt(d.TenantID, 10), "device": strconv.FormatInt(d.ID, 10), "pool": u.Name,
 		}})
 	}
-	// A metrics store failure is ours, not the router's: it is only logged.
+	// Failures to store pools or samples are ours, not the router's: they
+	// are only logged.
+	stored := make([]store.ClientPool, len(usage))
+	for i, u := range usage {
+		stored[i] = store.ClientPool{Name: u.Name, Used: u.Used, Size: u.Size}
+	}
+	if err := c.Store.Clients.SetPools(ctx, d.ID, stored, at); err != nil && ctx.Err() == nil {
+		c.log().Error("clients: save pools", "device", d.ID, "err", err)
+	}
 	if len(samples) > 0 {
 		if err := c.Writer.Write(ctx, samples); err != nil && ctx.Err() == nil {
 			c.log().Warn("clients: write samples", "device", d.ID, "err", err)

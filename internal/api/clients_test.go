@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -184,6 +186,42 @@ func TestDeviceClients(t *testing.T) {
 	empty := e.device(e.tA.ID, "10.1.0.2")
 	_, raw := e.clients(va, fmt.Sprintf("/api/v1/devices/%d/clients", empty.ID))
 	if !strings.Contains(raw, `"clients":[]`) || !strings.Contains(raw, `"sources":[]`) {
+		t.Fatalf("empty device: %s", raw)
+	}
+}
+
+// A device's pools come with its clients: name, use and share, nothing more.
+func TestDeviceClientsPools(t *testing.T) {
+	e, dA, dB := clientEnv(t)
+	ctx := context.Background()
+	if err := e.st.Clients.SetPools(ctx, dA.ID, []store.ClientPool{{Name: "pool-tamu", Used: 10, Size: 11}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.Clients.SetPools(ctx, dB.ID, []store.ClientPool{{Name: "pool-beta", Used: 1, Size: 2}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	code, b := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/clients", dA.ID), nil)
+	var out struct {
+		Pools []map[string]any `json:"pools"`
+	}
+	if err := json.Unmarshal(b, &out); code != 200 || err != nil {
+		t.Fatalf("%d %s", code, b)
+	}
+	if len(out.Pools) != 1 {
+		t.Fatalf("pools: %s", b)
+	}
+	p := out.Pools[0]
+	keys := slices.Sorted(maps.Keys(p))
+	if !slices.Equal(keys, []string{"name", "percent", "size", "used"}) || p["name"] != "pool-tamu" || p["used"] != 10.0 || p["size"] != 11.0 ||
+		math.Abs(p["percent"].(float64)-1000.0/11) > 1e-9 {
+		t.Fatalf("pool = %v", p)
+	}
+	if code, b := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/clients", dB.ID), nil); code != 404 || strings.Contains(string(b), "pool-beta") {
+		t.Fatalf("device B: %d %s", code, b)
+	}
+	empty := e.device(e.tA.ID, "10.1.0.2")
+	if _, raw := e.clients(va, fmt.Sprintf("/api/v1/devices/%d/clients", empty.ID)); !strings.Contains(raw, `"pools":[]`) {
 		t.Fatalf("empty device: %s", raw)
 	}
 }
