@@ -1,5 +1,6 @@
 // Package routerostest runs a small fake RouterOS API server for tests and
-// the dev stack. It answers /login and three print commands from fixed rows.
+// the dev stack. It answers /login and three print commands from fixed rows,
+// honouring .proplist.
 package routerostest
 
 import (
@@ -21,6 +22,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,12 +44,13 @@ type Server struct {
 	rows map[string][]map[string]string
 	opts Options
 
-	mu       sync.Mutex
-	cert     *tls.Certificate
-	commands []string
-	conns    map[net.Conn]struct{}
-	closed   bool
-	wg       sync.WaitGroup
+	mu        sync.Mutex
+	cert      *tls.Certificate
+	commands  []string
+	sentences [][]string
+	conns     map[net.Conn]struct{}
+	closed    bool
+	wg        sync.WaitGroup
 }
 
 // Start listens and serves until Close.
@@ -104,6 +107,18 @@ func (s *Server) Commands() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.commands)
+}
+
+// Sentences returns the words of every sentence received, in order, with
+// the value of a password word hidden.
+func (s *Server) Sentences() [][]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([][]string, len(s.sentences))
+	for i, words := range s.sentences {
+		out[i] = slices.Clone(words)
+	}
+	return out
 }
 
 // RotateCert swaps in a new certificate for later handshakes. It is kept in
@@ -191,8 +206,16 @@ func (s *Server) handle(c net.Conn) {
 		if sen.Word == "" {
 			continue // empty sentences are ignored, as the API docs say
 		}
+		words := []string{sen.Word}
+		for _, p := range sen.List {
+			if p.Key == "password" {
+				p.Value = "…"
+			}
+			words = append(words, "="+p.Key+"="+p.Value)
+		}
 		s.mu.Lock()
 		s.commands = append(s.commands, sen.Word)
+		s.sentences = append(s.sentences, words)
 		s.mu.Unlock()
 
 		rows, known := s.rows[sen.Word]
@@ -206,7 +229,7 @@ func (s *Server) handle(c net.Conn) {
 			}
 			return
 		case known:
-			err = sendRows(w, rows)
+			err = sendRows(w, rows, sen.Map[".proplist"])
 		default:
 			if err = send(w, "!trap", "=message=no such command"); err == nil {
 				err = send(w, "!done")
@@ -218,11 +241,19 @@ func (s *Server) handle(c net.Conn) {
 	}
 }
 
-func sendRows(w proto.Writer, rows []map[string]string) error {
+// sendRows answers a print. With a proplist ("a,b") only those properties
+// are sent, as a router does.
+func sendRows(w proto.Writer, rows []map[string]string, proplist string) error {
+	var keep []string
+	if proplist != "" {
+		keep = strings.Split(proplist, ",")
+	}
 	for _, row := range rows {
 		words := []string{"!re"}
 		for _, k := range slices.Sorted(maps.Keys(row)) {
-			words = append(words, "="+k+"="+row[k])
+			if keep == nil || slices.Contains(keep, k) {
+				words = append(words, "="+k+"="+row[k])
+			}
 		}
 		if err := send(w, words...); err != nil {
 			return err

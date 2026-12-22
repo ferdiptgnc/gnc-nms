@@ -1,6 +1,7 @@
 package routeros_test
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"maps"
@@ -201,6 +202,15 @@ func TestOnlyThreeReadCommands(t *testing.T) {
 	want := []string{"/login", "/ip/dhcp-server/lease/print", "/ip/pool/print", "/ip/pool/used/print"}
 	if got := srv.Commands(); !slices.Equal(got, want) {
 		t.Fatalf("commands = %q, want %q", got, want)
+	}
+	// Each asks only for the properties it reads.
+	wantWords := [][]string{
+		{"/ip/dhcp-server/lease/print", "=.proplist=active-address,address,active-mac-address,mac-address,host-name,comment,status,server,expires-after"},
+		{"/ip/pool/print", "=.proplist=name,ranges"},
+		{"/ip/pool/used/print", "=.proplist=pool"},
+	}
+	if got := srv.Sentences()[1:]; !slices.EqualFunc(got, wantWords, slices.Equal[[]string]) {
+		t.Fatalf("sentences = %q, want %q", got, wantWords)
 	}
 }
 
@@ -454,5 +464,73 @@ func TestReplyBudget(t *testing.T) {
 	leases, err := conn.Leases(t.Context())
 	if err == nil || !strings.Contains(err.Error(), tooLarge) {
 		t.Fatalf("Leases = %d leases, %v; want %q", len(leases), err, tooLarge)
+	}
+}
+
+// The re-review's reproduction over a real connection: 8-byte "!re =a"
+// sentences up to 32 MiB. Every word is short, but the library's heap grows
+// per sentence; the reply is refused long before it is large.
+func TestReplyBudgetCountsSentences(t *testing.T) {
+	if routeros.RaceEnabled {
+		t.Skip("volume test: too slow under -race (see skipVolumeUnderRace)")
+	}
+	addr := silentListener(t, func(c net.Conn) {
+		if _, _, ok := answerLogin(c); !ok {
+			return
+		}
+		if _, err := proto.NewReader(c).ReadSentence(); err != nil {
+			return
+		}
+		bw := bufio.NewWriterSize(c, 1<<16)
+		sentence := []byte{3, '!', 'r', 'e', 2, '=', 'a', 0}
+		for sent := 0; sent+len(sentence) <= 32<<20-7; sent += len(sentence) {
+			if _, err := bw.Write(sentence); err != nil {
+				return
+			}
+		}
+		bw.Write([]byte{5, '!', 'd', 'o', 'n', 'e', 0})
+		bw.Flush()
+	})
+	cfg := routeros.Config{Addr: addr, User: testUser, Password: testPassword, Plain: true, Timeout: 30 * time.Second}
+	conn, _ := mustDial(t, cfg)
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	leases, err := conn.Leases(t.Context())
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	if err == nil || !strings.Contains(err.Error(), tooLarge) {
+		t.Fatalf("Leases = %d leases, %v; want %q", len(leases), err, tooLarge)
+	}
+	allocated := after.TotalAlloc - before.TotalAlloc
+	live := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	t.Logf("refused: allocated %.1f MiB, live heap after GC %+.1f MiB", float64(allocated)/(1<<20), float64(live)/(1<<20))
+	if allocated >= 128<<20 || live >= 16<<20 {
+		t.Fatalf("allocated %d MiB, live %d MiB", allocated>>20, live>>20)
+	}
+}
+
+// 20 000 leases as the fake router sends them fit one reply.
+func TestTwentyThousandLeasesFit(t *testing.T) {
+	if routeros.RaceEnabled {
+		t.Skip("volume test: too slow under -race (see skipVolumeUnderRace)")
+	}
+	rows := make([]map[string]string, 20000)
+	for i := range rows {
+		ip := fmt.Sprintf("10.%d.%d.%d", i>>16&0xff, i>>8&0xff, i&0xff)
+		mac := fmt.Sprintf("3C:22:FB:%02X:%02X:%02X", i>>16&0xff, i>>8&0xff, i&0xff)
+		rows[i] = map[string]string{"active-address": ip, "active-mac-address": mac, "address": ip, "mac-address": mac,
+			"host-name": fmt.Sprintf("laptop-keuangan-%d", i), "comment": fmt.Sprintf("kamar-%d", i),
+			"status": "bound", "expires-after": "23h59m59s", "server": "dhcp-kantor",
+			"last-seen": "1m", "client-id": "1:3c:22:fb:1a:2b:3c", "radius": "false", "dynamic": "true"}
+	}
+	srv := startFake(t, routerostest.Options{Leases: rows})
+	conn, _ := mustDial(t, configFor(srv))
+	leases, err := conn.Leases(t.Context())
+	if err != nil || len(leases) != 20000 {
+		t.Fatalf("Leases = %d leases, %v", len(leases), err)
+	}
+	if l := leases[19999]; l.IP != "10.0.78.31" || l.Name != "laptop-keuangan-19999" || l.Status != "bound" || l.ExpiresAfter != 24*time.Hour-time.Second {
+		t.Fatalf("last lease = %+v", l)
 	}
 }

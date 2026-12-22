@@ -126,15 +126,29 @@ terpisah dengan `gncnms migrate`.
 
 Daftar lease DHCP dan pemakaian pool dibaca dari router MikroTik lewat RouterOS
 API, tiap 5 menit, hanya untuk perangkat yang diberi kredensial RouterOS API.
-GNC NMS hanya menjalankan perintah baca (lease, pool, pool terpakai). Tab Klien
-di halaman perangkat menampilkan pemakaian tiap pool ("10 dari 11 alamat",
-90.9%) di atas tabel klien; batangnya menjadi kuning mulai 90%.
+GNC NMS hanya menjalankan tiga perintah baca, masing-masing hanya meminta
+properti yang dipakai (kalimat RouterOS API):
 
-Batas balasan router: satu kata paling besar 64 KiB dan satu perintah paling
-banyak 32 MiB; balasan yang lebih besar ditolak dengan "Balasan router terlalu
-besar" dan koneksinya ditutup. Dari satu pengambilan disimpan paling banyak
-20 000 klien (sisanya diabaikan dan klien yang tidak terbaca tidak dianggap
-putus) dan 256 pool per perangkat.
+```
+/ip/dhcp-server/lease/print =.proplist=active-address,address,active-mac-address,mac-address,host-name,comment,status,server,expires-after
+/ip/pool/print =.proplist=name,ranges
+/ip/pool/used/print =.proplist=pool
+```
+
+Tab Klien di halaman perangkat menampilkan pemakaian tiap pool ("10 dari 11
+alamat", 90.9%) di atas tabel klien; batangnya menjadi kuning mulai 90%.
+
+Batas balasan router: satu kata paling besar 64 KiB, dan balasan satu perintah
+paling besar 32 MiB. Besarnya dihitung dari jumlah byte ditambah 64 byte per
+kata dan 512 byte per kalimat, kira-kira memori yang dipakai pustaka RouterOS
+untuk tiap kata dan kalimat, sehingga balasan berisi banyak kalimat kecil pun
+tidak bisa menghabiskan memori server. Balasan yang lebih besar ditolak dengan
+"Balasan router terlalu besar" dan koneksinya ditutup. 20 000 lease dengan
+semua properti di atas terisi memakai sekitar 28 MiB; router dengan lebih dari
+sekitar 23 000 lease, atau lebih dari sekitar 46 000 alamat pool terpakai,
+melewati batas ini dan pengambilannya gagal. Dari satu pengambilan disimpan
+paling banyak 20 000 klien (sisanya diabaikan dan klien yang tidak terbaca
+tidak dianggap putus) dan 256 pool per perangkat.
 
 Bila data klien tidak diperbarui lebih dari 15 menit tanpa ada pengambilan
 yang gagal (misalnya kredensial dilepas, perangkat dinonaktifkan atau tak
@@ -176,10 +190,12 @@ tanpa sertifikat, tanpa pin." dan tidak menampilkan "Reset pin".
 Sebelum rilis, periksa di satu router v6 dan satu router v7 asli (belum bisa
 diuji dari lingkungan build):
 
-- [ ] Properti lease `active-address`, `active-mac-address`, `host-name`,
-  `status`, `expires-after`, `last-seen` dan `server` ada di kedua versi.
-- [ ] `/ip/pool/print` dan `/ip/pool/used/print` mengembalikan `ranges` dan
-  daftar terpakai per pool.
+- [ ] Properti lease di `.proplist` di atas (`active-address`, `address`,
+  `active-mac-address`, `mac-address`, `host-name`, `comment`, `status`,
+  `server`, `expires-after`) ada di kedua versi, dan router hanya mengirim
+  properti yang diminta.
+- [ ] `/ip/pool/print` dan `/ip/pool/used/print` dengan `.proplist`
+  mengembalikan `name`, `ranges` dan daftar terpakai per `pool`.
 - [ ] Perintah penyiapan di atas jalan apa adanya, dan user grup `gnc-ro` hanya
   bisa membaca.
 - [ ] Satuan `mtxrHotspotActiveUserValidTillTime` (sisa waktu hotspot

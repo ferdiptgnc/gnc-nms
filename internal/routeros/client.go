@@ -17,11 +17,17 @@ import (
 	"github.com/go-routeros/routeros/v3"
 )
 
-// The only commands a Conn sends after /login.
+// The only commands a Conn sends after /login, each with the properties it
+// reads: the router sends only those, so an honest reply stays well within
+// the reply budget.
 const (
 	cmdLeases    = "/ip/dhcp-server/lease/print"
 	cmdPools     = "/ip/pool/print"
 	cmdPoolsUsed = "/ip/pool/used/print"
+
+	propsLeases    = "=.proplist=active-address,address,active-mac-address,mac-address,host-name,comment,status,server,expires-after"
+	propsPools     = "=.proplist=name,ranges"
+	propsPoolsUsed = "=.proplist=pool"
 )
 
 const defaultTimeout = 15 * time.Second
@@ -143,7 +149,7 @@ func pinnedTLS(pin string, fp *string) *tls.Config {
 
 // Leases reads the DHCP server leases.
 func (c *Conn) Leases(ctx context.Context) ([]Lease, error) {
-	rows, err := c.rows(ctx, cmdLeases)
+	rows, err := c.rows(ctx, cmdLeases, propsLeases)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +170,7 @@ func (c *Conn) Leases(ctx context.Context) ([]Lease, error) {
 
 // Pools reads the IP pools and their sizes.
 func (c *Conn) Pools(ctx context.Context) ([]Pool, error) {
-	rows, err := c.rows(ctx, cmdPools)
+	rows, err := c.rows(ctx, cmdPools, propsPools)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +184,7 @@ func (c *Conn) Pools(ctx context.Context) ([]Pool, error) {
 
 // PoolsUsed counts the used addresses per pool name.
 func (c *Conn) PoolsUsed(ctx context.Context) (map[string]int, error) {
-	rows, err := c.rows(ctx, cmdPoolsUsed)
+	rows, err := c.rows(ctx, cmdPoolsUsed, propsPoolsUsed)
 	if err != nil {
 		return nil, err
 	}
@@ -196,14 +202,14 @@ func (c *Conn) Close() error { return c.client.Close() }
 // After an I/O error, a timeout or a reply over the limits included, the rest
 // of that reply may still arrive, so the connection is closed and later
 // commands fail.
-func (c *Conn) rows(ctx context.Context, cmd string) ([]map[string]string, error) {
+func (c *Conn) rows(ctx context.Context, cmd, props string) ([]map[string]string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	c.lc.Reset()
 	stop := bound(ctx, c.nc)
-	reply, err := c.client.RunContext(ctx, cmd)
+	reply, err := c.client.RunContext(ctx, cmd, props)
 	stop()
 	if err != nil {
 		if _, fromRouter := errors.AsType[*routeros.DeviceError](err); !fromRouter {

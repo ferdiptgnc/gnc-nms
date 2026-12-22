@@ -10,9 +10,17 @@ import (
 // Limits on what a router may send. go-routeros allocates a word's length as
 // soon as it reads the length prefix, so a hostile router could make it
 // allocate gigabytes; these are checked on the raw stream instead.
+//
+// The budget bounds the heap a reply builds, not only its bytes: go-routeros
+// keeps a *Sentence, a map and a pair list for every sentence and an entry
+// per word, about 460 bytes for an 8-byte "!re =a". So each word is charged
+// wordCost and each sentence end sentenceCost on top of its bytes.
 const (
 	maxWord  = 64 << 10 // bytes in one word
-	maxReply = 32 << 20 // bytes read for one command, login included
+	maxReply = 32 << 20 // cost of one command's reply, login included
+
+	wordCost     = 64  // per word, the empty word that ends a sentence included
+	sentenceCost = 512 // per sentence end
 )
 
 // ErrReplyTooLarge reports a reply over maxWord or maxReply, or one whose
@@ -31,7 +39,7 @@ type limitedConn struct {
 
 	mu     sync.Mutex // Read may run on a goroutine of the library's reader
 	err    error
-	left   int64 // budget left for this command
+	left   int64 // budget left for this command, in bytes and word and sentence costs
 	need   int   // prefix bytes still to come; 0 at a word boundary or in a body
 	length int64 // the length decoded so far, then the body bytes still to come
 }
@@ -66,10 +74,18 @@ func (l *limitedConn) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// charge takes n from the budget of this command.
+func (l *limitedConn) charge(n int64) error {
+	if l.left -= n; l.left < 0 {
+		return fmt.Errorf("%w: lebih dari %d MiB untuk satu perintah", ErrReplyTooLarge, l.budget>>20)
+	}
+	return nil
+}
+
 // scan follows the framing over b, the next bytes of the stream.
 func (l *limitedConn) scan(b []byte) error {
-	if l.left -= int64(len(b)); l.left < 0 {
-		return fmt.Errorf("%w: lebih dari %d MiB untuk satu perintah", ErrReplyTooLarge, l.budget>>20)
+	if err := l.charge(int64(len(b))); err != nil {
+		return err
 	}
 	for len(b) > 0 {
 		if l.need == 0 && l.length > 0 { // in a body
@@ -105,8 +121,16 @@ func (l *limitedConn) scan(b []byte) error {
 				continue
 			}
 		}
+		// A whole prefix: one more word, and an empty one ends a sentence.
 		if l.length > l.maxWord {
 			return fmt.Errorf("%w: satu kata %d byte, batas %d", ErrReplyTooLarge, l.length, l.maxWord)
+		}
+		cost := int64(wordCost)
+		if l.length == 0 {
+			cost += sentenceCost
+		}
+		if err := l.charge(cost); err != nil {
+			return err
 		}
 	}
 	return nil
