@@ -20,7 +20,7 @@ export interface FieldDraft {
 export interface ScopeDraft {
   all: boolean;
   /** Comma-separated lists as typed. */
-  vendors: string; models: string; tags: string;
+  vendors: string; models: string; os: string; tags: string;
   device_ids: number[]; exclude_tenants: number[];
 }
 
@@ -39,7 +39,7 @@ export function emptyDraft(kind: PollerKind): PollerDraft {
   return {
     key: "", name: "", kind, table: "", label: "", count: false, max_rows: 2000,
     interval_seconds: kind === "table" ? 300 : 60, enabled: true, fields: [emptyField()],
-    scope: { all: false, vendors: "", models: "", tags: "", device_ids: [], exclude_tenants: [] },
+    scope: { all: false, vendors: "", models: "", os: "", tags: "", device_ids: [], exclude_tenants: [] },
   };
 }
 
@@ -86,7 +86,7 @@ export function toPayload(d: PollerDraft): Partial<Poller> {
     });
   });
   const scope = prune({
-    all: d.scope.all, vendors: list(d.scope.vendors), models: list(d.scope.models), tags: list(d.scope.tags),
+    all: d.scope.all, vendors: list(d.scope.vendors), models: list(d.scope.models), os: list(d.scope.os), tags: list(d.scope.tags),
     device_ids: d.scope.device_ids, exclude_tenants: d.scope.exclude_tenants,
   });
   return {
@@ -113,7 +113,7 @@ export function fromPoller(p: Partial<Poller>): PollerDraft {
       mib: f.mib ?? "", hidden: !!f.hidden, graph: (def.graph ?? []).includes(f.name), index: f.index ?? "",
     })),
     scope: {
-      all: !!s.all, vendors: (s.vendors ?? []).join(", "), models: (s.models ?? []).join(", "), tags: (s.tags ?? []).join(", "),
+      all: !!s.all, vendors: (s.vendors ?? []).join(", "), models: (s.models ?? []).join(", "), os: (s.os ?? []).join(", "), tags: (s.tags ?? []).join(", "),
       device_ids: s.device_ids ?? [], exclude_tenants: s.exclude_tenants ?? [],
     },
   };
@@ -145,6 +145,7 @@ export function scopeSummary(s: PollerScope, t: T): string {
   if (s.all) parts.push(t("po.scopeAll"));
   if (s.vendors?.length) parts.push(t("po.scopeVendors", { list: s.vendors.join(", ") }));
   if (s.models?.length) parts.push(t("po.scopeModels", { list: s.models.join(", ") }));
+  if (s.os?.length) parts.push(t("po.scopeOS", { list: s.os.join(", ") }));
   if (s.tags?.length) parts.push(t("po.scopeTags", { list: s.tags.join(", ") }));
   if (s.device_ids?.length) parts.push(t("po.scopeDevices", { n: s.device_ids.length }));
   if (!parts.length) return t("po.scopeNone");

@@ -317,6 +317,14 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                     </>
                   )}
                 </Field>
+                <Field label={t("po.os")} help={t("po.osHelp")}>
+                  {(id) => (
+                    <>
+                      <input id={id} value={v.scope.os} onChange={(e) => setScope("os", e.target.value)} />
+                      <FieldErr text={fe("scope.os")} />
+                    </>
+                  )}
+                </Field>
                 <Field label={t("po.tags")} wide>
                   {(id) => <input id={id} value={v.scope.tags} onChange={(e) => setScope("tags", e.target.value)} />}
                 </Field>

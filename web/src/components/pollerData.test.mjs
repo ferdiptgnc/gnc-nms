@@ -58,7 +58,7 @@ test("fromPoller(toPayload(draft)) gives the draft back", () => {
       { ...emptyField(), name: "rx_dbm", type: "gauge", formula: "rx/1000", unit: "dBm", graph: true },
       { ...emptyField(), name: "oper", oid: ".4", type: "enum", enumText: "1 = up\n2 = down" },
     ],
-    scope: { all: false, vendors: "MikroTik", models: "CCR2004*, RB5009*", tags: "hotspot", device_ids: [3, 9], exclude_tenants: [7] },
+    scope: { all: false, vendors: "MikroTik", models: "CCR2004*, RB5009*", os: "aruba-instant, rgos", tags: "hotspot", device_ids: [3, 9], exclude_tenants: [7] },
   };
   const back = fromPoller({ id: 4, builtin: false, pack_version: 0, ...toPayload(d) });
   assert.deepEqual(back, d);
@@ -71,7 +71,14 @@ test("fieldError finds a field's message by its path", () => {
   assert.equal(fieldError(undefined, "name"), undefined);
 });
 
+test("the payload carries os only when set", () => {
+  const d = emptyDraft("table");
+  assert.deepEqual(toPayload({ ...d, scope: { ...d.scope, os: " rgos , aruba-instant " } }).scope.os, ["rgos", "aruba-instant"]);
+  assert.equal("os" in toPayload(emptyDraft("table")).scope, false);
+});
+
 test("scopeSummary says where a poller runs", () => {
+  assert.equal(scopeSummary({ os: ["rgos"] }, t), "OS rgos");
   assert.equal(scopeSummary({ vendors: ["MikroTik"] }, t), "Semua MikroTik");
   assert.equal(scopeSummary({ device_ids: [1, 2, 3] }, t), "3 perangkat");
   assert.equal(scopeSummary({}, t), "Belum dipasang");

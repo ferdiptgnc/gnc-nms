@@ -69,7 +69,7 @@ export interface PollerDefinition {
   table?: string; fields: PollerField[]; label?: string; graph?: string[]; count?: boolean; max_rows?: number; feeds_clients?: string;
 }
 export interface PollerScope {
-  all?: boolean; vendors?: string[]; models?: string[]; tags?: string[]; device_ids?: number[]; exclude_tenants?: number[];
+  all?: boolean; vendors?: string[]; models?: string[]; os?: string[]; tags?: string[]; device_ids?: number[]; exclude_tenants?: number[];
 }
 export interface Poller {
   id: number; tenant_id: number | null; key: string; name: string; kind: PollerKind; definition: PollerDefinition;
