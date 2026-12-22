@@ -7,7 +7,9 @@ import (
 	"net"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -332,5 +334,125 @@ func TestCommandHonoursTimeout(t *testing.T) {
 	close(late)
 	if pools, err := conn.Pools(t.Context()); err == nil {
 		t.Fatalf("Pools after a timed-out command = %+v, want an error", pools)
+	}
+}
+
+// writeSentence sends one sentence the way a router does.
+func writeSentence(w proto.Writer, words ...string) error {
+	w.BeginSentence()
+	for _, word := range words {
+		w.WriteWord(word)
+	}
+	return w.EndSentence()
+}
+
+// answerLogin reads /login and accepts it.
+func answerLogin(c net.Conn) (proto.Reader, proto.Writer, bool) {
+	r, w := proto.NewReader(c), proto.NewWriter(c)
+	if _, err := r.ReadSentence(); err != nil {
+		return nil, nil, false
+	}
+	return r, w, writeSentence(w, "!done") == nil
+}
+
+const tooLarge = "Balasan router terlalu besar"
+
+// A length prefix of 4 GiB in the reply to /login, before any pin protects
+// anything, must be refused before the client allocates it.
+func TestDialRefusesHugeWordWithoutAllocating(t *testing.T) {
+	addr := silentListener(t, func(c net.Conn) {
+		if _, err := proto.NewReader(c).ReadSentence(); err != nil { // /login
+			return
+		}
+		c.Write([]byte{0xF0, 0xFF, 0xFF, 0xFF, 0xFF})
+	})
+	cfg := routeros.Config{Addr: addr, User: testUser, Password: testPassword, Plain: true, Timeout: 5 * time.Second}
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := within(t, 2*time.Second, "Dial", func() error {
+		conn, _, err := routeros.Dial(t.Context(), cfg)
+		if err == nil {
+			conn.Close()
+		}
+		return err
+	})
+	runtime.ReadMemStats(&after)
+	if err == nil || !strings.Contains(err.Error(), tooLarge) {
+		t.Fatalf("err = %v, want %q", err, tooLarge)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew >= 16<<20 {
+		t.Fatalf("Dial allocated %d MiB for a hostile reply", grew>>20)
+	}
+}
+
+// One word may hold at most 64 KiB; the connection closes itself after a
+// longer one, as after any other I/O error.
+func TestWordLimit(t *testing.T) {
+	for _, tc := range []struct {
+		size int
+		ok   bool
+	}{{64 << 10, true}, {64<<10 + 1, false}} {
+		t.Run(strconv.Itoa(tc.size), func(t *testing.T) {
+			addr := silentListener(t, func(c net.Conn) {
+				r, w, ok := answerLogin(c)
+				if !ok {
+					return
+				}
+				for {
+					if _, err := r.ReadSentence(); err != nil {
+						return
+					}
+					name := "=name=" + strings.Repeat("a", tc.size-len("=name="))
+					if writeSentence(w, "!re", name, "=ranges=10.0.0.1-10.0.0.2") != nil || writeSentence(w, "!done") != nil {
+						return
+					}
+				}
+			})
+			cfg := routeros.Config{Addr: addr, User: testUser, Password: testPassword, Plain: true, Timeout: 5 * time.Second}
+			conn, _ := mustDial(t, cfg)
+			pools, err := conn.Pools(t.Context())
+			if tc.ok {
+				if err != nil || len(pools) != 1 || len(pools[0].Name) != tc.size-len("=name=") || pools[0].Size != 2 {
+					t.Fatalf("Pools = %d pools, %v", len(pools), err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tooLarge) {
+				t.Fatalf("err = %v, want %q", err, tooLarge)
+			}
+			if err := within(t, time.Second, "Pools after a refused reply", func() error {
+				_, err := conn.Pools(t.Context())
+				return err
+			}); err == nil {
+				t.Fatal("the connection still runs commands after a refused reply")
+			}
+		})
+	}
+}
+
+// One command's reply may hold at most 32 MiB, however it is split into words.
+func TestReplyBudget(t *testing.T) {
+	addr := silentListener(t, func(c net.Conn) {
+		r, w, ok := answerLogin(c)
+		if !ok {
+			return
+		}
+		if _, err := r.ReadSentence(); err != nil {
+			return
+		}
+		word := "=host-name=" + strings.Repeat("a", 60000)
+		for sent := 0; sent <= 33<<20; sent += len(word) {
+			if writeSentence(w, "!re", word) != nil {
+				return
+			}
+		}
+		writeSentence(w, "!done")
+	})
+	cfg := routeros.Config{Addr: addr, User: testUser, Password: testPassword, Plain: true, Timeout: 10 * time.Second}
+	conn, _ := mustDial(t, cfg)
+	leases, err := conn.Leases(t.Context())
+	if err == nil || !strings.Contains(err.Error(), tooLarge) {
+		t.Fatalf("Leases = %d leases, %v; want %q", len(leases), err, tooLarge)
 	}
 }

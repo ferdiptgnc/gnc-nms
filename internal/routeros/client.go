@@ -41,6 +41,7 @@ type Config struct {
 // Conn is a logged-in router connection that can only read leases and pools.
 type Conn struct {
 	nc      net.Conn
+	lc      *limitedConn // nc as the library reads it
 	client  *routeros.Client
 	timeout time.Duration
 	mu      sync.Mutex // one command at a time: they share nc's deadline
@@ -86,8 +87,10 @@ func Dial(ctx context.Context, cfg Config) (*Conn, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("routeros: connect %s: %w", cfg.Addr, err)
 	}
-	client, err := routeros.NewClient(nc)
+	lc := limitReplies(nc, maxWord, maxReply)
+	client, err := routeros.NewClient(lc)
 	if err == nil {
+		lc.Reset()
 		stop := bound(ctx, nc)
 		err = client.LoginContext(ctx, cfg.User, cfg.Password)
 		stop()
@@ -96,7 +99,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, string, error) {
 		nc.Close()
 		return nil, "", fmt.Errorf("routeros: login %s: %w", cfg.Addr, err)
 	}
-	return &Conn{nc: nc, client: client, timeout: timeout}, fp, nil
+	return &Conn{nc: nc, lc: lc, client: client, timeout: timeout}, fp, nil
 }
 
 // bound makes blocking I/O on nc give up when ctx ends: at its deadline, or
@@ -190,13 +193,15 @@ func (c *Conn) PoolsUsed(ctx context.Context) (map[string]int, error) {
 func (c *Conn) Close() error { return c.client.Close() }
 
 // rows runs one print command within the timeout and returns its rows.
-// After an I/O error, a timeout included, the rest of that reply may still
-// arrive, so the connection is closed and later commands fail.
+// After an I/O error, a timeout or a reply over the limits included, the rest
+// of that reply may still arrive, so the connection is closed and later
+// commands fail.
 func (c *Conn) rows(ctx context.Context, cmd string) ([]map[string]string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	c.lc.Reset()
 	stop := bound(ctx, c.nc)
 	reply, err := c.client.RunContext(ctx, cmd)
 	stop()
