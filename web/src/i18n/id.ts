@@ -222,6 +222,7 @@ export const id = {
   "ru.edit": "Ubah aturan",
   "ru.kind": "Kondisi",
   "ru.threshold": "Batas",
+  "ru.thresholdPct": "Batas terpakai (%)",
   "ru.for": "Bertahan selama (detik)",
   "ru.forHelp": "Alert dikirim hanya jika kondisi bertahan selama ini. 0 = langsung.",
   "ru.severity": "Tingkat",
@@ -253,6 +254,7 @@ export const id = {
   "kind.icmp_loss": "Packet loss di atas (%)",
   "kind.icmp_rtt_high": "Latensi di atas (ms)",
   "kind.poller_value": "Nilai poller",
+  "kind.dhcp_pool_usage": "Pool DHCP penuh",
 
   "ch.title": "Kanal notifikasi",
   "ch.add": "Tambah kanal",

@@ -241,6 +241,11 @@ export function ruleCondition(p: RuleParams): string {
   return `${p.field ?? ""} ${p.op ?? ""} ${p.value ? p.value : p.threshold}`;
 }
 
+/** thresholdDefault is the threshold the rule form starts with when a kind is chosen. */
+export function thresholdDefault(kind: string, current: number): number {
+  return kind === "dhcp_pool_usage" ? 90 : current;
+}
+
 /** templateCondition adds how long a ready-made rule's test must hold, e.g. "status == down, selama 120 detik". */
 export function templateCondition(tpl: RuleTemplate, t?: T): string {
   const s = ruleCondition(tpl.params);

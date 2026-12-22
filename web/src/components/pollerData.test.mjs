@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { LIMITS, emptyDraft, emptyField, fieldError, fromPoller, hideField, metricItems, pollerAccess, pollerSource, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, templateCondition, toPayload } from "./pollerData.ts";
+import { LIMITS, emptyDraft, emptyField, fieldError, fromPoller, hideField, metricItems, pollerAccess, pollerSource, prefillDraft, ruleCondition, ruleFields, ruleOps, scopeSummary, templateCondition, thresholdDefault, toPayload } from "./pollerData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -233,4 +233,9 @@ test("a scalar keeps its OID when a field still carries an index from table mode
   const f = toPayload(d).definition.fields[0];
   assert.equal(f.oid, ".1.3.6.1.2.1.1.3.0");
   assert.ok(!("index" in f));
+});
+
+test("choosing the DHCP pool kind starts the threshold at 90", () => {
+  assert.equal(thresholdDefault("dhcp_pool_usage", 80), 90);
+  assert.equal(thresholdDefault("cpu_high", 80), 80);
 });

@@ -36,10 +36,11 @@ type cachedRules struct {
 	at    time.Time
 }
 
-// Engine evaluates rules. HandleOutcome and HandleCustom are safe for
-// concurrent use across devices (neither scheduler runs one device twice at
-// once); for one device they touch disjoint rules, poller_value rules being
-// HandleCustom's alone.
+// Engine evaluates rules. HandleOutcome, HandleCustom and HandlePools are
+// safe for concurrent use across devices (no scheduler or collector runs one
+// device twice at once); for one device they touch disjoint rules,
+// poller_value rules being HandleCustom's alone and dhcp_pool_usage rules
+// HandlePools' alone.
 type Engine struct {
 	st   *store.Store
 	send SendFunc

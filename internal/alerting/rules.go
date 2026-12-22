@@ -25,11 +25,12 @@ const (
 	KindICMPLoss    = "icmp_loss"
 	KindICMPRTTHigh = "icmp_rtt_high"
 	KindPollerValue = "poller_value"
+	KindDHCPPool    = "dhcp_pool_usage"
 )
 
 // Kinds lists every supported rule kind.
 var Kinds = []string{KindDeviceDown, KindPortDown, KindCPUHigh, KindMemHigh, KindTempHigh,
-	KindIfUtilHigh, KindIfErrors, KindICMPLoss, KindICMPRTTHigh, KindPollerValue}
+	KindIfUtilHigh, KindIfErrors, KindICMPLoss, KindICMPRTTHigh, KindPollerValue, KindDHCPPool}
 
 // pollerOps are the comparisons a poller_value rule may use.
 var pollerOps = []string{">", "<", ">=", "<=", "==", "!="}
@@ -49,6 +50,9 @@ func Validate(r store.Rule) error {
 	}
 	if r.Params.ForSeconds < 0 || r.Params.ForSeconds > 86400 {
 		return errors.New("for_seconds harus 0..86400")
+	}
+	if r.Kind == KindDHCPPool && (r.Params.Threshold <= 0 || r.Params.Threshold > 100) {
+		return errors.New("threshold harus 1–100 untuk pool DHCP")
 	}
 	if needsThreshold(r.Kind) && r.Params.Threshold <= 0 {
 		return errors.New("threshold harus lebih dari 0")
@@ -164,6 +168,9 @@ func evaluate(r store.Rule, o poller.Outcome, prev *poller.Result) (checks []che
 			detail: fmt.Sprintf("Latensi ICMP %.1f ms (batas %s ms%s)", res.RTTms, fmtNum(th), forText(r.Params))}}, false
 
 	case KindPollerValue: // custom poller results arrive through HandleCustom
+		return nil, true
+
+	case KindDHCPPool: // pool usage arrives through HandlePools
 		return nil, true
 
 	case KindICMPLoss:

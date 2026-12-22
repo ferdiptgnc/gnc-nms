@@ -44,6 +44,7 @@ var kindLabel = map[string]string{
 	KindICMPLoss:    "PACKET LOSS",
 	KindICMPRTTHigh: "LATENSI TINGGI",
 	KindPollerValue: "NILAI POLLER",
+	KindDHCPPool:    "Pool DHCP penuh",
 }
 
 func severityIcon(sev string) string {

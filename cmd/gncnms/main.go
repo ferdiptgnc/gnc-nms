@@ -158,7 +158,9 @@ func server(ctx context.Context, log *slog.Logger) error {
 			}})
 		}
 	}
-	collector := &clients.Collector{Store: st, Writer: vm, Dial: clients.DialRouterOS, Log: log}
+	collector := &clients.Collector{Store: st, Writer: vm, Dial: clients.DialRouterOS, Log: log,
+		OnPools: func(o clients.PoolOutcome) { engine.HandlePools(ctx, o) },
+		OnPass:  func(eligible map[int64]bool) { engine.ReconcilePools(ctx, eligible, time.Now()) }}
 	runner := &discovery.Runner{Store: st, Probe: discovery.SNMPProbe(161, 2*time.Second), Log: log}
 
 	srv := &api.Server{

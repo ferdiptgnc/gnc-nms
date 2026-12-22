@@ -222,6 +222,7 @@ export const en = {
   "ru.edit": "Edit rule",
   "ru.kind": "Condition",
   "ru.threshold": "Threshold",
+  "ru.thresholdPct": "Used limit (%)",
   "ru.for": "Must last (seconds)",
   "ru.forHelp": "Only alert when the condition lasts this long. 0 = immediately.",
   "ru.severity": "Severity",
@@ -253,6 +254,7 @@ export const en = {
   "kind.icmp_loss": "Packet loss above (%)",
   "kind.icmp_rtt_high": "Latency above (ms)",
   "kind.poller_value": "Poller value",
+  "kind.dhcp_pool_usage": "DHCP pool full",
 
   "ch.title": "Notification channels",
   "ch.add": "Add channel",

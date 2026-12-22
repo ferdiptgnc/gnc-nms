@@ -3,11 +3,11 @@ import { api, qs, type DevicePoller, type Rule, type Severity } from "../api";
 import { useAsync } from "../hooks";
 import { canEditTenant, useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
-import { ruleCondition, ruleFields, ruleOps } from "../components/pollerData";
+import { ruleCondition, ruleFields, ruleOps, thresholdDefault } from "../components/pollerData";
 import { RuleTemplates } from "../components/RuleTemplates";
 import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, SevBadge, TenantSelect, errText, useToast } from "../components/ui";
 
-const KINDS = ["device_down", "port_down", "cpu_high", "mem_high", "temp_high", "if_util_high", "if_errors", "icmp_loss", "icmp_rtt_high", "poller_value"];
+const KINDS = ["device_down", "port_down", "cpu_high", "mem_high", "temp_high", "if_util_high", "if_errors", "icmp_loss", "icmp_rtt_high", "poller_value", "dhcp_pool_usage"];
 const NO_THRESHOLD = new Set(["device_down", "port_down"]);
 
 type Draft = {
@@ -88,7 +88,7 @@ export function Rules() {
                     </td>
                     {showTenant && <td>{tenantName(r.tenant_id)}</td>}
                     <td>{t(`kind.${r.kind}` as Key)}</td>
-                    <td className={r.kind === "poller_value" ? "r mono" : "r num"}>{r.kind === "poller_value" ? ruleCondition(r.params) : NO_THRESHOLD.has(r.kind) ? "—" : r.params.threshold}</td>
+                    <td className={r.kind === "poller_value" ? "r mono" : "r num"}>{r.kind === "poller_value" ? ruleCondition(r.params) : NO_THRESHOLD.has(r.kind) ? "—" : r.kind === "dhcp_pool_usage" ? `${r.params.threshold}%` : r.params.threshold}</td>
                     <td className="r num">{r.params.for_seconds ? `${r.params.for_seconds} s` : "—"}</td>
                     <td>
                       <SevBadge sev={r.severity} />
@@ -162,6 +162,7 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
   const [err, setErr] = useState<unknown>(null);
   const set = <K extends keyof Draft>(k: K, x: Draft[K]) => setV((o) => ({ ...o, [k]: x }));
   const pollerRule = v.kind === "poller_value";
+  const poolRule = v.kind === "dhcp_pool_usage";
   const available = useAsync(
     () => (pollerRule && v.tenant_id ? api.get<DevicePoller[]>(`/pollers/available${qs({ tenant: v.tenant_id })}`) : Promise.resolve([])),
     [pollerRule, v.tenant_id],
@@ -209,7 +210,7 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
           </Field>
           <Field label={t("ru.kind")}>
             {(id) => (
-              <select id={id} value={v.kind} onChange={(e) => set("kind", e.target.value)}>
+              <select id={id} value={v.kind} onChange={(e) => setV((o) => ({ ...o, kind: e.target.value, threshold: thresholdDefault(e.target.value, o.threshold) }))}>
                 {KINDS.map((k) => (
                   <option key={k} value={k}>
                     {t(`kind.${k}` as Key)}
@@ -295,8 +296,8 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
             </>
           )}
           {!NO_THRESHOLD.has(v.kind) && !pollerRule && (
-            <Field label={t("ru.threshold")}>
-              {(id) => <input id={id} type="number" min={0} step="any" required value={v.threshold} onChange={(e) => set("threshold", Number(e.target.value))} />}
+            <Field label={t(poolRule ? "ru.thresholdPct" : "ru.threshold")}>
+              {(id) => <input id={id} type="number" min={poolRule ? 1 : 0} max={poolRule ? 100 : undefined} step="any" required value={v.threshold} onChange={(e) => set("threshold", Number(e.target.value))} />}
             </Field>
           )}
           <Field label={t("ru.for")} help={t("ru.forHelp")}>
