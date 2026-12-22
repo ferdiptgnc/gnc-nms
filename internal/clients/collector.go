@@ -171,16 +171,24 @@ func (c *Collector) collectAndLog(ctx context.Context, d store.Device) error {
 
 // CollectDevice reads one device's leases and pools and stores them. A failed
 // read is recorded on the source and leaves the stored clients as they were.
+// Only d.ID is trusted: the record is read again once the device is free, and
+// nothing is done if it is gone or no longer eligible.
 func (c *Collector) CollectDevice(ctx context.Context, d store.Device) error {
-	if d.APICredentialID == nil {
-		return errors.New("perangkat tidak punya kredensial API")
-	}
 	m, _ := c.busy.LoadOrStore(d.ID, &sync.Mutex{})
 	mu := m.(*sync.Mutex)
 	mu.Lock()
 	defer mu.Unlock()
-	if err := ctx.Err(); err != nil {
+	// Read only now: while waiting for the lock the pin may have been set or
+	// reset, or the IP or credential edited.
+	d, err := c.Store.Devices.ByID(ctx, d.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
 		return err
+	}
+	if !hasAPI(d) || !answers(d) {
+		return nil
 	}
 
 	cred, err := c.Store.APICredentials.Reveal(ctx, *d.APICredentialID)
@@ -254,14 +262,16 @@ func (c *Collector) read(ctx context.Context, d store.Device, cred store.APICred
 			"tenant": strconv.FormatInt(d.TenantID, 10), "device": strconv.FormatInt(d.ID, 10), "pool": u.Name,
 		}})
 	}
+	// A metrics store failure is ours, not the router's: it is only logged.
 	if len(samples) > 0 {
-		err = c.Writer.Write(ctx, samples)
+		if err := c.Writer.Write(ctx, samples); err != nil && ctx.Err() == nil {
+			c.log().Warn("clients: write samples", "device", d.ID, "err", err)
+		}
 	}
-	// Alerts do not depend on the metrics store: report the pools either way.
 	if c.OnPools != nil {
 		c.OnPools(PoolOutcome{Device: d, Pools: usage, At: at})
 	}
-	return err
+	return nil
 }
 
 // seenLeases keeps the bound leases that have a usable MAC.

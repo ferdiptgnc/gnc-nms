@@ -38,13 +38,14 @@ func (f *fakeRouter) Close() error { return nil }
 type memWriter struct {
 	mu      sync.Mutex
 	samples []metrics.Sample
+	err     error
 }
 
 func (w *memWriter) Write(_ context.Context, s []metrics.Sample) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.samples = append(w.samples, s...)
-	return nil
+	return w.err
 }
 
 var now = time.Date(2026, 12, 22, 8, 0, 0, 0, time.UTC)
@@ -297,6 +298,81 @@ func TestCollectPoolFailureIsRecorded(t *testing.T) {
 	s := e.sources(t)
 	if len(s) != 1 || s[0].LastError != e.router.poolsErr.Error() || s[0].LastOKAt == nil || e.count(t, "connected") != 1 {
 		t.Fatalf("sources = %+v", s)
+	}
+}
+
+// The copy a pass loaded may be old by the time the device is free: pin, IP and
+// credential must come from the database.
+func TestCollectUsesCurrentDeviceRecord(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	old := e.dev // pin "", 10.0.0.1, credential "api"
+	other := e.credential(t, "baru", store.TLSPinned)
+	d := old
+	d.IP, d.APICredentialID = "10.0.0.9", &other.ID
+	if _, err := e.st.Devices.Update(ctx, e.scope(), d); err != nil {
+		t.Fatal(err)
+	}
+	pin := strings.Repeat("b", 64)
+	if err := e.st.Devices.SetAPIPin(ctx, old.ID, pin); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.c.CollectDevice(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := e.dials[0]; cfg.Pin != pin || cfg.Addr != "10.0.0.9:8729" || cfg.User != "nms-baru" {
+		t.Fatalf("cfg = %+v", cfg)
+	}
+}
+
+func TestCollectSkipsDeviceNoLongerEligible(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	gone := e.device(t, "10.0.0.2", &e.cred.ID, status.Up, false)
+	if err := e.st.Devices.Delete(ctx, e.scope(), gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	down := e.device(t, "10.0.0.3", &e.cred.ID, status.Up, false)
+	if err := e.st.Devices.SaveStatus(ctx, down.ID, store.StatusUpdate{Status: status.Down, PolledAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	disabled := e.device(t, "10.0.0.4", &e.cred.ID, status.Up, false)
+	d := disabled
+	d.Disabled = true
+	if _, err := e.st.Devices.Update(ctx, e.scope(), d); err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []store.Device{gone, down, disabled} {
+		if err := e.c.CollectDevice(ctx, old); err != nil {
+			t.Fatalf("CollectDevice(%s) = %v", old.IP, err)
+		}
+	}
+	if len(e.dials) != 0 {
+		t.Fatalf("dialled: %+v", e.dials)
+	}
+}
+
+// A metrics store failure is ours, not the router's: it is not recorded on the
+// source.
+func TestCollectWriteFailureIsNotASourceError(t *testing.T) {
+	e := newEnv(t)
+	e.router.leases = []routeros.Lease{lease("3C:22:FB:1A:2B:3C")}
+	e.router.pools = []routeros.Pool{{Name: "pool-tamu", Size: 11}}
+	e.w.err = errors.New("victoriametrics: 503")
+	var logged strings.Builder
+	e.c.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	called := 0
+	e.c.OnPools = func(PoolOutcome) { called++ }
+	e.collect(t)
+	s := e.sources(t)
+	if len(s) != 1 || s[0].LastError != "" || s[0].LastOKAt == nil || !s[0].LastOKAt.Equal(now) {
+		t.Fatalf("sources = %+v", s)
+	}
+	if e.count(t, "connected") != 1 || called != 1 {
+		t.Fatalf("connected=%d OnPools=%d", e.count(t, "connected"), called)
+	}
+	if !strings.Contains(logged.String(), "level=WARN") || !strings.Contains(logged.String(), "victoriametrics: 503") {
+		t.Fatalf("log = %q", logged.String())
 	}
 }
 
