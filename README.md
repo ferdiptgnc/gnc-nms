@@ -126,7 +126,20 @@ terpisah dengan `gncnms migrate`.
 
 Daftar lease DHCP dan pemakaian pool dibaca dari router MikroTik lewat RouterOS
 API, tiap 5 menit, hanya untuk perangkat yang diberi kredensial RouterOS API.
-GNC NMS hanya menjalankan perintah baca (lease, pool, pool terpakai).
+GNC NMS hanya menjalankan perintah baca (lease, pool, pool terpakai). Tab Klien
+di halaman perangkat menampilkan pemakaian tiap pool ("10 dari 11 alamat",
+90.9%) di atas tabel klien; batangnya menjadi kuning mulai 90%.
+
+Batas balasan router: satu kata paling besar 64 KiB dan satu perintah paling
+banyak 32 MiB; balasan yang lebih besar ditolak dengan "Balasan router terlalu
+besar" dan koneksinya ditutup. Dari satu pengambilan disimpan paling banyak
+20 000 klien (sisanya diabaikan dan klien yang tidak terbaca tidak dianggap
+putus) dan 256 pool per perangkat.
+
+Bila data klien tidak diperbarui lebih dari 15 menit tanpa ada pengambilan
+yang gagal (misalnya kredensial dilepas, perangkat dinonaktifkan atau tak
+terjangkau), tab Klien menulis "data terakhir … Belum diperbarui sejak itu."
+dan baris yang masih terhubung ditandai "data lama" dengan lampu abu-abu.
 
 Siapkan tiap router sekali:
 
@@ -151,7 +164,14 @@ disimpan pada koneksi berikutnya.
 
 **Mode plain** (port 8728) mengirim sandi tanpa enkripsi. **Hanya untuk jalur
 VPN.** Mode ini hanya dipakai bila dipilih, dan perlu `/ip service` `api` yang
-aktif sebagai ganti `api-ssl`.
+aktif sebagai ganti `api-ssl`:
+
+```routeros
+/ip service set api address=<IP-server-GNC>/32 disabled=no
+```
+
+Mode plain tidak memakai sertifikat, jadi form perangkat menulis "Mode plain:
+tanpa sertifikat, tanpa pin." dan tidak menampilkan "Reset pin".
 
 Sebelum rilis, periksa di satu router v6 dan satu router v7 asli (belum bisa
 diuji dari lingkungan build):

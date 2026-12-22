@@ -187,8 +187,17 @@ status on their label.
   each with its count and only sources that have rows; the "tampilkan yang
   sudah putus" checkbox) over a plain table: status (up or hollow LED with
   "terhubung" or "putus"), name or user, IP and MAC in mono, source, expiry
-  and last seen. A source whose last fetch failed adds one line in the down
-  colour above the table with the time of its last data.
+  and last seen. A connected row whose last sighting is older than 15 minutes
+  shows the unreachable LED (off, grey ring) with "data lama" instead; a
+  disconnected row whose lease has not run out shows "—" as its expiry. A
+  source whose last fetch failed adds one line in the down colour above the
+  table with the time of its last data; a source not refreshed for 15 minutes
+  without failing adds one in the warning text colour ("Belum diperbarui
+  sejak itu."). The date is left out for data from today (WIB). When the
+  device has DHCP pools, a compact "Pool DHCP" block sits above the table:
+  one row per pool with its name in mono, "{used} dari {size} alamat" and the
+  port-utilisation meter with the share to one decimal ("90.9%"), amber from
+  90%.
 - **Cari klien page:** the same filters as a search form with a source select
   and a primary "Cari" button. Nothing is sent while typing, because staff
   searches are audited, and the subtitle says so to staff. Results reuse the
@@ -288,3 +297,5 @@ Known gaps, accepted for now:
   panel and the neutral tag added; radios share the checkbox size.
 - 2026-12-22: active clients (stage 1c): the Klien tab, the Cari klien page
   and the credential kind picker added.
+- 2026-12-22: Klien tab: "Pool DHCP" block, "data lama" rows and the
+  not-refreshed line; plain-mode devices say they have no pin.
