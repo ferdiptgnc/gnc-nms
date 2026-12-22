@@ -1,0 +1,336 @@
+package routeros_test
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"net"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-routeros/routeros/v3/proto"
+
+	"gncnms/internal/routeros"
+	"gncnms/internal/routeros/routerostest"
+)
+
+const (
+	testUser     = "gnc-nms"
+	testPassword = "rahasia-123"
+)
+
+func startFake(t *testing.T, opts routerostest.Options) *routerostest.Server {
+	t.Helper()
+	opts.User, opts.Password = testUser, testPassword
+	srv, err := routerostest.Start(opts)
+	if err != nil {
+		t.Fatalf("start fake router: %v", err)
+	}
+	t.Cleanup(func() { srv.Close() })
+	return srv
+}
+
+func configFor(srv *routerostest.Server) routeros.Config {
+	return routeros.Config{Addr: srv.Addr(), User: testUser, Password: testPassword, Timeout: 5 * time.Second}
+}
+
+func mustDial(t *testing.T, cfg routeros.Config) (*routeros.Conn, string) {
+	t.Helper()
+	conn, fp, err := routeros.Dial(t.Context(), cfg)
+	if err != nil {
+		t.Fatalf("Dial: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn, fp
+}
+
+// silentListener accepts TCP connections and holds them open; serve, when
+// not nil, runs on each accepted connection.
+func silentListener(t *testing.T, serve func(net.Conn)) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var held []net.Conn
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			held = append(held, c)
+			mu.Unlock()
+			if serve != nil {
+				go serve(c)
+			}
+		}
+	}()
+	t.Cleanup(func() {
+		ln.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range held {
+			c.Close()
+		}
+	})
+	return ln.Addr().String()
+}
+
+// within fails the test unless fn returns within limit, and returns fn's error.
+func within(t *testing.T, limit time.Duration, what string, fn func() error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		if elapsed := time.Since(start); elapsed >= limit {
+			t.Fatalf("%s took %v, want under %v", what, elapsed, limit)
+		}
+		return err
+	case <-time.After(limit):
+		t.Fatalf("%s did not return within %v", what, limit)
+		return nil
+	}
+}
+
+var lowerHex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func TestDialPinsFirstCertificate(t *testing.T) {
+	srv := startFake(t, routerostest.Options{})
+
+	_, fp := mustDial(t, configFor(srv))
+	if fp != srv.Fingerprint() {
+		t.Fatalf("fingerprint = %q, want the router's %q", fp, srv.Fingerprint())
+	}
+	if !lowerHex64.MatchString(fp) {
+		t.Fatalf("fingerprint %q is not 64 lowercase hex characters", fp)
+	}
+
+	cfg := configFor(srv)
+	cfg.Pin = fp
+	if _, again := mustDial(t, cfg); again != fp {
+		t.Fatalf("pinned dial fingerprint = %q, want %q", again, fp)
+	}
+}
+
+func TestDialRejectsChangedCertificate(t *testing.T) {
+	srv := startFake(t, routerostest.Options{})
+	old := srv.Fingerprint()
+	if err := srv.RotateCert(); err != nil {
+		t.Fatalf("RotateCert: %v", err)
+	}
+	if srv.Fingerprint() == old {
+		t.Fatal("RotateCert kept the same certificate")
+	}
+	before := len(srv.Commands())
+
+	cfg := configFor(srv)
+	cfg.Pin = old
+	conn, fp, err := routeros.Dial(t.Context(), cfg)
+	if err == nil {
+		conn.Close()
+		t.Fatal("Dial succeeded against a changed certificate")
+	}
+	if !errors.Is(err, routeros.ErrCertChanged) {
+		t.Fatalf("err = %v, want ErrCertChanged", err)
+	}
+	if !strings.Contains(err.Error(), "Sertifikat router berubah") {
+		t.Fatalf("err text %q lacks %q", err.Error(), "Sertifikat router berubah")
+	}
+	if fp != "" {
+		t.Fatalf("fingerprint = %q on a rejected dial, want empty", fp)
+	}
+	if slices.Contains(srv.Commands()[before:], "/login") {
+		t.Fatal("the client sent /login (and so the password) to a router with a changed certificate")
+	}
+}
+
+func TestPlainOnlyWhenChosen(t *testing.T) {
+	plain := startFake(t, routerostest.Options{Plain: true})
+	if plain.Fingerprint() != "" {
+		t.Fatalf("plain router fingerprint = %q, want empty", plain.Fingerprint())
+	}
+	cfg := configFor(plain)
+	if conn, _, err := routeros.Dial(t.Context(), cfg); err == nil {
+		conn.Close()
+		t.Fatal("Dial without Plain succeeded against a plain router")
+	}
+	cfg.Plain = true
+	if _, fp := mustDial(t, cfg); fp != "" {
+		t.Fatalf("plain dial fingerprint = %q, want empty", fp)
+	}
+
+	secure := startFake(t, routerostest.Options{})
+	if _, fp := mustDial(t, configFor(secure)); fp == "" {
+		t.Fatal("TLS dial returned no fingerprint")
+	}
+}
+
+func TestOnlyThreeReadCommands(t *testing.T) {
+	typ := reflect.TypeFor[*routeros.Conn]()
+	var methods []string
+	for i := range typ.NumMethod() {
+		methods = append(methods, typ.Method(i).Name)
+	}
+	if want := []string{"Close", "Leases", "Pools", "PoolsUsed"}; !slices.Equal(methods, want) {
+		t.Fatalf("exported methods of *Conn = %v, want %v", methods, want)
+	}
+
+	srv := startFake(t, routerostest.Options{})
+	conn, _ := mustDial(t, configFor(srv))
+	if _, err := conn.Leases(t.Context()); err != nil {
+		t.Fatalf("Leases: %v", err)
+	}
+	if _, err := conn.Pools(t.Context()); err != nil {
+		t.Fatalf("Pools: %v", err)
+	}
+	if _, err := conn.PoolsUsed(t.Context()); err != nil {
+		t.Fatalf("PoolsUsed: %v", err)
+	}
+	want := []string{"/login", "/ip/dhcp-server/lease/print", "/ip/pool/print", "/ip/pool/used/print"}
+	if got := srv.Commands(); !slices.Equal(got, want) {
+		t.Fatalf("commands = %q, want %q", got, want)
+	}
+}
+
+func TestLeaseFieldFallbacks(t *testing.T) {
+	srv := startFake(t, routerostest.Options{Leases: []map[string]string{
+		{
+			"active-address": "10.10.1.23", "address": "10.10.1.200",
+			"active-mac-address": "3C:22:FB:1A:2B:3C", "mac-address": "00:00:00:00:00:01",
+			"host-name": "laptop-keuangan", "status": "bound", "expires-after": "6h12m", "server": "dhcp1",
+		},
+		{"address": "10.10.1.88", "mac-address": "5C:CF:7F:00:00:01", "comment": "hp-tamu", "status": "waiting"},
+	}})
+	conn, _ := mustDial(t, configFor(srv))
+
+	got, err := conn.Leases(t.Context())
+	if err != nil {
+		t.Fatalf("Leases: %v", err)
+	}
+	want := []routeros.Lease{
+		{IP: "10.10.1.23", MAC: "3C:22:FB:1A:2B:3C", Name: "laptop-keuangan", Status: "bound", Server: "dhcp1", ExpiresAfter: 6*time.Hour + 12*time.Minute},
+		{IP: "10.10.1.88", MAC: "5C:CF:7F:00:00:01", Name: "hp-tamu", Status: "waiting"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("leases =\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestPoolsAndUsed(t *testing.T) {
+	var used []map[string]string
+	for i := range 10 {
+		used = append(used, map[string]string{"pool": "pool-tamu", "address": fmt.Sprintf("10.20.0.%d", 10+i)})
+	}
+	for i := range 4 {
+		used = append(used, map[string]string{"pool": "pool-kantor", "address": fmt.Sprintf("10.30.0.%d", 10+i)})
+	}
+	srv := startFake(t, routerostest.Options{
+		Pools: []map[string]string{{"name": "pool-tamu", "ranges": "10.20.0.10-10.20.0.20"}},
+		Used:  used,
+	})
+	conn, _ := mustDial(t, configFor(srv))
+
+	pools, err := conn.Pools(t.Context())
+	if err != nil {
+		t.Fatalf("Pools: %v", err)
+	}
+	if want := []routeros.Pool{{Name: "pool-tamu", Size: 11}}; !slices.Equal(pools, want) {
+		t.Fatalf("pools = %+v, want %+v", pools, want)
+	}
+	counts, err := conn.PoolsUsed(t.Context())
+	if err != nil {
+		t.Fatalf("PoolsUsed: %v", err)
+	}
+	if want := map[string]int{"pool-tamu": 10, "pool-kantor": 4}; !maps.Equal(counts, want) {
+		t.Fatalf("used = %v, want %v", counts, want)
+	}
+}
+
+func TestWrongPasswordIsNotCertError(t *testing.T) {
+	srv := startFake(t, routerostest.Options{})
+	cfg := configFor(srv)
+	cfg.Password = "bukan-sandinya"
+	conn, _, err := routeros.Dial(t.Context(), cfg)
+	if err == nil {
+		conn.Close()
+		t.Fatal("Dial succeeded with a wrong password")
+	}
+	if errors.Is(err, routeros.ErrCertChanged) {
+		t.Fatalf("wrong password reported as a certificate change: %v", err)
+	}
+}
+
+func TestDialHonoursTimeout(t *testing.T) {
+	addr := silentListener(t, nil)
+	for _, plain := range []bool{false, true} {
+		t.Run(fmt.Sprintf("plain=%v", plain), func(t *testing.T) {
+			cfg := routeros.Config{Addr: addr, User: testUser, Password: testPassword, Plain: plain, Timeout: 300 * time.Millisecond}
+			err := within(t, 2*time.Second, "Dial", func() error {
+				conn, _, err := routeros.Dial(t.Context(), cfg)
+				if err == nil {
+					conn.Close()
+				}
+				return err
+			})
+			if err == nil {
+				t.Fatal("Dial succeeded against a router that never answers")
+			}
+		})
+	}
+}
+
+func TestCommandHonoursTimeout(t *testing.T) {
+	// The router accepts the login, then answers the next command only
+	// after the client has given up on it.
+	late := make(chan struct{})
+	addr := silentListener(t, func(c net.Conn) {
+		r, w := proto.NewReader(c), proto.NewWriter(c)
+		if _, err := r.ReadSentence(); err != nil { // /login
+			return
+		}
+		w.BeginSentence()
+		w.WriteWord("!done")
+		if w.EndSentence() != nil {
+			return
+		}
+		if _, err := r.ReadSentence(); err != nil {
+			return
+		}
+		<-late
+		w.BeginSentence()
+		w.WriteWord("!re")
+		w.WriteWord("=name=stale")
+		w.WriteWord("=ranges=10.0.0.1")
+		w.EndSentence()
+		w.BeginSentence()
+		w.WriteWord("!done")
+		w.EndSentence()
+	})
+	cfg := routeros.Config{Addr: addr, User: testUser, Password: testPassword, Plain: true, Timeout: 300 * time.Millisecond}
+	conn, _ := mustDial(t, cfg)
+
+	err := within(t, 2*time.Second, "Leases", func() error {
+		_, err := conn.Leases(t.Context())
+		return err
+	})
+	if err == nil {
+		t.Fatal("Leases succeeded against a router that never answers")
+	}
+
+	// The reply to the abandoned command arrives now; the next command must
+	// not mistake it for its own.
+	close(late)
+	if pools, err := conn.Pools(t.Context()); err == nil {
+		t.Fatalf("Pools after a timed-out command = %+v, want an error", pools)
+	}
+}
