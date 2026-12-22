@@ -79,9 +79,7 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 	if s.PollNow != nil {
 		go func() { _ = s.PollNow(context.Background(), out.ID) }()
 	}
-	if out.APICredentialID != nil {
-		s.collect(out.ID)
-	}
+	s.collect(out)
 	writeJSON(w, http.StatusCreated, out)
 }
 
@@ -115,6 +113,8 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	// decode writes through in's pointers, which cur shares.
+	oldIP, oldCred := cur.IP, idOf(cur.APICredentialID)
 	in := cur
 	if !decode(w, r, &in) {
 		return
@@ -129,16 +129,27 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, out.TenantID, "device.update", target("device", out.ID, out.IP))
-	if out.APICredentialID != nil {
-		s.collect(out.ID)
+	// Only a new way to reach the router is worth a collection now; other
+	// edits wait for the next pass.
+	if out.IP != oldIP || idOf(out.APICredentialID) != oldCred {
+		s.collect(out)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-// collect starts a RouterOS API collection in the background.
-func (s *Server) collect(id int64) {
-	if s.CollectNow != nil {
-		go func() { _ = s.CollectNow(context.Background(), id) }()
+// idOf is *id, or 0 for none.
+func idOf(id *int64) int64 {
+	if id == nil {
+		return 0
+	}
+	return *id
+}
+
+// collect starts a RouterOS API collection of d in the background, when d
+// has a credential to collect with.
+func (s *Server) collect(d store.Device) {
+	if s.CollectNow != nil && d.APICredentialID != nil {
+		go func() { _ = s.CollectNow(context.Background(), d.ID) }()
 	}
 }
 
@@ -158,12 +169,12 @@ func (s *Server) resetAPIPin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, d.TenantID, "device.api_pin_reset", target("device", d.ID, d.Hostname))
-	s.collect(d.ID)
 	out, err := s.Store.Devices.Get(r.Context(), p.Scope, d.ID)
 	if err != nil {
 		s.storeFail(w, err)
 		return
 	}
+	s.collect(out)
 	writeJSON(w, http.StatusOK, out)
 }
 

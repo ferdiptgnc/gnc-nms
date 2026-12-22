@@ -3,10 +3,12 @@ package clients
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -422,5 +424,265 @@ func TestCollectorRunPassesAtStartAndStops(t *testing.T) {
 			t.Fatal("timed out")
 		}
 		cancel()
+	}
+}
+
+func macN(i int) string { return fmt.Sprintf("02:00:00:%02x:%02x:%02x", i>>16&0xff, i>>8&0xff, i&0xff) }
+
+// A router may list any number of leases: the first maxLeases are kept, and
+// as the list is cut short, clients not in it keep their state.
+func TestCollectCapsLeases(t *testing.T) {
+	e := newEnv(t)
+	e.router.leases = []routeros.Lease{lease("3C:22:FB:1A:2B:3C")}
+	e.collect(t)
+	var logged strings.Builder
+	e.c.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	e.router.leases = nil
+	for i := range 20001 {
+		e.router.leases = append(e.router.leases, lease(macN(i)))
+	}
+	e.collect(t)
+	if n := e.count(t, "connected AND mac LIKE '02:%'"); n != 20000 {
+		t.Fatalf("%d rows kept, want 20000", n)
+	}
+	if n := e.count(t, "mac='"+macN(20000)+"'"); n != 0 {
+		t.Fatal("the lease after the cap was stored")
+	}
+	if n := e.count(t, "connected AND mac='3c:22:fb:1a:2b:3c'"); n != 1 {
+		t.Fatal("a client missing from a cut-short list was disconnected")
+	}
+	if !strings.Contains(logged.String(), "level=WARN") || !strings.Contains(logged.String(), "20001") {
+		t.Fatalf("log = %q", logged.String())
+	}
+}
+
+// At most maxPools pools per device are measured, in router order.
+func TestCollectCapsPools(t *testing.T) {
+	e := newEnv(t)
+	var logged strings.Builder
+	e.c.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	e.router.pools = []routeros.Pool{{Name: "kosong"}} // no size: not counted
+	for i := range 300 {
+		e.router.pools = append(e.router.pools, routeros.Pool{Name: fmt.Sprintf("pool-%03d", i), Size: 10})
+	}
+	var got []PoolOutcome
+	e.c.OnPools = func(o PoolOutcome) { got = append(got, o) }
+	e.collect(t)
+	if len(e.w.samples) != 256 || len(got) != 1 || len(got[0].Pools) != 256 {
+		t.Fatalf("%d samples, OnPools %d", len(e.w.samples), len(got))
+	}
+	if p := got[0].Pools; p[0].Name != "pool-000" || p[255].Name != "pool-255" {
+		t.Fatalf("pools %q .. %q", p[0].Name, p[255].Name)
+	}
+	if !strings.Contains(logged.String(), "level=WARN") || !strings.Contains(logged.String(), "kept=256") {
+		t.Fatalf("log = %q", logged.String())
+	}
+}
+
+// waitFor fails the test unless ch yields within a few seconds.
+func waitFor[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+		var zero T
+		return zero
+	}
+}
+
+func (e *env) dialCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.dials)
+}
+
+// While a collection for a device is queued or running, more requests for it
+// return at once and make no other collection.
+func TestCollectNowCoalesces(t *testing.T) {
+	e := newEnv(t)
+	e.c.Workers = 1
+	other := e.device(t, "10.0.0.2", &e.cred.ID, status.Up, false)
+	release := make(chan struct{})
+	started := make(chan string, 16)
+	e.onDial = func() { started <- "dial"; <-release }
+	ctx := context.Background()
+
+	running := make(chan error, 1)
+	go func() { running <- e.c.CollectNow(ctx, e.dev.ID) }()
+	waitFor(t, started, "the first dial")
+	// other waits for the only slot.
+	queued := make(chan error, 1)
+	go func() { queued <- e.c.CollectNow(ctx, other.ID) }()
+	time.Sleep(50 * time.Millisecond)
+
+	for _, id := range []int64{e.dev.ID, e.dev.ID, other.ID, other.ID} {
+		done := make(chan error, 1)
+		go func() { done <- e.c.CollectNow(ctx, id) }()
+		if err := waitFor(t, done, "a coalesced request"); err != nil {
+			t.Fatalf("CollectNow(%d) = %v", id, err)
+		}
+	}
+	if n := e.dialCount(); n != 1 {
+		t.Fatalf("%d dials while the slot was taken", n)
+	}
+	close(release)
+	for _, ch := range []chan error{running, queued} {
+		if err := waitFor(t, ch, "the collections"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := e.dialCount(); n != 2 {
+		t.Fatalf("%d dials, want one per device", n)
+	}
+	// Once done, a new request collects again.
+	if err := e.c.CollectNow(ctx, e.dev.ID); err != nil || e.dialCount() != 3 {
+		t.Fatalf("CollectNow = %v, %d dials", err, e.dialCount())
+	}
+}
+
+// CollectNow and the pass share the Workers limit.
+func TestCollectNowSharesWorkerLimit(t *testing.T) {
+	e := newEnv(t)
+	e.c.Workers = 2
+	ids := []int64{e.dev.ID}
+	for _, ip := range []string{"10.0.0.2", "10.0.0.3", "10.0.0.4"} {
+		ids = append(ids, e.device(t, ip, &e.cred.ID, status.Up, false).ID)
+	}
+	release := make(chan struct{})
+	var mu sync.Mutex
+	active, most := 0, 0
+	started := make(chan struct{}, 16)
+	e.onDial = func() {
+		mu.Lock()
+		active++
+		most = max(most, active)
+		mu.Unlock()
+		started <- struct{}{}
+		<-release
+		mu.Lock()
+		active--
+		mu.Unlock()
+	}
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	wg.Go(func() { e.c.Pass(ctx) })
+	for _, id := range ids {
+		wg.Go(func() { _ = e.c.CollectNow(ctx, id) })
+	}
+	waitFor(t, started, "a dial")
+	waitFor(t, started, "a second dial")
+	time.Sleep(100 * time.Millisecond) // room for a third, if the limit leaked
+	mu.Lock()
+	got := most
+	mu.Unlock()
+	close(release)
+	wg.Wait()
+	if got != 2 {
+		t.Fatalf("%d collections at once, want 2", got)
+	}
+	if n := e.dialCount(); n != 8 {
+		t.Fatalf("%d dials, want 4 by the pass and 4 by CollectNow", n)
+	}
+}
+
+// A device given a credential while a pass runs is eligible when the pass
+// ends, so the alert engine keeps its pool alerts.
+func TestPassEligibleIsReadAfterThePass(t *testing.T) {
+	e := newEnv(t)
+	late := e.device(t, "10.0.0.2", nil, status.Up, false)
+	e.onDial = func() {
+		d := late
+		d.APICredentialID = &e.cred.ID
+		if _, err := e.st.Devices.Update(context.Background(), e.scope(), d); err != nil {
+			t.Error(err)
+		}
+	}
+	var got map[int64]bool
+	e.c.OnPass = func(m map[int64]bool) { got = m }
+	e.c.Pass(context.Background())
+	if want := map[int64]bool{e.dev.ID: true, late.ID: true}; !maps.Equal(got, want) {
+		t.Fatalf("OnPass = %v, want %v", got, want)
+	}
+}
+
+// Without a fresh list of devices, or once ctx ends, OnPass is not called:
+// an old list could close the pool alerts of a device that is eligible now.
+func TestPassSkipsOnPassWithoutFreshDevices(t *testing.T) {
+	t.Run("read fails", func(t *testing.T) {
+		e := newEnv(t)
+		var logged strings.Builder
+		e.c.Log = slog.New(slog.NewTextHandler(&logged, nil))
+		e.onDial = func() {
+			if _, err := e.st.Pool().Exec(context.Background(), "ALTER TABLE devices RENAME TO devices_gone"); err != nil {
+				t.Error(err)
+			}
+		}
+		called := false
+		e.c.OnPass = func(map[int64]bool) { called = true }
+		e.c.Pass(context.Background())
+		if called || !strings.Contains(logged.String(), "level=ERROR") {
+			t.Fatalf("OnPass called = %v, log = %q", called, logged.String())
+		}
+	})
+	t.Run("cancelled", func(t *testing.T) {
+		e := newEnv(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		e.onDial = cancel
+		called := false
+		e.c.OnPass = func(map[int64]bool) { called = true }
+		e.c.Pass(ctx)
+		if called {
+			t.Fatal("OnPass called after ctx ended")
+		}
+	})
+}
+
+// failOn makes every op (INSERT, UPDATE) on table fail, as a full disk would.
+func (e *env) failOn(t *testing.T, table, op string) {
+	t.Helper()
+	ctx := context.Background()
+	for _, q := range []string{
+		`CREATE OR REPLACE FUNCTION gnc_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'disk penuh'; END $$`,
+		"CREATE TRIGGER gnc_fail BEFORE " + op + " ON " + table + " FOR EACH ROW EXECUTE FUNCTION gnc_fail()",
+	} {
+		if _, err := e.st.Pool().Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A database failure while storing what the router sent is ours, not the
+// router's: it is logged, and the source keeps its state.
+func TestCollectStoreFailureIsNotASourceError(t *testing.T) {
+	for _, tc := range []struct{ name, table, op string }{
+		{"sync", "clients", "INSERT"},
+		{"pin", "devices", "UPDATE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.router.leases = []routeros.Lease{lease("3C:22:FB:1A:2B:3C")}
+			if tc.name == "sync" {
+				e.collect(t) // a source with a last success to keep
+			}
+			e.fp = strings.Repeat("a", 64)
+			before := e.sources(t)
+			e.router.leases = []routeros.Lease{lease("3C:22:FB:1A:2B:3D")}
+			e.failOn(t, tc.table, tc.op)
+			var logged strings.Builder
+			e.c.Log = slog.New(slog.NewTextHandler(&logged, nil))
+			if err := e.c.CollectDevice(context.Background(), e.dev); err == nil || !strings.Contains(err.Error(), "disk penuh") {
+				t.Fatalf("err = %v", err)
+			}
+			if after := e.sources(t); !slices.EqualFunc(before, after, func(a, b store.ClientSource) bool {
+				return a.Source == b.Source && a.LastError == b.LastError && a.LastRunAt.Equal(b.LastRunAt)
+			}) {
+				t.Fatalf("sources %+v, then %+v", before, after)
+			}
+			if !strings.Contains(logged.String(), "disk penuh") {
+				t.Fatalf("log = %q", logged.String())
+			}
+		})
 	}
 }

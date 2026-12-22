@@ -267,3 +267,61 @@ func TestDeviceAPICredentialTriggersCollect(t *testing.T) {
 	}
 	want("create", created.ID)
 }
+
+// A collection starts only when an edit changes what the collector uses to
+// reach the router: the credential or the IP. A pin reset collects whenever
+// there is a credential to collect with.
+func TestDeviceEditsCollectOnlyWhenAPIAccessChanges(t *testing.T) {
+	e := newEnv(t)
+	got := make(chan int64, 16)
+	e.s.CollectNow = func(_ context.Context, id int64) error { got <- id; return nil }
+	_, c := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+	cr, other := e.apiCred(e.tA.ID, "a"), e.apiCred(e.tA.ID, "b")
+	var bare, withAPI store.Device
+	create := func(d *store.Device, body map[string]any) func() int64 {
+		return func() int64 {
+			code, b := e.do(c, "POST", "/api/v1/devices", body)
+			if err := json.Unmarshal(b, d); code != 201 || err != nil {
+				t.Fatalf("create: %d %s", code, b)
+			}
+			return d.ID
+		}
+	}
+	call := func(method string, d *store.Device, path string, body map[string]any) func() int64 {
+		return func() int64 {
+			if code, b := e.do(c, method, fmt.Sprintf("/api/v1/devices/%d%s", d.ID, path), body); code != 200 {
+				t.Fatalf("%s %s: %d %s", method, path, code, b)
+			}
+			return d.ID
+		}
+	}
+	for _, s := range []struct {
+		name string
+		do   func() int64
+		want bool
+	}{
+		{"create without credential", create(&bare, map[string]any{"tenant_id": e.tA.ID, "ip": "10.1.0.1"}), false},
+		{"create with credential", create(&withAPI, map[string]any{"tenant_id": e.tA.ID, "ip": "10.1.0.2", "api_credential_id": cr.ID}), true},
+		{"location, tags, name", call("PATCH", &withAPI, "", map[string]any{"location": "Rak 2", "tags": []string{"inti"}, "hostname": "r-kantor"}), false},
+		{"same credential and IP sent again", call("PATCH", &withAPI, "", map[string]any{"api_credential_id": cr.ID, "ip": "10.1.0.2"}), false},
+		{"IP", call("PATCH", &withAPI, "", map[string]any{"ip": "10.1.0.3"}), true},
+		{"credential", call("PATCH", &withAPI, "", map[string]any{"api_credential_id": other.ID}), true},
+		{"credential removed", call("PATCH", &withAPI, "", map[string]any{"api_credential_id": nil}), false},
+		{"IP without credential", call("PATCH", &withAPI, "", map[string]any{"ip": "10.1.0.4"}), false},
+		{"pin reset without credential", call("POST", &bare, "/api-pin/reset", nil), false},
+		{"credential given", call("PATCH", &bare, "", map[string]any{"api_credential_id": cr.ID}), true},
+		{"pin reset", call("POST", &bare, "/api-pin/reset", nil), true},
+	} {
+		dev := s.do()
+		select {
+		case id := <-got:
+			if !s.want || id != dev {
+				t.Fatalf("%s: collected device %d, want %v for %d", s.name, id, s.want, dev)
+			}
+		case <-time.After(300 * time.Millisecond):
+			if s.want {
+				t.Fatalf("%s: no collection", s.name)
+			}
+		}
+	}
+}

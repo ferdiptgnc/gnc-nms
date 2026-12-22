@@ -29,6 +29,8 @@ const (
 	dialTimeout    = 15 * time.Second
 	defaultEvery   = 5 * time.Minute
 	defaultWorkers = 4
+	maxLeases      = 20000 // clients stored from one fetch
+	maxPools       = 256   // pools measured per device: bounds series and alert checks
 )
 
 // Router is what the collector reads from a router.
@@ -73,7 +75,7 @@ type Collector struct {
 	Dial    DialFunc
 	Log     *slog.Logger
 	Every   time.Duration // 0 means 5m
-	Workers int           // 0 means 4
+	Workers int           // collections at once, by passes and CollectNow together; 0 means 4
 	Now     func() time.Time
 	OnPools func(PoolOutcome)
 	OnPass  func(eligible map[int64]bool) // after each pass: enabled devices with an API credential
@@ -81,6 +83,32 @@ type Collector struct {
 	// busy holds a *sync.Mutex per device ID, so that a pass and CollectNow
 	// never read one device at the same time and store an older list last.
 	busy sync.Map
+	// wanted holds the device IDs that a CollectNow is queued or running for.
+	wanted sync.Map
+
+	slotsOnce sync.Once
+	slots     chan struct{} // one per collection running
+}
+
+// acquire takes a collection slot, waiting while all are taken. It reports
+// false when ctx ends first.
+func (c *Collector) acquire(ctx context.Context) bool {
+	c.slotsOnce.Do(func() { c.slots = make(chan struct{}, c.workers()) })
+	select {
+	case c.slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (c *Collector) release() { <-c.slots }
+
+func (c *Collector) workers() int {
+	if c.Workers <= 0 {
+		return defaultWorkers
+	}
+	return c.Workers
 }
 
 // Run makes a pass at start, then every Every, until ctx ends.
@@ -104,46 +132,66 @@ func (c *Collector) Run(ctx context.Context) {
 // Pass collects every eligible device that answers polls, a few at a time,
 // and returns when all are done.
 func (c *Collector) Pass(ctx context.Context) {
+	devs, ok := c.activeDevices(ctx)
+	if !ok {
+		return
+	}
+	todo := make(chan store.Device)
+	var wg sync.WaitGroup
+	for range c.workers() {
+		wg.Go(func() {
+			for d := range todo {
+				if c.acquire(ctx) { // workers drain quickly once ctx ends
+					c.collectAndLog(ctx, d)
+					c.release()
+				}
+			}
+		})
+	}
+	for _, d := range devs {
+		if hasAPI(d) && answers(d) {
+			todo <- d
+		}
+	}
+	close(todo)
+	wg.Wait()
+	if c.OnPass == nil || ctx.Err() != nil {
+		return
+	}
+	// Read again: a device given a credential during the pass is eligible
+	// now, and one whose credential was removed is not.
+	if devs, ok = c.activeDevices(ctx); !ok || ctx.Err() != nil {
+		return
+	}
+	eligible := map[int64]bool{}
+	for _, d := range devs {
+		if hasAPI(d) {
+			eligible[d.ID] = true
+		}
+	}
+	c.OnPass(eligible)
+}
+
+func (c *Collector) activeDevices(ctx context.Context) ([]store.Device, bool) {
 	devs, err := c.Store.Devices.AllActive(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.log().Error("clients: load devices", "err", err)
 		}
-		return
+		return nil, false
 	}
-	workers := c.Workers
-	if workers <= 0 {
-		workers = defaultWorkers
-	}
-	eligible := map[int64]bool{}
-	todo := make(chan store.Device)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
-			for d := range todo {
-				c.collectAndLog(ctx, d)
-			}
-		})
-	}
-	for _, d := range devs {
-		if !hasAPI(d) {
-			continue
-		}
-		eligible[d.ID] = true
-		if answers(d) {
-			todo <- d // workers drain quickly once ctx ends
-		}
-	}
-	close(todo)
-	wg.Wait()
-	if c.OnPass != nil && ctx.Err() == nil {
-		c.OnPass(eligible)
-	}
+	return devs, true
 }
 
-// CollectNow collects one device at once. It returns nil without dialling
-// when a pass would not collect the device.
+// CollectNow collects one device as soon as a slot is free; it shares the
+// Workers limit with passes. It returns nil without dialling when a pass
+// would not collect the device, and at once when a CollectNow for the device
+// is already queued or running: a burst of edits makes one collection.
 func (c *Collector) CollectNow(ctx context.Context, deviceID int64) error {
+	if _, dup := c.wanted.LoadOrStore(deviceID, struct{}{}); dup {
+		return nil
+	}
+	defer c.wanted.Delete(deviceID)
 	d, err := c.Store.Devices.ByID(ctx, deviceID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
@@ -154,6 +202,10 @@ func (c *Collector) CollectNow(ctx context.Context, deviceID int64) error {
 	if !hasAPI(d) || !answers(d) {
 		return nil
 	}
+	if !c.acquire(ctx) {
+		return ctx.Err()
+	}
+	defer c.release()
 	return c.collectAndLog(ctx, d)
 }
 
@@ -163,11 +215,18 @@ func answers(d store.Device) bool { return d.Status != status.Down && d.Status !
 
 func (c *Collector) collectAndLog(ctx context.Context, d store.Device) error {
 	err := c.CollectDevice(ctx, d)
-	if err != nil && ctx.Err() == nil {
+	if _, ours := errors.AsType[storeError](err); err != nil && !ours && ctx.Err() == nil {
 		c.log().Warn("clients: collect", "device", d.ID, "err", err)
 	}
 	return err
 }
+
+// storeError is a database failure while storing what a router sent. It is
+// ours, not the router's: it is logged, not recorded on the source.
+type storeError struct{ err error }
+
+func (e storeError) Error() string { return e.err.Error() }
+func (e storeError) Unwrap() error { return e.err }
 
 // CollectDevice reads one device's leases and pools and stores them. A failed
 // read is recorded on the source and leaves the stored clients as they were.
@@ -209,6 +268,10 @@ func (c *Collector) CollectDevice(ctx context.Context, d store.Device) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if _, ours := errors.AsType[storeError](err); ours {
+		c.log().Error("clients: save", "device", d.ID, "err", err)
+		return err
+	}
 	if ferr := c.Store.Clients.Failed(ctx, d.TenantID, d.ID, sourceDHCP, clean(err.Error()), at); ferr != nil {
 		c.log().Warn("clients: save failure", "device", d.ID, "err", ferr)
 	}
@@ -228,7 +291,7 @@ func (c *Collector) read(ctx context.Context, d store.Device, cred store.APICred
 	defer r.Close()
 	if d.APICertSHA256 == "" && fp != "" {
 		if err := c.Store.Devices.SetAPIPin(ctx, d.ID, fp); err != nil {
-			return err
+			return storeError{fmt.Errorf("simpan pin: %w", err)}
 		}
 	}
 
@@ -236,9 +299,16 @@ func (c *Collector) read(ctx context.Context, d store.Device, cred store.APICred
 	if err != nil {
 		return err
 	}
+	seen := seenLeases(leases, at)
+	complete := true
+	if len(seen) > maxLeases {
+		// Cut short, the list cannot say who left: unseen clients stay as they are.
+		c.log().Warn("clients: lease list cut short", "device", d.ID, "leases", len(seen), "kept", maxLeases)
+		seen, complete = seen[:maxLeases], false
+	}
 	if err := c.Store.Clients.Sync(ctx, store.ClientSync{TenantID: d.TenantID, DeviceID: d.ID,
-		Source: sourceDHCP, Seen: seenLeases(leases, at), At: at, Complete: true}); err != nil {
-		return err
+		Source: sourceDHCP, Seen: seen, At: at, Complete: complete}); err != nil {
+		return storeError{fmt.Errorf("simpan klien: %w", err)}
 	}
 
 	pools, err := r.Pools(ctx)
@@ -254,6 +324,10 @@ func (c *Collector) read(ctx context.Context, d store.Device, cred store.APICred
 	for _, p := range pools {
 		if p.Size <= 0 {
 			continue
+		}
+		if len(usage) == maxPools {
+			c.log().Warn("clients: too many pools", "device", d.ID, "pools", len(pools), "kept", maxPools)
+			break
 		}
 		u := PoolUsage{Name: clean(p.Name), Used: used[p.Name], Size: p.Size}
 		u.Percent = float64(u.Used) / float64(u.Size) * 100
