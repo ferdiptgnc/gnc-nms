@@ -17,6 +17,7 @@ export interface Device {
   sys_name: string; sys_descr: string; sys_object_id: string; location: string;
   status: Status; status_reason: string; last_polled_at: string | null; last_poll_ms: number;
   uptime_s: number; icmp_rtt_ms: number; icmp_loss: number; disabled: boolean; tags: string[]; created_at: string;
+  api_credential_id: number | null; api_cert_sha256: string;
 }
 export interface Port {
   id: number; tenant_id: number; device_id: number; if_index: number; name: string; alias: string; descr: string;

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"gncnms/internal/auth"
 	"gncnms/internal/store"
@@ -130,4 +131,139 @@ func TestAPICredentialAudited(t *testing.T) {
 			t.Errorf("audit %s: %v", a, acts)
 		}
 	}
+}
+
+// apiCred stores a RouterOS credential in a tenant.
+func (e *env) apiCred(tenant int64, name string) store.APICredential {
+	e.t.Helper()
+	cr, err := e.st.APICredentials.Create(context.Background(), store.Scope{All: true}, store.APICredential{TenantID: tenant, Name: name, User: "u", Password: "p"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return cr
+}
+
+// pinnedDevice is a device of tenant A with a credential and the pin 64×"a".
+func (e *env) pinnedDevice() store.Device {
+	e.t.Helper()
+	ctx := context.Background()
+	d := e.device(e.tA.ID, "10.1.0.1")
+	d.APICredentialID = ptr(e.apiCred(e.tA.ID, "a").ID)
+	if _, err := e.st.Devices.Update(ctx, store.Scope{All: true}, d); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := e.st.Devices.SetAPIPin(ctx, d.ID, strings.Repeat("a", 64)); err != nil {
+		e.t.Fatal(err)
+	}
+	return d
+}
+
+func (e *env) storedDevice(id int64) store.Device {
+	e.t.Helper()
+	d, err := e.st.Devices.ByID(context.Background(), id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return d
+}
+
+func TestDevicePatchCannotSetPin(t *testing.T) {
+	e := newEnv(t)
+	_, c := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+	d := e.pinnedDevice()
+	code, body := e.do(c, "PATCH", fmt.Sprintf("/api/v1/devices/%d", d.ID),
+		map[string]any{"api_cert_sha256": strings.Repeat("b", 64), "location": "Rak 2"})
+	if code != 200 {
+		t.Fatalf("patch: %d %s", code, body)
+	}
+	got := e.storedDevice(d.ID)
+	if got.APICertSHA256 != strings.Repeat("a", 64) || got.Location != "Rak 2" {
+		t.Errorf("stored pin %q location %q", got.APICertSHA256, got.Location)
+	}
+}
+
+func TestDeviceAPICredentialCrossTenant(t *testing.T) {
+	e := newEnv(t)
+	_, c := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+	d := e.device(e.tA.ID, "10.1.0.1")
+	credB := e.apiCred(e.tB.ID, "b")
+	code, body := e.do(c, "PATCH", fmt.Sprintf("/api/v1/devices/%d", d.ID), map[string]any{"api_credential_id": credB.ID})
+	if code != 400 {
+		t.Errorf("patch: %d %s, want 400", code, body)
+	}
+	code, body = e.do(c, "POST", "/api/v1/devices", map[string]any{"tenant_id": e.tA.ID, "ip": "10.1.0.2", "api_credential_id": credB.ID})
+	if code != 400 {
+		t.Errorf("create: %d %s, want 400", code, body)
+	}
+}
+
+func TestResetAPIPinPermissions(t *testing.T) {
+	e := newEnv(t)
+	_, admA := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+	_, noc := e.user("noc@gnc.example", auth.RoleNOC, nil, e.tA.ID)
+	_, viewer := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	_, admB := e.user("admin@beta.example", auth.RoleTenantAdmin, &e.tB.ID)
+	d := e.pinnedDevice()
+	path := fmt.Sprintf("/api/v1/devices/%d/api-pin/reset", d.ID)
+	for _, rq := range []struct {
+		who  string
+		c    *http.Client
+		want int
+	}{{"noc", noc, 403}, {"viewer", viewer, 403}, {"tenant_admin B", admB, 404}} {
+		if code, body := e.do(rq.c, "POST", path, nil); code != rq.want {
+			t.Errorf("%s: %d %s, want %d", rq.who, code, body, rq.want)
+		}
+	}
+	if got := e.storedDevice(d.ID); got.APICertSHA256 == "" {
+		t.Fatal("pin cleared by a refused request")
+	}
+	code, body := e.do(admA, "POST", path, nil)
+	if code != 200 || !strings.Contains(string(body), `"api_cert_sha256":""`) {
+		t.Fatalf("reset: %d %s", code, body)
+	}
+	if got := e.storedDevice(d.ID); got.APICertSHA256 != "" {
+		t.Errorf("stored pin %q", got.APICertSHA256)
+	}
+	if acts := auditActions(t, e); len(acts["device.api_pin_reset"]) != 1 {
+		t.Errorf("audit: %v", acts)
+	}
+}
+
+func TestDeviceAPICredentialTriggersCollect(t *testing.T) {
+	e := newEnv(t)
+	got := make(chan int64, 8)
+	e.s.CollectNow = func(_ context.Context, id int64) error { got <- id; return nil }
+	_, c := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+	cr := e.apiCred(e.tA.ID, "a")
+	d := e.device(e.tA.ID, "10.1.0.1")
+	want := func(step string, id int64) {
+		t.Helper()
+		select {
+		case g := <-got:
+			if g != id {
+				t.Errorf("%s: collected %d, want %d", step, g, id)
+			}
+		case <-time.After(2 * time.Second):
+			t.Errorf("%s: no collection", step)
+		}
+	}
+	path := fmt.Sprintf("/api/v1/devices/%d", d.ID)
+	if code, body := e.do(c, "PATCH", path, map[string]any{"api_credential_id": cr.ID}); code != 200 {
+		t.Fatalf("patch: %d %s", code, body)
+	}
+	want("patch", d.ID)
+	if code, body := e.do(c, "POST", path+"/api-pin/reset", nil); code != 200 {
+		t.Fatalf("reset: %d %s", code, body)
+	}
+	want("reset", d.ID)
+
+	code, body := e.do(c, "POST", "/api/v1/devices", map[string]any{"tenant_id": e.tA.ID, "ip": "10.1.0.2", "api_credential_id": cr.ID})
+	var created store.Device
+	if err := json.Unmarshal(body, &created); code != 201 || err != nil {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	if created.APICredentialID == nil || *created.APICredentialID != cr.ID {
+		t.Fatalf("create dropped api_credential_id: %s", body)
+	}
+	want("create", created.ID)
 }

@@ -66,7 +66,7 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := store.Device{TenantID: tid, Hostname: in.Hostname, IP: in.IP, SNMPCredentialID: in.SNMPCredentialID, SNMPPort: in.SNMPPort,
-		ParentID: in.ParentID, Location: in.Location, Disabled: in.Disabled, Tags: in.Tags}
+		ParentID: in.ParentID, Location: in.Location, Disabled: in.Disabled, Tags: in.Tags, APICredentialID: in.APICredentialID}
 	if !validDevice(w, &d) {
 		return
 	}
@@ -78,6 +78,9 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, tid, "device.create", target("device", out.ID, out.IP))
 	if s.PollNow != nil {
 		go func() { _ = s.PollNow(context.Background(), out.ID) }()
+	}
+	if out.APICredentialID != nil {
+		s.collect(out.ID)
 	}
 	writeJSON(w, http.StatusCreated, out)
 }
@@ -126,6 +129,41 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, out.TenantID, "device.update", target("device", out.ID, out.IP))
+	if out.APICredentialID != nil {
+		s.collect(out.ID)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// collect starts a RouterOS API collection in the background.
+func (s *Server) collect(id int64) {
+	if s.CollectNow != nil {
+		go func() { _ = s.CollectNow(context.Background(), id) }()
+	}
+}
+
+// resetAPIPin forgets the pinned API certificate; the next connection pins anew.
+func (s *Server) resetAPIPin(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	d, ok := s.device(w, r)
+	if !ok {
+		return
+	}
+	if !auth.CanWrite(p, d.TenantID) {
+		forbidden(w)
+		return
+	}
+	if err := s.Store.Devices.ResetAPIPin(r.Context(), p.Scope, d.ID); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	s.audit(r, d.TenantID, "device.api_pin_reset", target("device", d.ID, d.Hostname))
+	s.collect(d.ID)
+	out, err := s.Store.Devices.Get(r.Context(), p.Scope, d.ID)
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

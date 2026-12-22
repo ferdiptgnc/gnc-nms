@@ -1,34 +1,52 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { api, qs, type Credential, type Device } from "../api";
+import { api, qs, type APICredential, type Credential, type Device } from "../api";
 import { useAsync } from "../hooks";
 import { useI18n } from "../i18n";
 import { useSession } from "../session";
-import { ErrorNote, Field, TenantSelect } from "./ui";
+import { ErrorNote, Field, TenantSelect, errText, useToast } from "./ui";
+import { pinText } from "./credentialData";
 
 export type DeviceInput = {
   tenant_id: number; ip: string; hostname: string; snmp_credential_id: number | null; snmp_port: number;
-  parent_id: number | null; location: string; tags: string[]; disabled: boolean;
+  parent_id: number | null; location: string; tags: string[]; disabled: boolean; api_credential_id: number | null;
 };
 
 export function fromDevice(d: Device): DeviceInput {
   return {
     tenant_id: d.tenant_id, ip: d.ip, hostname: d.hostname, snmp_credential_id: d.snmp_credential_id, snmp_port: d.snmp_port || 161,
     parent_id: d.parent_id, location: d.location, tags: d.tags ?? [], disabled: d.disabled,
+    api_credential_id: d.api_credential_id,
   };
 }
 
 /** DeviceForm edits the user-settable fields of a device; editing keeps the tenant fixed. */
-export function DeviceForm({ initial, editing, submitLabel, onSubmit, onCancel }: { initial: DeviceInput; editing?: number; submitLabel: string; onSubmit: (v: DeviceInput) => Promise<void>; onCancel?: () => void }) {
+export function DeviceForm({ initial, editing, pin, onPinReset, submitLabel, onSubmit, onCancel }: { initial: DeviceInput; editing?: number; pin?: string; onPinReset?: () => void; submitLabel: string; onSubmit: (v: DeviceInput) => Promise<void>; onCancel?: () => void }) {
   const { t } = useI18n();
   const { isStaff, tenants } = useSession();
+  const toast = useToast();
+  const [resetting, setResetting] = useState(false);
   const [v, setV] = useState(initial);
   const [tags, setTags] = useState(initial.tags.join(", "));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const creds = useAsync(() => (v.tenant_id ? api.get<Credential[]>(`/credentials${qs({ tenant: v.tenant_id })}`) : Promise.resolve([])), [v.tenant_id]);
+  const apiCreds = useAsync(() => (v.tenant_id ? api.get<APICredential[]>(`/api-credentials${qs({ tenant: v.tenant_id })}`) : Promise.resolve([])), [v.tenant_id]);
   const devices = useAsync(() => (v.tenant_id ? api.get<Device[]>(`/devices${qs({ tenant: v.tenant_id })}`) : Promise.resolve([])), [v.tenant_id]);
   const parents = useMemo(() => (devices.data ?? []).filter((d) => d.id !== editing), [devices.data, editing]);
   const set = <K extends keyof DeviceInput>(k: K, x: DeviceInput[K]) => setV((o) => ({ ...o, [k]: x }));
+
+  const resetPin = async () => {
+    setResetting(true);
+    try {
+      await api.post<Device>(`/devices/${editing}/api-pin/reset`);
+      toast(t("add.pinResetDone"));
+      onPinReset?.();
+    } catch (x) {
+      toast(errText(x, t), "err");
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -53,7 +71,7 @@ export function DeviceForm({ initial, editing, submitLabel, onSubmit, onCancel }
                 id={id}
                 value={v.tenant_id}
                 tenants={tenants}
-                onChange={(x) => setV((o) => ({ ...o, tenant_id: x, snmp_credential_id: null, parent_id: null }))}
+                onChange={(x) => setV((o) => ({ ...o, tenant_id: x, snmp_credential_id: null, api_credential_id: null, parent_id: null }))}
               />
             )}
           </Field>
@@ -79,6 +97,34 @@ export function DeviceForm({ initial, editing, submitLabel, onSubmit, onCancel }
         <Field label={t("add.port")}>
           {(id) => <input id={id} type="number" min={1} max={65535} value={v.snmp_port} onChange={(e) => set("snmp_port", Number(e.target.value) || 161)} />}
         </Field>
+        <Field label={t("add.apiCredential")} help={t("add.apiCredentialHelp")} wide>
+          {(id) => (
+            <select id={id} value={v.api_credential_id ?? ""} onChange={(e) => set("api_credential_id", e.target.value ? Number(e.target.value) : null)}>
+              <option value="">{t("add.noApi")}</option>
+              {(apiCreds.data ?? []).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        {editing !== undefined && initial.api_credential_id !== null && (
+          <div className="field-wide pin-status">
+            {pin ? (
+              <>
+                <span>
+                  {t("add.pinned")} <span className="mono">{pinText(pin)}</span>
+                </span>
+                <button type="button" className="btn btn-small" onClick={resetPin} disabled={resetting}>
+                  {t("add.pinReset")}
+                </button>
+              </>
+            ) : (
+              <span className="muted small">{t("add.notPinned")}</span>
+            )}
+          </div>
+        )}
         <Field label={t("add.parent")} help={t("add.parentHelp")} wide>
           {(id) => (
             <select id={id} value={v.parent_id ?? ""} onChange={(e) => set("parent_id", e.target.value ? Number(e.target.value) : null)}>
@@ -120,5 +166,5 @@ export function DeviceForm({ initial, editing, submitLabel, onSubmit, onCancel }
 }
 
 export function emptyDevice(tenant: number): DeviceInput {
-  return { tenant_id: tenant, ip: "", hostname: "", snmp_credential_id: null, snmp_port: 161, parent_id: null, location: "", tags: [], disabled: false };
+  return { tenant_id: tenant, ip: "", hostname: "", snmp_credential_id: null, snmp_port: 161, parent_id: null, location: "", tags: [], disabled: false, api_credential_id: null };
 }

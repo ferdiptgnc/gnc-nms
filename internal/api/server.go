@@ -43,6 +43,8 @@ type Server struct {
 
 	// PollNow polls one device immediately (scheduler.PollNow).
 	PollNow func(ctx context.Context, deviceID int64) error
+	// CollectNow reads a device's RouterOS API data immediately.
+	CollectNow func(ctx context.Context, deviceID int64) error
 	// Discover runs a stored discovery job in the background.
 	Discover func(job store.DiscoveryJob)
 	// RulesChanged tells the alert engine to reload a tenant's rules.
@@ -114,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 			r.Patch("/devices/{id}", s.updateDevice)
 			r.Delete("/devices/{id}", s.deleteDevice)
 			r.Post("/devices/{id}/poll", s.pollDevice)
+			r.Post("/devices/{id}/api-pin/reset", s.resetAPIPin)
 			r.Get("/devices/{id}/ports", s.devicePorts)
 			r.Get("/devices/{id}/sensors", s.deviceSensors)
 			r.Get("/devices/{id}/events", s.deviceEvents)

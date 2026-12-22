@@ -643,6 +643,12 @@ input[type="radio"] {
   gap: 5px;
   align-content: start;
 }
+.pin-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
 .field-wide {
   grid-column: 1 / -1;
 }

@@ -233,6 +233,8 @@ export function DeviceDetail() {
           <DeviceForm
             initial={fromDevice(d)}
             editing={d.id}
+            pin={d.api_cert_sha256}
+            onPinReset={dev.reload}
             submitLabel={t("common.save")}
             onCancel={() => setEditing(false)}
             onSubmit={async (v) => {
