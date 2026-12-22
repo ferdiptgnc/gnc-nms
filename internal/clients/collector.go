@@ -1,0 +1,299 @@
+// Package clients collects the clients connected to devices, and the use of
+// their DHCP pools.
+package clients
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"gncnms/internal/metrics"
+	"gncnms/internal/poller"
+	"gncnms/internal/routeros"
+	"gncnms/internal/status"
+	"gncnms/internal/store"
+)
+
+// MetricPoolUsed is the used share of a DHCP pool, labelled tenant, device and pool.
+const MetricPoolUsed = "gnc_dhcp_pool_used_percent"
+
+const (
+	sourceDHCP     = "dhcp"
+	dialTimeout    = 15 * time.Second
+	defaultEvery   = 5 * time.Minute
+	defaultWorkers = 4
+)
+
+// Router is what the collector reads from a router.
+type Router interface {
+	Leases(ctx context.Context) ([]routeros.Lease, error)
+	Pools(ctx context.Context) ([]routeros.Pool, error)
+	PoolsUsed(ctx context.Context) (map[string]int, error)
+	Close() error
+}
+
+// DialFunc logs in to a router and returns its certificate fingerprint.
+type DialFunc func(ctx context.Context, cfg routeros.Config) (Router, string, error)
+
+// DialRouterOS is the DialFunc over the RouterOS API.
+func DialRouterOS(ctx context.Context, cfg routeros.Config) (Router, string, error) {
+	c, fp, err := routeros.Dial(ctx, cfg)
+	if err != nil {
+		return nil, "", err // not c: a nil *Conn would be a non-nil Router
+	}
+	return c, fp, nil
+}
+
+// PoolUsage is the use of one pool.
+type PoolUsage struct {
+	Name       string
+	Used, Size int
+	Percent    float64
+}
+
+// PoolOutcome is one device's pools as read at one time, for the alert engine.
+type PoolOutcome struct {
+	Device store.Device
+	Pools  []PoolUsage
+	At     time.Time
+}
+
+// Collector reads DHCP leases and pools from every device that has an API
+// credential. Set its fields before first use.
+type Collector struct {
+	Store   *store.Store
+	Writer  poller.Writer
+	Dial    DialFunc
+	Log     *slog.Logger
+	Every   time.Duration // 0 means 5m
+	Workers int           // 0 means 4
+	Now     func() time.Time
+	OnPools func(PoolOutcome)
+	OnPass  func(eligible map[int64]bool) // after each pass: enabled devices with an API credential
+
+	// busy holds a *sync.Mutex per device ID, so that a pass and CollectNow
+	// never read one device at the same time and store an older list last.
+	busy sync.Map
+}
+
+// Run makes a pass at start, then every Every, until ctx ends.
+func (c *Collector) Run(ctx context.Context) {
+	every := c.Every
+	if every <= 0 {
+		every = defaultEvery
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		c.Pass(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// Pass collects every eligible device that answers polls, a few at a time,
+// and returns when all are done.
+func (c *Collector) Pass(ctx context.Context) {
+	devs, err := c.Store.Devices.AllActive(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.log().Error("clients: load devices", "err", err)
+		}
+		return
+	}
+	workers := c.Workers
+	if workers <= 0 {
+		workers = defaultWorkers
+	}
+	eligible := map[int64]bool{}
+	todo := make(chan store.Device)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for d := range todo {
+				c.collectAndLog(ctx, d)
+			}
+		})
+	}
+	for _, d := range devs {
+		if !hasAPI(d) {
+			continue
+		}
+		eligible[d.ID] = true
+		if answers(d) {
+			todo <- d // workers drain quickly once ctx ends
+		}
+	}
+	close(todo)
+	wg.Wait()
+	if c.OnPass != nil && ctx.Err() == nil {
+		c.OnPass(eligible)
+	}
+}
+
+// CollectNow collects one device at once. It returns nil without dialling
+// when a pass would not collect the device.
+func (c *Collector) CollectNow(ctx context.Context, deviceID int64) error {
+	d, err := c.Store.Devices.ByID(ctx, deviceID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !hasAPI(d) || !answers(d) {
+		return nil
+	}
+	return c.collectAndLog(ctx, d)
+}
+
+func hasAPI(d store.Device) bool { return !d.Disabled && d.APICredentialID != nil }
+
+func answers(d store.Device) bool { return d.Status != status.Down && d.Status != status.Unreachable }
+
+func (c *Collector) collectAndLog(ctx context.Context, d store.Device) error {
+	err := c.CollectDevice(ctx, d)
+	if err != nil && ctx.Err() == nil {
+		c.log().Warn("clients: collect", "device", d.ID, "err", err)
+	}
+	return err
+}
+
+// CollectDevice reads one device's leases and pools and stores them. A failed
+// read is recorded on the source and leaves the stored clients as they were.
+func (c *Collector) CollectDevice(ctx context.Context, d store.Device) error {
+	if d.APICredentialID == nil {
+		return errors.New("perangkat tidak punya kredensial API")
+	}
+	m, _ := c.busy.LoadOrStore(d.ID, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	cred, err := c.Store.APICredentials.Reveal(ctx, *d.APICredentialID)
+	if err != nil {
+		return fmt.Errorf("kredensial API: %w", err)
+	}
+	now := time.Now
+	if c.Now != nil {
+		now = c.Now
+	}
+	at := now()
+	err = c.read(ctx, d, cred, at)
+	if err == nil {
+		return nil
+	}
+	// A cancelled ctx surfaces from routeros as an i/o timeout: a shutdown is
+	// not a failure of the router.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if ferr := c.Store.Clients.Failed(ctx, d.TenantID, d.ID, sourceDHCP, clean(err.Error()), at); ferr != nil {
+		c.log().Warn("clients: save failure", "device", d.ID, "err", ferr)
+	}
+	return err
+}
+
+func (c *Collector) read(ctx context.Context, d store.Device, cred store.APICredential, at time.Time) error {
+	r, fp, err := c.Dial(ctx, routeros.Config{
+		Addr: net.JoinHostPort(d.IP, strconv.Itoa(cred.Port)),
+		User: cred.User, Password: cred.Password,
+		Plain: cred.TLSMode == store.TLSPlain,
+		Pin:   d.APICertSHA256, Timeout: dialTimeout,
+	})
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if d.APICertSHA256 == "" && fp != "" {
+		if err := c.Store.Devices.SetAPIPin(ctx, d.ID, fp); err != nil {
+			return err
+		}
+	}
+
+	leases, err := r.Leases(ctx)
+	if err != nil {
+		return err
+	}
+	if err := c.Store.Clients.Sync(ctx, store.ClientSync{TenantID: d.TenantID, DeviceID: d.ID,
+		Source: sourceDHCP, Seen: seenLeases(leases, at), At: at, Complete: true}); err != nil {
+		return err
+	}
+
+	pools, err := r.Pools(ctx)
+	if err != nil {
+		return err
+	}
+	used, err := r.PoolsUsed(ctx)
+	if err != nil {
+		return err
+	}
+	var usage []PoolUsage
+	var samples []metrics.Sample
+	for _, p := range pools {
+		if p.Size <= 0 {
+			continue
+		}
+		u := PoolUsage{Name: clean(p.Name), Used: used[p.Name], Size: p.Size}
+		u.Percent = float64(u.Used) / float64(u.Size) * 100
+		usage = append(usage, u)
+		samples = append(samples, metrics.Sample{Name: MetricPoolUsed, Value: u.Percent, TS: at, Labels: map[string]string{
+			"tenant": strconv.FormatInt(d.TenantID, 10), "device": strconv.FormatInt(d.ID, 10), "pool": u.Name,
+		}})
+	}
+	if len(samples) > 0 {
+		err = c.Writer.Write(ctx, samples)
+	}
+	// Alerts do not depend on the metrics store: report the pools either way.
+	if c.OnPools != nil {
+		c.OnPools(PoolOutcome{Device: d, Pools: usage, At: at})
+	}
+	return err
+}
+
+// seenLeases keeps the bound leases that have a usable MAC.
+func seenLeases(leases []routeros.Lease, at time.Time) []store.ClientSeen {
+	var seen []store.ClientSeen
+	for _, l := range leases {
+		mac, ok := NormalizeMAC(l.MAC)
+		if l.Status != "bound" || !ok {
+			continue
+		}
+		s := store.ClientSeen{MAC: mac, Name: clean(l.Name), Detail: map[string]any{"server": clean(l.Server)}}
+		if ip, err := netip.ParseAddr(l.IP); err == nil {
+			s.IP = ip.WithZone("").String()
+		}
+		if l.ExpiresAfter > 0 {
+			t := at.Add(l.ExpiresAfter)
+			s.ExpiresAt = &t
+		}
+		seen = append(seen, s)
+	}
+	return seen
+}
+
+// clean drops what PostgreSQL text cannot hold: routers send names in any
+// encoding.
+func clean(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
+}
+
+func (c *Collector) log() *slog.Logger {
+	if c.Log != nil {
+		return c.Log
+	}
+	return slog.Default()
+}

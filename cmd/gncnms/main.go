@@ -18,6 +18,7 @@ import (
 	"gncnms/internal/alerting"
 	"gncnms/internal/api"
 	"gncnms/internal/auth"
+	"gncnms/internal/clients"
 	"gncnms/internal/config"
 	"gncnms/internal/custompoll"
 	"gncnms/internal/db"
@@ -152,6 +153,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 			}})
 		}
 	}
+	collector := &clients.Collector{Store: st, Writer: vm, Dial: clients.DialRouterOS, Log: log}
 	runner := &discovery.Runner{Store: st, Probe: discovery.SNMPProbe(161, 2*time.Second), Log: log}
 
 	srv := &api.Server{
@@ -164,6 +166,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 				}
 			}()
 		},
+		CollectNow:     collector.CollectNow,
 		RulesChanged:   engine.Invalidate,
 		PollersChanged: csched.Invalidate,
 		SNMP: func(ctx context.Context, d store.Device) (snmpx.Client, error) {
@@ -176,6 +179,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 
 	go sched.Run(ctx)
 	go csched.Run(ctx)
+	go collector.Run(ctx)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
