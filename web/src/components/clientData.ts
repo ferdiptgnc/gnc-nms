@@ -68,6 +68,22 @@ export function seenText(iso: string, now: Date, t: T, locale: string): string {
   return dayAndClock(seen, locale);
 }
 
+/**
+ * The request of a search across devices. A plain string, so the page sends
+ * exactly what was submitted. (api.ts's qs is not used: node --test cannot
+ * load api.ts.)
+ */
+export function searchPath(f: { q: string; source: ClientSource | ""; showGone: boolean; tenant?: number }): string {
+  const u = new URLSearchParams();
+  const q = f.q.trim();
+  if (q) u.set("q", q);
+  if (f.source) u.set("source", f.source);
+  if (!f.showGone) u.set("connected", "true");
+  if (f.tenant) u.set("tenant", String(f.tenant));
+  const s = u.toString();
+  return s ? `/clients?${s}` : "/clients";
+}
+
 /** The warning for a source whose last fetch failed, else null. */
 export function staleNote(s: ClientSourceState, t: T, locale: string): string | null {
   if (!s.last_error) return null;

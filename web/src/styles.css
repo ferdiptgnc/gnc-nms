@@ -849,6 +849,9 @@ input[type="radio"] {
 .search {
   max-width: 320px;
 }
+.filters select {
+  width: auto;
+}
 
 /* Port utilisation: a flat meter with the figure on top. It turns amber
    from 80%, the point where a link usually needs attention. */

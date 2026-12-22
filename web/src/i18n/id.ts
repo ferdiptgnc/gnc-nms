@@ -10,6 +10,7 @@ export const id = {
   "nav.dashboard": "Ringkasan",
   "nav.devices": "Perangkat",
   "nav.alerts": "Alert",
+  "nav.clients": "Cari klien",
   "nav.rules": "Aturan alert",
   "nav.channels": "Kanal notifikasi",
   "nav.credentials": "Kredensial",
@@ -490,6 +491,15 @@ export const id = {
   "cl.never": "{source}: belum pernah berhasil diambil. {error}",
   "cl.empty": "Belum ada klien yang cocok.",
   "cl.truncated": "Menampilkan {n} klien pertama.",
+  "cs.sub": "Cari perangkat pelanggan yang terhubung lewat MAC, IP, atau nama. Riwayat disimpan 30 hari.",
+  "cs.audit": "Setiap pencarian oleh tim GNC dicatat di log audit.",
+  "cs.allSources": "Semua sumber",
+  "cs.go": "Cari",
+  "cs.start": "Ketik MAC, IP, atau nama, lalu tekan Cari.",
+  "cs.none": "Tidak ada klien yang cocok.",
+  "cs.truncated": "Menampilkan 500 hasil pertama. Persempit pencarian.",
+  "cs.col.device": "Perangkat",
+  "cs.col.tenant": "Pelanggan",
 };
 
 export type Key = keyof typeof id;

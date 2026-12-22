@@ -1,7 +1,9 @@
 // The Klien tab of a device: the clients read from it by DHCP, hotspot,
 // wireless and CAPsMAN. Filtering happens here; nothing is asked of the server.
+// The table itself is shared with the Cari klien page.
 import { useState } from "react";
-import type { ClientSource, DeviceClients } from "../api";
+import { Link } from "react-router-dom";
+import type { Client, ClientSource, DeviceClients } from "../api";
 import { useI18n } from "../i18n";
 import { SOURCES, expiryText, filterClients, seenText, sourceCounts, staleNote } from "./clientData";
 import { Empty, Led } from "./ui";
@@ -16,7 +18,6 @@ export function ClientsTab({ data }: { data: DeviceClients }) {
   const active = source && counts[source] > 0 ? source : "";
   const rows = filterClients(data.clients, { q, source: active, showGone });
   const notes = data.sources.map((s) => ({ source: s.source, text: staleNote(s, t, locale) })).filter((n) => n.text);
-  const now = new Date();
   const chips: (ClientSource | "")[] = ["", ...SOURCES.filter((s) => counts[s] > 0)];
 
   return (
@@ -45,43 +46,60 @@ export function ClientsTab({ data }: { data: DeviceClients }) {
       {rows.length === 0 ? (
         <Empty>{t("cl.empty")}</Empty>
       ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t("cl.col.status")}</th>
-                <th>{t("cl.col.name")}</th>
-                <th>{t("cl.col.ip")}</th>
-                <th>{t("cl.col.mac")}</th>
-                <th>{t("cl.col.source")}</th>
-                <th>{t("cl.col.expires")}</th>
-                <th>{t("cl.col.seen")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => {
-                const st = c.connected ? "up" : "unknown";
-                return (
-                  <tr key={c.id}>
-                    <td>
-                      <span className={`status st-${st}`}>
-                        <Led status={st} />
-                        {t(c.connected ? "cl.on" : "cl.off")}
-                      </span>
-                    </td>
-                    <td>{c.name || "—"}</td>
-                    <td className="mono">{c.ip || "—"}</td>
-                    <td className="mono">{c.mac}</td>
-                    <td>{t(`cl.src.${c.source}`)}</td>
-                    <td className="num">{expiryText(c, now, t, locale)}</td>
-                    <td className="num">{seenText(c.last_seen, now, t, locale)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ClientTable clients={rows} />
       )}
     </section>
+  );
+}
+
+/** The client rows. The search across devices adds the device and, for staff, the customer. */
+export function ClientTable({ clients, showDevice, showTenant }: { clients: Client[]; showDevice?: boolean; showTenant?: boolean }) {
+  const { t, locale } = useI18n();
+  const now = new Date();
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <thead>
+          <tr>
+            <th>{t("cl.col.status")}</th>
+            <th>{t("cl.col.name")}</th>
+            <th>{t("cl.col.ip")}</th>
+            <th>{t("cl.col.mac")}</th>
+            <th>{t("cl.col.source")}</th>
+            <th>{t("cl.col.expires")}</th>
+            <th>{t("cl.col.seen")}</th>
+            {showDevice && <th>{t("cs.col.device")}</th>}
+            {showTenant && <th>{t("cs.col.tenant")}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {clients.map((c) => {
+            const st = c.connected ? "up" : "unknown";
+            return (
+              <tr key={c.id}>
+                <td>
+                  <span className={`status st-${st}`}>
+                    <Led status={st} />
+                    {t(c.connected ? "cl.on" : "cl.off")}
+                  </span>
+                </td>
+                <td>{c.name || "—"}</td>
+                <td className="mono">{c.ip || "—"}</td>
+                <td className="mono">{c.mac}</td>
+                <td>{t(`cl.src.${c.source}`)}</td>
+                <td className="num">{expiryText(c, now, t, locale)}</td>
+                <td className="num">{seenText(c.last_seen, now, t, locale)}</td>
+                {showDevice && (
+                  <td>
+                    <Link to={`/devices/${c.device_id}?tab=clients`}>{c.device_name}</Link>
+                  </td>
+                )}
+                {showTenant && <td className="nowrap">{c.tenant_name}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

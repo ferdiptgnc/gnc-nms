@@ -63,6 +63,7 @@ export interface Client {
 }
 export interface ClientSourceState { source: ClientSource; last_run_at: string; last_ok_at: string | null; last_error: string }
 export interface DeviceClients { clients: Client[]; sources: ClientSourceState[]; truncated: boolean }
+export interface ClientSearch { clients: Client[]; truncated: boolean }
 export interface DiscoveryJob {
   id: number; tenant_id: number; cidr: string; credential_ids: number[];
   status: "pending" | "running" | "done" | "failed"; found: number; created: number; error: string;

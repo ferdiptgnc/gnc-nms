@@ -19,6 +19,7 @@ import { Devices } from "./pages/Devices";
 import { DeviceDetail } from "./pages/DeviceDetail";
 import { AddDevice } from "./pages/AddDevice";
 import { Alerts } from "./pages/Alerts";
+import { Clients } from "./pages/Clients";
 import { Rules } from "./pages/Rules";
 import { Channels } from "./pages/Channels";
 import { Credentials } from "./pages/Credentials";
@@ -64,6 +65,7 @@ function App() {
         <Route path="devices/new" element={me.can_edit ? <AddDevice /> : <Navigate to="/devices" replace />} />
         <Route path="devices/:id" element={<DeviceDetail />} />
         <Route path="alerts" element={<Alerts />} />
+        <Route path="clients" element={<Clients />} />
         <Route path="rules" element={<Rules />} />
         <Route path="channels" element={<Channels />} />
         <Route path="credentials" element={<Credentials />} />

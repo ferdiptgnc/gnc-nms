@@ -30,6 +30,7 @@ export function Layout({ openAlerts }: { openAlerts: number }) {
               {openAlerts}
             </span>
           ) : null },
+        { to: "/clients", key: "nav.clients" },
       ],
     },
     {

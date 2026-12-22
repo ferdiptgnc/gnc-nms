@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SOURCES, durationText, expiryText, filterClients, matchesClient, seenText, sourceCounts, staleNote } from "./clientData.ts";
+import { SOURCES, durationText, expiryText, filterClients, matchesClient, searchPath, seenText, sourceCounts, staleNote } from "./clientData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -107,4 +107,9 @@ test("times and days are WIB whatever the local time zone is", () => {
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
+});
+
+test("searchPath builds the search request", () => {
+  assert.equal(searchPath({ q: " laptop ", source: "", showGone: false }), "/clients?q=laptop&connected=true");
+  assert.equal(searchPath({ q: "3c:22", source: "dhcp", showGone: true, tenant: 4 }), "/clients?q=3c%3A22&source=dhcp&tenant=4");
 });
