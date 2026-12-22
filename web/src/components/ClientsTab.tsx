@@ -1,11 +1,12 @@
 // The Klien tab of a device: the clients read from it by DHCP, hotspot,
-// wireless and CAPsMAN. Filtering happens here; nothing is asked of the server.
-// The table itself is shared with the Cari klien page.
-import { useState } from "react";
+// wireless and CAPsMAN, and the use of its DHCP pools. Filtering happens here;
+// nothing is asked of the server. The table itself is shared with the Cari
+// klien page.
+import { useId, useState } from "react";
 import { Link } from "react-router-dom";
-import type { Client, ClientSource, DeviceClients } from "../api";
+import type { Client, ClientPool, ClientSource, DeviceClients } from "../api";
 import { useI18n } from "../i18n";
-import { SOURCES, expiryText, filterClients, seenText, sourceCounts, staleNote } from "./clientData";
+import { SOURCES, clientState, expiryText, filterClients, poolView, seenText, sourceCounts, staleNote } from "./clientData";
 import { Empty, Led } from "./ui";
 
 export function ClientsTab({ data }: { data: DeviceClients }) {
@@ -17,7 +18,10 @@ export function ClientsTab({ data }: { data: DeviceClients }) {
   // A chip that has nothing left to show goes away, and its filter with it.
   const active = source && counts[source] > 0 ? source : "";
   const rows = filterClients(data.clients, { q, source: active, showGone });
-  const notes = data.sources.map((s) => ({ source: s.source, text: staleNote(s, t, locale) })).filter((n) => n.text);
+  const now = new Date();
+  const notes = data.sources
+    .map((s) => ({ source: s.source, failed: !!s.last_error, text: staleNote(s, t, locale, now) }))
+    .filter((n) => n.text);
   const chips: (ClientSource | "")[] = ["", ...SOURCES.filter((s) => counts[s] > 0)];
 
   return (
@@ -38,16 +42,43 @@ export function ClientsTab({ data }: { data: DeviceClients }) {
         </label>
       </div>
       {notes.map((n) => (
-        <p key={n.source} className="field-err">
+        <p key={n.source} className={n.failed ? "field-err" : "field-warn"}>
           {n.text}
         </p>
       ))}
+      {data.pools.length > 0 && <Pools pools={data.pools} />}
       {data.truncated && <p className="muted small">{t("cl.truncated", { n: data.clients.length })}</p>}
       {rows.length === 0 ? (
         <Empty>{t("cl.empty")}</Empty>
       ) : (
         <ClientTable clients={rows} />
       )}
+    </section>
+  );
+}
+
+/** The use of a device's DHCP pools: one row each, with a meter that turns amber from 90%. */
+function Pools({ pools }: { pools: ClientPool[] }) {
+  const { t } = useI18n();
+  const heading = useId();
+  return (
+    <section className="pools" aria-labelledby={heading}>
+      <h3 id={heading}>{t("cl.pools")}</h3>
+      <ul className="pool-list">
+        {pools.map((p) => {
+          const v = poolView(p, t);
+          return (
+            <li key={p.name}>
+              <span className="mono">{p.name}</span>
+              <span className="num">{v.use}</span>
+              <span className={v.hot ? "util hot" : "util"}>
+                <span className="util-bar" style={{ width: `${v.width}%` }} />
+                <span className="num">{v.percent}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -74,13 +105,15 @@ export function ClientTable({ clients, showDevice, showTenant }: { clients: Clie
         </thead>
         <tbody>
           {clients.map((c) => {
-            const st = c.connected ? "up" : "unknown";
+            const state = clientState(c, now);
+            // Old data: connected when last seen, but nothing has refreshed it since.
+            const st = state === "on" ? "up" : state === "old" ? "unreachable" : "unknown";
             return (
               <tr key={c.id}>
                 <td>
                   <span className={`status st-${st}`}>
                     <Led status={st} />
-                    {t(c.connected ? "cl.on" : "cl.off")}
+                    {t(`cl.${state}`)}
                   </span>
                 </td>
                 <td>{c.name || "—"}</td>

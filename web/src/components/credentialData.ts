@@ -24,3 +24,9 @@ export function pinText(sha: string): string {
   if (!sha) return "";
   return `${sha.slice(0, 16).toUpperCase().match(/../g)!.join(":")}…`;
 }
+
+/** What a device's pin line says for the credential chosen in the form: plain mode has no certificate to pin. */
+export function pinState(creds: Pick<APICredential, "id" | "tls_mode">[] | undefined, chosen: number | null, pin: string): "plain" | "pinned" | "unpinned" {
+  if (creds?.find((c) => c.id === chosen)?.tls_mode === "plain") return "plain";
+  return pin ? "pinned" : "unpinned";
+}

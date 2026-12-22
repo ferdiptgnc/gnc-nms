@@ -880,6 +880,34 @@ input[type="radio"] {
   position: relative;
 }
 
+/* DHCP pools on the Klien tab: name, use and the utilisation meter, one row
+   each, columns aligned across rows. The meter turns amber from 90%. */
+.pools {
+  margin: 4px 0 16px;
+}
+.pools h3 {
+  margin-bottom: 6px;
+}
+.pool-list {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content 92px;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pool-list li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+.pool-list li > .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- dashboard ---------- */
 
 .dash-head {
@@ -1681,6 +1709,12 @@ input[type="radio"] {
 }
 .field-err {
   color: var(--st-down);
+  font-size: 12px;
+  margin: 0;
+}
+/* A source that stopped without failing: data that may be old, not an error. */
+.field-warn {
+  color: var(--st-warning);
   font-size: 12px;
   margin: 0;
 }

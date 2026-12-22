@@ -4,7 +4,7 @@ import { useAsync } from "../hooks";
 import { useI18n } from "../i18n";
 import { useSession } from "../session";
 import { ErrorNote, Field, TenantSelect, errText, useToast } from "./ui";
-import { pinText } from "./credentialData";
+import { pinState, pinText } from "./credentialData";
 
 export type DeviceInput = {
   tenant_id: number; ip: string; hostname: string; snmp_credential_id: number | null; snmp_port: number;
@@ -34,6 +34,7 @@ export function DeviceForm({ initial, editing, pin, onPinReset, submitLabel, onS
   const devices = useAsync(() => (v.tenant_id ? api.get<Device[]>(`/devices${qs({ tenant: v.tenant_id })}`) : Promise.resolve([])), [v.tenant_id]);
   const parents = useMemo(() => (devices.data ?? []).filter((d) => d.id !== editing), [devices.data, editing]);
   const set = <K extends keyof DeviceInput>(k: K, x: DeviceInput[K]) => setV((o) => ({ ...o, [k]: x }));
+  const pinLine = pinState(apiCreds.data, v.api_credential_id, pin ?? "");
 
   const resetPin = async () => {
     setResetting(true);
@@ -111,17 +112,17 @@ export function DeviceForm({ initial, editing, pin, onPinReset, submitLabel, onS
         </Field>
         {editing !== undefined && initial.api_credential_id !== null && (
           <div className="field-wide pin-status">
-            {pin ? (
+            {pinLine === "pinned" ? (
               <>
                 <span>
-                  {t("add.pinned")} <span className="mono">{pinText(pin)}</span>
+                  {t("add.pinned")} <span className="mono">{pinText(pin ?? "")}</span>
                 </span>
                 <button type="button" className="btn btn-small" onClick={resetPin} disabled={resetting}>
                   {t("add.pinReset")}
                 </button>
               </>
             ) : (
-              <span className="muted small">{t("add.notPinned")}</span>
+              <span className="muted small">{t(pinLine === "plain" ? "add.pinPlain" : "add.notPinned")}</span>
             )}
           </div>
         )}

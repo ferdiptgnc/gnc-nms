@@ -1,9 +1,9 @@
 // UI smoke test against a running dev stack (scripts/dev-stack.sh):
 // logs in, visits Dashboard, Devices, DeviceDetail (graphs, Tabel, ports),
 // Alerts, SNMP pollers and the ready-made rules of the demo tenant, the
-// clients read from the fake router (Kredensial, the Klien tab, the pinned
-// certificate, Cari klien, the pool alert), then checks what a customer
-// viewer must not see;
+// clients read from the fake router (Kredensial, the Klien tab and its DHCP
+// pools, the pinned certificate, Cari klien, the pool alert), then checks
+// what a customer viewer must not see;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
 //
@@ -167,6 +167,10 @@ try {
   await waitReloading(rowWith("laptop-keuangan"), "laptop-keuangan in the Klien tab");
   const chips = page.getByRole("group", { name: "Sumber", exact: true });
   await waitReloading(chips.getByRole("button", { name: /^DHCP\s*\d+$/ }), "the DHCP chip");
+  // The pool block above the table: the demo guest pool is 90.9% used.
+  const pools = page.getByRole("region", { name: "Pool DHCP", exact: true });
+  await waitReloading(pools.getByText("pool-tamu", { exact: true }), "pool-tamu in the Pool DHCP block");
+  await pools.getByText("10 dari 11 alamat", { exact: true }).waitFor();
   // Hotspot clients come from an SNMP poller with a 300 s interval, so on a
   // fresh database its first run can be more than 5 minutes away.
   await waitReloading(chips.getByRole("button", { name: /^Hotspot\s*\d+$/ }), "the Hotspot chip", 360_000);

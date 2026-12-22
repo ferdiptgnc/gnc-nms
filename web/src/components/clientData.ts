@@ -1,11 +1,14 @@
 // Pure helpers for the client lists: filtering and the time texts. Kept free
 // of React so node --test can run them.
-import type { Client, ClientSource, ClientSourceState } from "../api";
+import type { Client, ClientPool, ClientSource, ClientSourceState } from "../api";
 import type { Key } from "../i18n/id";
 
 type T = (k: Key, v?: Record<string, string | number>) => string;
 
 export const SOURCES: ClientSource[] = ["dhcp", "hotspot", "wireless", "capsman"];
+
+/** Data older than this is called old: three collections (5 min apart) have not refreshed it. */
+export const STALE_MS = 15 * 60 * 1000;
 
 /** The server search's rule (store.Clients.Search): part of the name, the start of the IP, or part of the MAC in any notation. */
 export function matchesClient(c: Client, q: string): boolean {
@@ -50,13 +53,22 @@ const sameDay = (a: Date, b: Date) => {
   return day(a) === day(b);
 };
 
-/** The time left on a lease, or when it ran out. A row that is no longer connected has none left. */
+/**
+ * The time left on a lease, or when it ran out. A client that left before
+ * its lease ran out shows none: the lease end says nothing about it.
+ */
 export function expiryText(c: Client, now: Date, t: T, locale: string): string {
   if (!c.expires_at) return "—";
   const end = new Date(c.expires_at);
   const left = (end.getTime() - now.getTime()) / 1000;
-  if (c.connected && left > 0) return t("cl.lease", { d: durationText(left, t) });
+  if (left > 0) return c.connected ? t("cl.lease", { d: durationText(left, t) }) : "—";
   return t("cl.ended", { at: sameDay(end, now) ? clock(end, locale) : dayAndClock(end, locale) });
+}
+
+/** A row's status: connected, connected by data that is old (nothing refreshed it), or gone. */
+export function clientState(c: Pick<Client, "connected" | "last_seen">, now: Date): "on" | "old" | "off" {
+  if (!c.connected) return "off";
+  return now.getTime() - new Date(c.last_seen).getTime() > STALE_MS ? "old" : "on";
 }
 
 export function seenText(iso: string, now: Date, t: T, locale: string): string {
@@ -84,13 +96,24 @@ export function searchPath(f: { q: string; source: ClientSource | ""; showGone: 
   return s ? `/clients?${s}` : "/clients";
 }
 
-/** The warning for a source whose last fetch failed, else null. */
-export function staleNote(s: ClientSourceState, t: T, locale: string): string | null {
-  if (!s.last_error) return null;
+/**
+ * The warning for a source whose last fetch failed, or whose data has not
+ * been refreshed for STALE_MS (the credential was removed, the device
+ * disabled or unreachable: nothing fails then), else null.
+ */
+export function staleNote(s: ClientSourceState, t: T, locale: string, now = new Date()): string | null {
   const source = t(`cl.src.${s.source}`);
-  if (!s.last_ok_at) return t("cl.never", { source, error: s.last_error });
+  if (s.last_error && !s.last_ok_at) return t("cl.never", { source, error: s.last_error });
+  if (!s.last_ok_at) return null;
   const ok = new Date(s.last_ok_at);
-  // The date is left out when the data is from the same day as the failed fetch.
-  const at = sameDay(ok, new Date(s.last_run_at)) ? clock(ok, locale) : dayAndClock(ok, locale);
-  return t("cl.stale", { source, at, error: s.last_error });
+  // The date is left out for data from today.
+  const at = sameDay(ok, now) ? clock(ok, locale) : dayAndClock(ok, locale);
+  if (s.last_error) return t("cl.stale", { source, at, error: s.last_error });
+  return now.getTime() - ok.getTime() > STALE_MS ? t("cl.idle", { source, at }) : null;
+}
+
+/** What a pool row shows. The share has one decimal and a point, as in the pool alert; it is hot from 90%. */
+export function poolView(p: ClientPool, t: T): { use: string; percent: string; width: number; hot: boolean } {
+  const shown = Math.round(p.percent * 10) / 10;
+  return { use: t("cl.poolUse", { used: p.used, size: p.size }), percent: `${shown.toFixed(1)}%`, width: Math.min(100, shown), hot: shown >= 90 };
 }

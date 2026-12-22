@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ROUTEROS_SETUP, credentialKind, pinText } from "./credentialData.ts";
+import { ROUTEROS_SETUP, credentialKind, pinState, pinText } from "./credentialData.ts";
 import { id } from "../i18n/id.ts";
 
 const t = (k, vars) => {
@@ -29,4 +29,17 @@ test("the router setup guide is the five commands, exactly", () => {
 test("a pin is shown as its first eight bytes", () => {
   assert.equal(pinText("3fa29c015d77e0b4" + "ab".repeat(24)), "3F:A2:9C:01:5D:77:E0:B4…");
   assert.equal(pinText(""), "");
+});
+
+test("the pin line of a device follows the chosen credential's mode", () => {
+  const tls = { id: 1, tls_mode: "tls_pinned" }, plain = { id: 2, tls_mode: "plain" };
+  const creds = [tls, plain];
+  assert.equal(pinState(creds, 1, "ab".repeat(32)), "pinned");
+  assert.equal(pinState(creds, 1, ""), "unpinned");
+  // Plain mode has no certificate: whatever pin is stored, there is none to reset.
+  assert.equal(pinState(creds, 2, "ab".repeat(32)), "plain");
+  assert.equal(pinState(creds, 2, ""), "plain");
+  // Not loaded yet, or no credential chosen: as before.
+  assert.equal(pinState(undefined, 2, ""), "unpinned");
+  assert.equal(pinState(creds, null, "ab".repeat(32)), "pinned");
 });
