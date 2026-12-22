@@ -44,7 +44,8 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 		"mikrotik.simple_queues", "fortigate.ha_mode", "fortigate.ha", "fortigate.vpn", "fortigate.vdom",
 		"fortigate.dhcp", "cisco.env_temperature", "cisco.env_fan", "cisco.env_psu", "cisco.stack",
 		"standard.poe", "standard.poe_ports",
-		"ruijie.optical", "ruijie.fans", "ruijie.power", "ruijie.temperature"}
+		"ruijie.optical", "ruijie.fans", "ruijie.power", "ruijie.temperature",
+		"aruba.instant_aps", "aruba.instant_radios", "aruba.instant_ssids"}
 	var got []string
 	names := map[string]string{}
 	for _, e := range entries {
@@ -58,6 +59,13 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 			if !custompoll.Matches(p.Scope, store.Device{Vendor: "ruijie", OS: "RGOS"}) ||
 				custompoll.Matches(p.Scope, store.Device{Vendor: "ruijie"}) ||
 				custompoll.Matches(p.Scope, store.Device{Vendor: "mikrotik", OS: "routeros"}) {
+				t.Errorf("%s: wrong OS scope match, scope=%+v", e.Key, p.Scope)
+			}
+		}
+		if strings.HasPrefix(e.Key, "aruba.instant_") {
+			if !custompoll.Matches(p.Scope, store.Device{Vendor: "aruba", OS: "aruba-instant"}) ||
+				custompoll.Matches(p.Scope, store.Device{Vendor: "aruba", OS: "arubaos"}) ||
+				custompoll.Matches(p.Scope, store.Device{Vendor: "aruba", OS: "arubaos-cx"}) {
 				t.Errorf("%s: wrong OS scope match, scope=%+v", e.Key, p.Scope)
 			}
 		}
@@ -90,8 +98,8 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 		}
 		seen[x.Key] = true
 	}
-	if len(tmpl) != 20 {
-		t.Errorf("templates = %d, want 20", len(tmpl))
+	if len(tmpl) != 24 {
+		t.Errorf("templates = %d, want 24", len(tmpl))
 	}
 }
 
@@ -259,6 +267,10 @@ func TestPackFormulas(t *testing.T) {
 		{"ruijie.optical", "tx_dbm", map[string]float64{"tx": -10000}, 0, false},
 		{"ruijie.optical", "temperature", map[string]float64{"temp_raw": 0}, 0, false},
 		{"ruijie.optical", "temperature", map[string]float64{"temp_raw": 38}, 38, true},
+		{"aruba.instant_aps", "memory", map[string]float64{"mem_total": 1000, "mem_free": 250}, 75, true},
+		{"aruba.instant_aps", "memory", map[string]float64{"mem_total": 0, "mem_free": 0}, 0, false},
+		{"aruba.instant_radios", "noise", map[string]float64{"noise_raw": 95}, -95, true},
+		{"aruba.instant_radios", "noise", map[string]float64{"noise_raw": -92}, -92, true},
 	}
 	for _, c := range cases {
 		got, ok := evalField(t, entries, c.key, c.field, c.vars)

@@ -1,0 +1,70 @@
+# Aruba Instant clusters, polled through the virtual controller (AI-AP-MIB).
+# One GNC device is one cluster: the tables list every AP in it.
+- key: aruba.instant_aps
+  name: AP Aruba Instant
+  version: 1
+  kind: table
+  interval: 120
+  scope: {os: [aruba-instant]}
+  definition:
+    table: ".1.3.6.1.4.1.14823.2.3.3.1.2.1.1"
+    label: name
+    count: true
+    graph: [cpu, memory]
+    fields:
+      - {name: mac, type: mac, index: "1-6"}
+      - {name: name, oid: ".2", type: text, mib: AI-AP-MIB::aiAPName}
+      - {name: ip, oid: ".3", type: ip, mib: AI-AP-MIB::aiAPIPAddress}
+      - {name: model, oid: ".6", type: text, mib: AI-AP-MIB::aiAPModelName}
+      - {name: serial, oid: ".4", type: text, mib: AI-AP-MIB::aiAPSerialNum}
+      - {name: cpu, oid: ".7", type: gauge, unit: "%", mib: AI-AP-MIB::aiAPCPUUtilization}
+      - {name: mem_free, oid: ".8", type: gauge, hidden: true, mib: AI-AP-MIB::aiAPMemoryFree}
+      - {name: mem_total, oid: ".10", type: gauge, hidden: true, mib: AI-AP-MIB::aiAPTotalMemory}
+      - {name: memory, type: gauge, formula: (mem_total-mem_free)/mem_total*100, unit: "%"}
+      - {name: uptime, oid: ".9", type: timeticks, mib: AI-AP-MIB::aiAPUptime}
+      - {name: status, oid: ".11", type: enum, enum: {1: aktif, 2: mati}, mib: AI-AP-MIB::aiAPStatus}
+  alerts:
+    - {key: down, name: AP Instant mati, field: status, op: "==", value: mati, severity: critical, for_seconds: 300}
+
+- key: aruba.instant_radios
+  name: Radio Aruba Instant
+  version: 1
+  kind: table
+  interval: 300
+  scope: {os: [aruba-instant]}
+  definition:
+    table: ".1.3.6.1.4.1.14823.2.3.3.1.2.2.1"
+    label: radio_mac
+    graph: [utilization, clients, noise]
+    fields:
+      - {name: ap_mac, type: mac, index: "1-6"}
+      - {name: radio, type: gauge, index: "7"}
+      - {name: radio_mac, oid: ".3", type: mac, mib: AI-AP-MIB::aiRadioMACAddress}
+      - {name: channel, oid: ".4", type: text, mib: AI-AP-MIB::aiRadioChannel}
+      - {name: noise_raw, oid: ".6", type: gauge, hidden: true, mib: AI-AP-MIB::aiRadioNoiseFloor}
+      # Firmware differs on the sign; a noise floor is always below 0 dBm.
+      - {name: noise, type: gauge, formula: -abs(noise_raw), unit: dBm}
+      - {name: utilization, oid: ".8", type: gauge, unit: "%", mib: AI-AP-MIB::aiRadioUtilization64}
+      - {name: clients, oid: ".21", type: gauge, mib: AI-AP-MIB::aiRadioClientNum}
+      - {name: status, oid: ".20", type: enum, enum: {1: aktif, 2: mati}, mib: AI-AP-MIB::aiRadioStatus}
+      - {name: mode, oid: ".22", type: text, mib: AI-AP-MIB::aiRadioMode}
+  alerts:
+    - {key: down, name: Radio Wi-Fi mati, field: status, op: "==", value: mati, severity: warning, for_seconds: 300}
+    - {key: busy, name: Radio Wi-Fi sibuk, field: utilization, op: ">=", threshold: 80, severity: warning, for_seconds: 900}
+
+- key: aruba.instant_ssids
+  name: SSID Aruba Instant
+  version: 1
+  kind: table
+  interval: 300
+  scope: {os: [aruba-instant]}
+  definition:
+    table: ".1.3.6.1.4.1.14823.2.3.3.1.1.7.1"
+    label: ssid
+    graph: [clients]
+    fields:
+      - {name: ssid, oid: ".2", type: text, mib: AI-AP-MIB::aiSSID}
+      - {name: clients, oid: ".4", type: gauge, mib: AI-AP-MIB::aiSSIDClientNum}
+      - {name: status, oid: ".3", type: enum, enum: {0: aktif, 1: dimatikan}, mib: AI-AP-MIB::aiSSIDStatus}
+  alerts:
+    - {key: disabled, name: SSID dimatikan, field: status, op: "==", value: dimatikan, severity: warning}
