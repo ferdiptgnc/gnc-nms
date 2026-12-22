@@ -102,7 +102,7 @@ PoE, klien Wireless. Ini fondasi "tangkap apa pun dari SNMP".
    - FortiGate: mode & sinkron HA, tunnel VPN, jumlah sesi, pemakaian lease DHCP,
      CPU/memori per VDOM.
    - Cisco: sensor lingkungan (CISCO-ENVMON), stack (CISCO-STACKWISE), PoE.
-   - Ruijie dan Aruba: menyusul di akhir fase.
+   - Ruijie (optik SFP, kipas, PSU, suhu) dan Aruba Instant (AP, radio, SSID) sudah ada; controller ArubaOS dan switch AOS-CX menyusul.
 7. **Halaman "Klien aktif"** per perangkat: gabungan klien hotspot, wireless, dan
    DHCP.
 8. **Detail lease DHCP dengan waktu habis** lewat RouterOS REST API (jenis

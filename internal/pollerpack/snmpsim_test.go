@@ -62,18 +62,24 @@ func TestSnmpsimPacks(t *testing.T) {
 		if e.Key == "ruijie.optical" {
 			// Port 26 has no DDM (RX/TX -10000, temperature 0): no readings,
 			// so "Sinyal SFP lemah" cannot fire for it. Port 25 has DDM.
+			saw25, saw26 := false, false
 			for _, r := range res.Rows {
 				switch r.Index {
 				case "26":
-					if r.Values["rx_dbm"] != nil || r.Values["temperature"] != nil {
+					saw26 = true
+					if r.Values["rx_dbm"] != nil || r.Values["tx_dbm"] != nil || r.Values["temperature"] != nil {
 						t.Errorf("ruijie.optical port 26 (no DDM) values = %v", r.Values)
 					}
 				case "25":
+					saw25 = true
 					rx, ok := r.Values["rx_dbm"].(float64)
 					if !ok || rx < -7 || rx > -5 {
 						t.Errorf("ruijie.optical port 25 rx_dbm = %v, want -7..-5", r.Values["rx_dbm"])
 					}
 				}
+			}
+			if !saw25 || !saw26 {
+				t.Errorf("ruijie.optical rows: saw port 25 = %v, port 26 = %v", saw25, saw26)
 			}
 		}
 	}

@@ -325,7 +325,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                     </>
                   )}
                 </Field>
-                <Field label={t("po.tags")} wide>
+                <Field label={t("po.tags")}>
                   {(id) => <input id={id} value={v.scope.tags} onChange={(e) => setScope("tags", e.target.value)} />}
                 </Field>
               </div>

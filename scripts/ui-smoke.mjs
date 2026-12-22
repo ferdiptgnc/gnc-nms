@@ -115,7 +115,8 @@ try {
   await page.getByRole("heading", { name: "Poller SNMP" }).waitFor();
   await page.locator(".table-wrap table tbody tr").first().waitFor();
   const pollers = await page.locator(".table-wrap table tbody").innerText();
-  const absent = ["Lease DHCP", "Optik SFP", "Optik SFP Ruijie", "AP Aruba Instant"].filter((n) => !pollers.includes(n));
+  // Compare whole cells: "Optik SFP" is a substring of "Optik SFP Ruijie".
+  const absent = ["Lease DHCP", "Optik SFP", "Optik SFP Ruijie", "AP Aruba Instant"].filter((n) => !pollers.split(/[\t\n]/).some((cell) => cell.trim() === n));
   if (absent.length) throw new Error(`poller list is missing ${absent.join(", ")}`);
   await shot("06b-pollers");
 
@@ -125,8 +126,7 @@ try {
   await page.getByRole("heading", { name: "Aturan alert", level: 1 }).waitFor();
   const ready = page.locator(".ru-templates");
   await ready.getByRole("heading", { name: "Aturan siap pakai" }).waitFor();
-  // The Ruijie pack ships a rule of the same name, so pick the MikroTik one by its poller.
-  const weak = ready.getByRole("row", { name: /Sinyal SFP lemah Optik SFP rx_dbm/ }).getByRole("checkbox", { name: "Aktif Sinyal SFP lemah" });
+  const weak = ready.getByRole("checkbox", { name: "Aktif Sinyal SFP lemah", exact: true });
   await weak.waitFor({ timeout: 15000 });
   if (!(await weak.isChecked())) throw new Error("the ready-made rule Sinyal SFP lemah is not switched on");
   await page.waitForTimeout(300);

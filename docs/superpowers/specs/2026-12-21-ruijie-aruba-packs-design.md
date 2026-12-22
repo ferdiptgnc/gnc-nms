@@ -96,7 +96,7 @@ Beri komentar YAML di samping rumus ini.
 
 | Kunci template | Nama | Kondisi | Severity |
 |---|---|---|---|
-| `ruijie.optical.weak` | Sinyal SFP lemah | rx_dbm < -25 | warning |
+| `ruijie.optical.weak` | Sinyal SFP Ruijie lemah | rx_dbm < -25 | warning |
 | `ruijie.optical.rx_alarm` | Daya terima SFP alarm | rx_status == alarm | critical |
 | `ruijie.fans.fault` | Kipas Ruijie gangguan | status == gangguan | critical |
 | `ruijie.power.fault` | PSU Ruijie gangguan | status == gangguan | critical |

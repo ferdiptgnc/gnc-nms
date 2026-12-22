@@ -92,11 +92,18 @@ func TestLoadEmbeddedPacks(t *testing.T) {
 	}
 	tmpl := Templates(entries)
 	seen := map[string]bool{}
+	seenName := map[string]string{}
 	for _, x := range tmpl {
 		if seen[x.Key] {
 			t.Errorf("duplicate template %s", x.Key)
 		}
 		seen[x.Key] = true
+		// The name is copied into a tenant's rule, so two templates sharing
+		// one would show identical rows in the rule list.
+		if other, ok := seenName[x.Name]; ok {
+			t.Errorf("template name %q used by both %s and %s", x.Name, other, x.Key)
+		}
+		seenName[x.Name] = x.Key
 	}
 	if len(tmpl) != 24 {
 		t.Errorf("templates = %d, want 24", len(tmpl))

@@ -22,7 +22,7 @@
       - {name: temperature, type: gauge, formula: temp_raw + 0/temp_raw, unit: °C}
       - {name: rx_status, oid: ".34", type: enum, enum: {1: tidak diketahui, 2: normal, 3: peringatan, 4: alarm}, mib: RUIJIE-FIBER-MIB::ruijieFiberRXpowerStatus}
   alerts:
-    - {key: weak, name: Sinyal SFP lemah, field: rx_dbm, op: "<", threshold: -25, severity: warning}
+    - {key: weak, name: Sinyal SFP Ruijie lemah, field: rx_dbm, op: "<", threshold: -25, severity: warning}
     - {key: rx_alarm, name: Daya terima SFP alarm, field: rx_status, op: "==", value: alarm, severity: critical}
 
 - key: ruijie.fans
