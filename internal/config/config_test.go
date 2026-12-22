@@ -106,3 +106,22 @@ func TestLoadCustomPollConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestClientRetentionConfig(t *testing.T) {
+	t.Setenv("GNC_DATABASE_URL", "postgres://x")
+	t.Setenv("GNC_SECRET_KEY", key(32))
+	t.Setenv("GNC_CLIENT_RETENTION", "")
+	if c, err := Load(); err != nil || c.ClientRetention != 720*time.Hour {
+		t.Fatalf("default: %v %v", c.ClientRetention, err)
+	}
+	t.Setenv("GNC_CLIENT_RETENTION", "48h")
+	if c, err := Load(); err != nil || c.ClientRetention != 48*time.Hour {
+		t.Fatalf("48h: %v %v", c.ClientRetention, err)
+	}
+	for _, v := range []string{"30m", "abc"} {
+		t.Setenv("GNC_CLIENT_RETENTION", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GNC_CLIENT_RETENTION") {
+			t.Fatalf("%s: want GNC_CLIENT_RETENTION error, got %v", v, err)
+		}
+	}
+}

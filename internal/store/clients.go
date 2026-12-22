@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,6 +34,79 @@ type ClientSource struct {
 	LastRunAt time.Time  `json:"last_run_at" db:"last_run_at"`
 	LastOKAt  *time.Time `json:"last_ok_at" db:"last_ok_at"`
 	LastError string     `json:"last_error" db:"last_error"`
+}
+
+// Client is one stored client row as shown to users.
+type Client struct {
+	ID         int64          `json:"id" db:"id"`
+	TenantID   int64          `json:"tenant_id" db:"tenant_id"`
+	DeviceID   int64          `json:"device_id" db:"device_id"`
+	Source     string         `json:"source" db:"source"`
+	MAC        string         `json:"mac" db:"mac"`
+	IP         string         `json:"ip" db:"ip"` // "" when unknown
+	Name       string         `json:"name" db:"name"`
+	Detail     map[string]any `json:"detail" db:"detail"`
+	ExpiresAt  *time.Time     `json:"expires_at" db:"expires_at"`
+	FirstSeen  time.Time      `json:"first_seen" db:"first_seen"`
+	LastSeen   time.Time      `json:"last_seen" db:"last_seen"`
+	Connected  bool           `json:"connected" db:"connected"`
+	DeviceName string         `json:"device_name" db:"device_name"` // hostname, else the device IP
+	TenantName string         `json:"tenant_name" db:"tenant_name"`
+}
+
+// ClientQuery narrows Clients.Search. Zero values do not filter.
+type ClientQuery struct {
+	Q, Source string
+	Connected *bool
+	DeviceID  int64
+	Limit     int // 0 means 500
+}
+
+var (
+	likeEscaper  = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	macSeparator = strings.NewReplacer(":", "", "-", "", ".", "")
+)
+
+// macFragment returns q as the hex digits of a part of a MAC, or "" when q
+// cannot be one.
+func macFragment(q string) string {
+	h := strings.ToLower(macSeparator.Replace(q))
+	if strings.Trim(h, "0123456789abcdef") != "" {
+		return ""
+	}
+	return h
+}
+
+// Search returns the clients in the scope that match q: connected first, then
+// newest last_seen. q.Q matches part of the name, the start of the IP, or
+// part of the MAC in any of its usual notations.
+func (r *Clients) Search(ctx context.Context, sc Scope, q ClientQuery) ([]Client, error) {
+	all, ids := sc.args()
+	text := strings.TrimSpace(q.Q)
+	limit := q.Limit
+	if limit == 0 {
+		limit = 500
+	}
+	return many[Client](r.pool.Query(ctx, `SELECT c.id, c.tenant_id, c.device_id, c.source, c.mac,
+			COALESCE(host(c.ip),'') AS ip, c.name, c.detail, c.expires_at, c.first_seen, c.last_seen, c.connected,
+			COALESCE(NULLIF(d.hostname,''), d.ip) AS device_name, t.name AS tenant_name
+		FROM clients c JOIN devices d ON d.id=c.device_id JOIN tenants t ON t.id=c.tenant_id
+		WHERE ($1::bool OR c.tenant_id = ANY($2))
+		AND ($3::text='' OR lower(c.name) LIKE '%' || lower($3) || '%' ESCAPE '\'
+			OR host(c.ip) LIKE $3 || '%' ESCAPE '\'
+			OR ($4::text<>'' AND replace(c.mac, ':', '') LIKE '%' || $4 || '%'))
+		AND ($5::text='' OR c.source=$5)
+		AND ($6::bool IS NULL OR c.connected=$6)
+		AND ($7::bigint=0 OR c.device_id=$7)
+		ORDER BY c.connected DESC, c.last_seen DESC, c.id LIMIT $8`,
+		all, ids, likeEscaper.Replace(text), macFragment(text), q.Source, q.Connected, q.DeviceID, limit))
+}
+
+// Purge deletes clients last seen before the given time and returns how many.
+// It is unscoped (retention job only).
+func (r *Clients) Purge(ctx context.Context, before time.Time) (int64, error) {
+	tag, err := r.pool.Exec(ctx, "DELETE FROM clients WHERE last_seen < $1", before)
+	return tag.RowsAffected(), err
 }
 
 // Sync stores a list read from a device and marks the source as succeeded. A

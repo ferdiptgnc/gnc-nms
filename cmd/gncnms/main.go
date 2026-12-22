@@ -185,6 +185,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 	go sched.Run(ctx)
 	go csched.Run(ctx)
 	go collector.Run(ctx)
+	go clients.RunPurge(ctx, st, cfg.ClientRetention, 24*time.Hour, log)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

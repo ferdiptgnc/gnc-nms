@@ -124,6 +124,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/devices/{id}/pollers", s.devicePollers)
 			r.Get("/devices/{id}/poller-rows", s.devicePollerRows)
 			r.Post("/devices/{id}/snmp/walk", s.snmpWalk)
+			r.Get("/devices/{id}/clients", s.deviceClients)
+			r.Get("/clients", s.searchClients)
 
 			r.Get("/pollers", s.listPollers)
 			r.Post("/pollers", s.createPoller)

@@ -28,6 +28,8 @@ type Config struct {
 	PollerMaxSeries int
 	// NotifyAllowNets are internal networks notification channels may still reach.
 	NotifyAllowNets []netip.Prefix
+	// ClientRetention is how long a client row is kept after it was last seen.
+	ClientRetention time.Duration
 }
 
 func env(k, def string) string {
@@ -68,6 +70,9 @@ func Load() (Config, error) {
 	}
 	if c.PollerMaxSeries, err = strconv.Atoi(env("GNC_POLLER_MAX_SERIES", "2000")); err != nil || c.PollerMaxSeries < 100 {
 		return c, fmt.Errorf("invalid GNC_POLLER_MAX_SERIES (minimum 100)")
+	}
+	if c.ClientRetention, err = time.ParseDuration(env("GNC_CLIENT_RETENTION", "720h")); err != nil || c.ClientRetention < time.Hour {
+		return c, fmt.Errorf("invalid GNC_CLIENT_RETENTION (minimum 1h)")
 	}
 	if c.NotifyAllowNets, err = notifyAllowNets(); err != nil {
 		return c, err
