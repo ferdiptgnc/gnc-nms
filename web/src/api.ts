@@ -55,6 +55,14 @@ export interface Credential { id: number; tenant_id: number; name: string; versi
 export interface APICredential {
   id: number; tenant_id: number; name: string; kind: "routeros"; port: number; tls_mode: "tls_pinned" | "plain"; created_at: string;
 }
+export type ClientSource = "dhcp" | "hotspot" | "wireless" | "capsman";
+export interface Client {
+  id: number; tenant_id: number; device_id: number; source: ClientSource; mac: string; ip: string; name: string;
+  detail: Record<string, unknown>; expires_at: string | null; first_seen: string; last_seen: string; connected: boolean;
+  device_name: string; tenant_name: string;
+}
+export interface ClientSourceState { source: ClientSource; last_run_at: string; last_ok_at: string | null; last_error: string }
+export interface DeviceClients { clients: Client[]; sources: ClientSourceState[]; truncated: boolean }
 export interface DiscoveryJob {
   id: number; tenant_id: number; cidr: string; credential_ids: number[];
   status: "pending" | "running" | "done" | "failed"; found: number; created: number; error: string;

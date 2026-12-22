@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, type Device, type DevicePoller, type Event, type PollerRowsView, type Port, type Sensor } from "../api";
+import { api, type Device, type DeviceClients, type DevicePoller, type Event, type PollerRowsView, type Port, type Sensor } from "../api";
 import { useAsync } from "../hooks";
 import { useLive } from "../live";
 import { canEditTenant, useSession } from "../session";
@@ -9,13 +9,14 @@ import { fmtAgo, fmtBps, fmtDuration, fmtNum, fmtSpeed, fmtTime } from "../forma
 import { Chart, RangePicker, type RangeKey } from "../components/Chart";
 import { Metrics } from "../components/Metrics";
 import { PollerTables } from "../components/PollerTables";
+import { ClientsTab } from "../components/ClientsTab";
 import { WalkPanel } from "../components/WalkPanel";
 import { metricItems } from "../components/pollerData";
 import { eventLed, plainTitle } from "./dashboardData";
 import { DeviceForm, fromDevice } from "../components/DeviceForm";
 import { ConfirmDelete, Empty, ErrorNote, Led, Loading, Modal, StatusBadge, Tabs, errText, reasonText, useToast } from "../components/ui";
 
-type Tab = "graphs" | "tables" | "ports" | "sensors" | "events";
+type Tab = "graphs" | "tables" | "ports" | "sensors" | "clients" | "events";
 
 export function DeviceDetail() {
   const { t, locale } = useI18n();
@@ -38,11 +39,13 @@ export function DeviceDetail() {
   const events = useAsync(() => api.get<Event[]>(`/devices/${id}/events?limit=100`), [id]);
   const pollers = useAsync(() => api.get<DevicePoller[]>(`/devices/${id}/pollers`), [id]);
   const tables = useAsync(() => api.get<PollerRowsView[]>(`/devices/${id}/poller-rows`), [id]);
+  const clients = useAsync(() => api.get<DeviceClients>(`/devices/${id}/clients`), [id]);
   useLive(["device"], (e) => {
     if (e.data.id === id || e.data.device_id === id) {
       dev.reload();
       events.reload();
       tables.reload();
+      clients.reload();
     }
   });
 
@@ -156,6 +159,9 @@ export function DeviceDetail() {
           ...(tables.data?.length ? [{ id: "tables" as const, label: t("det.tab.tables"), count: tables.data.length }] : []),
           { id: "ports", label: t("det.tab.ports"), count: ports.data?.length },
           { id: "sensors", label: t("det.tab.sensors"), count: sensors.data?.length },
+          ...(clients.data?.clients.length || clients.data?.sources.length
+            ? [{ id: "clients" as const, label: t("det.tab.clients"), count: clients.data.clients.filter((c) => c.connected).length }]
+            : []),
           { id: "events", label: t("det.tab.events") },
         ]}
       />
@@ -206,6 +212,9 @@ export function DeviceDetail() {
             </table>
           </div>
         ))}
+
+      {tab === "clients" &&
+        (clients.data ? <ClientsTab data={clients.data} /> : clients.error ? <ErrorNote error={clients.error} onRetry={clients.reload} /> : <Loading />)}
 
       {tab === "events" &&
         (!events.data ? (

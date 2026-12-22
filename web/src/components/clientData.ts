@@ -1,0 +1,75 @@
+// Pure helpers for the client lists: filtering and the time texts. Kept free
+// of React so node --test can run them.
+import type { Client, ClientSource, ClientSourceState } from "../api";
+import type { Key } from "../i18n/id";
+
+type T = (k: Key, v?: Record<string, string | number>) => string;
+
+export const SOURCES: ClientSource[] = ["dhcp", "hotspot", "wireless", "capsman"];
+
+/** The server search's rule (store.Clients.Search): part of the name, the start of the IP, or part of the MAC in any notation. */
+export function matchesClient(c: Client, q: string): boolean {
+  const text = q.trim();
+  if (!text) return true;
+  const hex = text.replace(/[:.-]/g, "").toLowerCase();
+  const mac = /^[0-9a-f]+$/.test(hex) && c.mac.replace(/:/g, "").includes(hex);
+  return mac || c.ip.startsWith(text) || c.name.toLowerCase().includes(text.toLowerCase());
+}
+
+export function filterClients(list: Client[], f: { q: string; source: ClientSource | ""; showGone: boolean }): Client[] {
+  return list.filter((c) => (f.showGone || c.connected) && (!f.source || c.source === f.source) && matchesClient(c, f.q));
+}
+
+export function sourceCounts(list: Client[], showGone: boolean): Record<"all" | ClientSource, number> {
+  const n = { all: 0, dhcp: 0, hotspot: 0, wireless: 0, capsman: 0 };
+  for (const c of list) {
+    if (!showGone && !c.connected) continue;
+    n.all++;
+    n[c.source]++;
+  }
+  return n;
+}
+
+export function durationText(seconds: number, t: T): string {
+  const m = Math.floor(seconds / 60);
+  if (m < 1) return t("cl.dur.lt");
+  if (m < 60) return t("cl.dur.m", { m });
+  const h = Math.floor(m / 60);
+  if (h < 24) return t("cl.dur.hm", { h, m: String(m % 60).padStart(2, "0") });
+  return t("cl.dur.dh", { d: Math.floor(h / 24), h: h % 24 });
+}
+
+// Times are shown in the browser's time zone.
+const format = (d: Date, locale: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, options).format(d);
+const clock = (d: Date, locale: string) => format(d, locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const dayAndClock = (d: Date, locale: string) => `${format(d, locale, { day: "2-digit", month: "short" })} ${clock(d, locale)}`;
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+/** The time left on a lease, or when it ran out. A row that is no longer connected has none left. */
+export function expiryText(c: Client, now: Date, t: T, locale: string): string {
+  if (!c.expires_at) return "—";
+  const end = new Date(c.expires_at);
+  const left = (end.getTime() - now.getTime()) / 1000;
+  if (c.connected && left > 0) return t("cl.lease", { d: durationText(left, t) });
+  return t("cl.ended", { at: sameDay(end, now) ? clock(end, locale) : dayAndClock(end, locale) });
+}
+
+export function seenText(iso: string, now: Date, t: T, locale: string): string {
+  const seen = new Date(iso);
+  if (now.getTime() - seen.getTime() < 10 * 60_000) return t("cl.now");
+  if (sameDay(seen, now)) return t("cl.today", { at: clock(seen, locale) });
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (sameDay(seen, yesterday)) return t("cl.yesterday", { at: clock(seen, locale) });
+  return dayAndClock(seen, locale);
+}
+
+/** The warning for a source whose last fetch failed, else null. */
+export function staleNote(s: ClientSourceState, t: T, locale: string): string | null {
+  if (!s.last_error) return null;
+  const source = t(`cl.src.${s.source}`);
+  if (!s.last_ok_at) return t("cl.never", { source, error: s.last_error });
+  const ok = new Date(s.last_ok_at);
+  // The date is left out when the data is from the same day as the failed fetch.
+  const at = sameDay(ok, new Date(s.last_run_at)) ? clock(ok, locale) : dayAndClock(ok, locale);
+  return t("cl.stale", { source, at, error: s.last_error });
+}
