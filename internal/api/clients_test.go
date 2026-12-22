@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"net/http"
@@ -223,5 +224,26 @@ func TestDeviceClientsPools(t *testing.T) {
 	empty := e.device(e.tA.ID, "10.1.0.2")
 	if _, raw := e.clients(va, fmt.Sprintf("/api/v1/devices/%d/clients", empty.ID)); !strings.Contains(raw, `"pools":[]`) {
 		t.Fatalf("empty device: %s", raw)
+	}
+}
+
+// Search text PostgreSQL cannot hold is the caller's mistake: a 400, with no
+// audit row and nothing in the error log.
+func TestClientSearchRejectsBadText(t *testing.T) {
+	e, _, _ := clientEnv(t)
+	var logged strings.Builder
+	e.s.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	_, noc := e.user("noc@gnc.example", auth.RoleNOC, nil, e.tA.ID)
+	for _, q := range []string{"lap%00top", "%FF", "lap%C3"} {
+		code, b := e.do(noc, "GET", "/api/v1/clients?q="+q, nil)
+		if code != 400 || !strings.Contains(string(b), "teks pencarian tidak valid") {
+			t.Errorf("q=%s: %d %s", q, code, b)
+		}
+	}
+	if log := e.auditLog(); len(log) != 0 {
+		t.Errorf("audited: %+v", log)
+	}
+	if logged.Len() != 0 {
+		t.Errorf("log = %q", logged.String())
 	}
 }

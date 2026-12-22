@@ -37,6 +37,10 @@ func (s *Server) foundClients(w http.ResponseWriter, r *http.Request, sc store.S
 func (s *Server) searchClients(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
 	q := store.ClientQuery{Q: strings.TrimSpace(v.Get("q")), Source: v.Get("source")}
+	if !utf8.ValidString(q.Q) || strings.ContainsRune(q.Q, 0) { // PostgreSQL text cannot hold them
+		fail(w, http.StatusBadRequest, "teks pencarian tidak valid")
+		return
+	}
 	if utf8.RuneCountInString(q.Q) > maxClientQuery {
 		fail(w, http.StatusBadRequest, "teks pencarian terlalu panjang")
 		return
