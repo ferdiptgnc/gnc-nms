@@ -30,6 +30,24 @@ try {
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   const shot = (name) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
 
+  // Waits until the Tabel tab of the open device lists every text, reloading
+  // the page every 5 s (a new device's first poll lands within its interval).
+  async function waitForTables(host, texts) {
+    const deadline = Date.now() + 150_000;
+    for (;;) {
+      const tab = page.getByRole("tab", { name: /Tabel/ });
+      if (await tab.count()) {
+        await tab.click();
+        const rows = await page.locator(".ptables").innerText();
+        if (texts.every((t) => rows.includes(t))) return;
+      }
+      if (Date.now() > deadline) throw new Error(`the Tabel tab of ${host} never showed ${texts.join(", ")}`);
+      await page.waitForTimeout(5000);
+      await page.reload();
+      await page.getByRole("heading", { name: host }).waitFor();
+    }
+  }
+
   await page.goto(base);
   await page.getByLabel("E-mail").fill(process.env.GNC_ADMIN_EMAIL ?? "admin@gnc.local");
   await page.getByLabel("Kata sandi").fill(process.env.GNC_ADMIN_PASSWORD ?? "gnc-admin-123");
@@ -66,19 +84,7 @@ try {
   await page.waitForTimeout(1500);
   await shot("04-device-graphs");
 
-  const deadline = Date.now() + 150_000;
-  for (;;) {
-    const tab = page.getByRole("tab", { name: /Tabel/ });
-    if (await tab.count()) {
-      await tab.click();
-      const rows = await page.locator(".ptables").innerText();
-      if (rows.includes("sfp-sfpplus1") && rows.includes("sfp-sfpplus2")) break;
-    }
-    if (Date.now() > deadline) throw new Error("the Tabel tab never showed sfp-sfpplus1 and sfp-sfpplus2");
-    await page.waitForTimeout(5000);
-    await page.reload();
-    await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
-  }
+  await waitForTables("mikrotik-edge-01", ["sfp-sfpplus1", "sfp-sfpplus2"]);
   await shot("04b-device-tables");
 
   await page.getByRole("tab", { name: /Port/ }).click();
@@ -87,6 +93,18 @@ try {
   await page.locator(".port-chart .chart").first().waitFor();
   await page.waitForTimeout(1500);
   await shot("05-device-ports");
+
+  for (const [host, texts, name] of [
+    ["ruijie-dist-01", ["TenGigabitEthernet 0/25", "TenGigabitEthernet 0/26"], "04c-ruijie-tables"],
+    ["aruba-ap-lobby", ["AP-Lobby-1", "AP-Lobby-2"], "04d-aruba-tables"],
+  ]) {
+    await page.getByRole("link", { name: "Perangkat", exact: true }).click();
+    await page.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
+    await page.getByRole("link", { name: host }).click();
+    await page.getByRole("heading", { name: host }).waitFor();
+    await waitForTables(host, texts);
+    await shot(name);
+  }
 
   await page.getByRole("link", { name: /^Alert( \d+)?$/ }).click();
   await page.getByRole("heading", { name: "Alert" }).waitFor();
@@ -97,7 +115,7 @@ try {
   await page.getByRole("heading", { name: "Poller SNMP" }).waitFor();
   await page.locator(".table-wrap table tbody tr").first().waitFor();
   const pollers = await page.locator(".table-wrap table tbody").innerText();
-  const absent = ["Lease DHCP", "Optik SFP"].filter((n) => !pollers.includes(n));
+  const absent = ["Lease DHCP", "Optik SFP", "Optik SFP Ruijie", "AP Aruba Instant"].filter((n) => !pollers.includes(n));
   if (absent.length) throw new Error(`poller list is missing ${absent.join(", ")}`);
   await shot("06b-pollers");
 
@@ -107,7 +125,8 @@ try {
   await page.getByRole("heading", { name: "Aturan alert", level: 1 }).waitFor();
   const ready = page.locator(".ru-templates");
   await ready.getByRole("heading", { name: "Aturan siap pakai" }).waitFor();
-  const weak = ready.getByRole("checkbox", { name: "Aktif Sinyal SFP lemah" });
+  // The Ruijie pack ships a rule of the same name, so pick the MikroTik one by its poller.
+  const weak = ready.getByRole("row", { name: /Sinyal SFP lemah Optik SFP rx_dbm/ }).getByRole("checkbox", { name: "Aktif Sinyal SFP lemah" });
   await weak.waitFor({ timeout: 15000 });
   if (!(await weak.isChecked())) throw new Error("the ready-made rule Sinyal SFP lemah is not switched on");
   await page.waitForTimeout(300);

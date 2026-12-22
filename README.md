@@ -38,7 +38,8 @@ yang dipakai hanya fakta OID vendor.
 - Paket poller bawaan yang langsung jalan tanpa disusun: MikroTik (lease DHCP,
   pengguna hotspot, klien wireless dan CAPsMAN, optik SFP, PoE, LTE, IPsec,
   simple queue), FortiGate (HA, VPN, VDOM, DHCP), Cisco (suhu, kipas, PSU,
-  stack) dan PoE standar. Poller hanya tampil di perangkat yang benar-benar
+  stack), Ruijie (optik SFP, kipas, PSU, suhu), Aruba Instant (AP, radio,
+  SSID) dan PoE standar. Poller hanya tampil di perangkat yang benar-benar
   mengirim datanya, dan tiap paket membawa aturan alert siap pakai yang
   tinggal dinyalakan pelanggan di halaman Aturan alert.
 - Alert dengan anti-alert-palsu dan notifikasi Telegram, WhatsApp, e-mail, webhook.
@@ -154,7 +155,7 @@ docs/superpowers/    desain dan rencana implementasi
 
 ## Roadmap
 
-- Paket poller Ruijie dan Aruba, menyusul setelah desain singkat.
+- Paket poller controller ArubaOS dan switch AOS-CX (sasaran OS untuk paket sudah ada).
 - Collector remote (binary yang sama, mode `collector`) dengan buffer saat WAN putus.
 - Topologi otomatis (LLDP/CDP/MNDP) dan peta dengan warna utilisasi link.
 - Driver API vendor: RouterOS API (CAPsMAN, queue, PPPoE/hotspot), FortiGate
