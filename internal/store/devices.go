@@ -40,6 +40,9 @@ type Device struct {
 	CreatedAt        time.Time       `json:"created_at" db:"created_at"`
 	TenantName       string          `json:"tenant_name" db:"tenant_name"`
 	TenantDownAfter  int             `json:"-" db:"tenant_down_after"`
+	APICredentialID  *int64          `json:"api_credential_id" db:"api_credential_id"`
+	// APICertSHA256 is the pinned API certificate; only SetAPIPin and ResetAPIPin write it.
+	APICertSHA256 string `json:"api_cert_sha256" db:"api_cert_sha256"`
 }
 
 // DeviceFilter narrows Devices.List.
@@ -73,7 +76,8 @@ type Devices struct{ pool *pgxpool.Pool }
 const deviceCols = `d.id, d.tenant_id, d.hostname, d.ip, d.snmp_credential_id, d.snmp_port, d.parent_id, d.vendor, d.os, d.model,
 	d.version, d.serial, d.sys_name, d.sys_descr, d.sys_object_id, d.location, d.status, d.status_reason,
 	d.status_state, d.last_polled_at, d.last_poll_ms, d.uptime_s, d.icmp_rtt_ms, d.icmp_loss, d.disabled, d.tags,
-	d.created_at, t.name AS tenant_name, t.down_after AS tenant_down_after`
+	d.created_at, t.name AS tenant_name, t.down_after AS tenant_down_after,
+	d.api_credential_id, d.api_cert_sha256`
 
 const deviceFrom = " FROM devices d JOIN tenants t ON t.id = d.tenant_id "
 
@@ -92,6 +96,16 @@ func (r *Devices) checkRefs(ctx context.Context, d Device) error {
 		var ok bool
 		if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM snmp_credentials WHERE id=$1 AND tenant_id=$2)",
 			*d.SNMPCredentialID, d.TenantID).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrInvalid
+		}
+	}
+	if d.APICredentialID != nil {
+		var ok bool
+		if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM api_credentials WHERE id=$1 AND tenant_id=$2)",
+			*d.APICredentialID, d.TenantID).Scan(&ok); err != nil {
 			return err
 		}
 		if !ok {
@@ -124,10 +138,10 @@ func (r *Devices) Create(ctx context.Context, sc Scope, d Device) (Device, error
 	}
 	var id int64
 	if err := r.pool.QueryRow(ctx, `INSERT INTO devices(tenant_id, hostname, ip, snmp_credential_id, parent_id, location, disabled, tags, snmp_port,
-		sys_name, sys_descr, sys_object_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+		sys_name, sys_descr, sys_object_id, api_credential_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
 		d.TenantID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags, d.SNMPPort,
-		d.SysName, d.SysDescr, d.SysObjectID).Scan(&id); err != nil {
+		d.SysName, d.SysDescr, d.SysObjectID, d.APICredentialID).Scan(&id); err != nil {
 		return Device{}, conflict(err)
 	}
 	return r.Get(ctx, sc, id)
@@ -169,8 +183,8 @@ func (r *Devices) Update(ctx context.Context, sc Scope, d Device) (Device, error
 		return Device{}, err
 	}
 	if _, err := r.pool.Exec(ctx, `UPDATE devices SET hostname=$2, ip=$3, snmp_credential_id=$4, parent_id=$5,
-		location=$6, disabled=$7, tags=$8, snmp_port=$9 WHERE id=$1`,
-		d.ID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags, d.SNMPPort); err != nil {
+		location=$6, disabled=$7, tags=$8, snmp_port=$9, api_credential_id=$10 WHERE id=$1`,
+		d.ID, d.Hostname, d.IP, d.SNMPCredentialID, d.ParentID, d.Location, d.Disabled, d.Tags, d.SNMPPort, d.APICredentialID); err != nil {
 		return Device{}, conflict(err)
 	}
 	return r.Get(ctx, sc, d.ID)
@@ -180,6 +194,26 @@ func (r *Devices) Update(ctx context.Context, sc Scope, d Device) (Device, error
 func (r *Devices) Delete(ctx context.Context, sc Scope, id int64) error {
 	all, ids := sc.args()
 	tag, err := r.pool.Exec(ctx, "DELETE FROM devices WHERE id=$1 AND ($2::bool OR tenant_id = ANY($3))", id, all, ids)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetAPIPin records the API certificate hash of a device that has none yet. It
+// is unscoped (collector only).
+func (r *Devices) SetAPIPin(ctx context.Context, id int64, sha string) error {
+	_, err := r.pool.Exec(ctx, "UPDATE devices SET api_cert_sha256=$2 WHERE id=$1 AND api_cert_sha256=''", id, sha)
+	return err
+}
+
+// ResetAPIPin forgets the pinned certificate of a device inside the scope.
+func (r *Devices) ResetAPIPin(ctx context.Context, sc Scope, id int64) error {
+	all, ids := sc.args()
+	tag, err := r.pool.Exec(ctx, "UPDATE devices SET api_cert_sha256='' WHERE id=$1 AND ($2::bool OR tenant_id = ANY($3))", id, all, ids)
 	if err != nil {
 		return err
 	}

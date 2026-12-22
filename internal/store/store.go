@@ -27,6 +27,9 @@ type Store struct {
 	Audit       *Audit
 	Pollers     *Pollers
 	Mibs        *Mibs
+
+	APICredentials *APICredentials
+	Clients        *Clients
 }
 
 // New builds a Store. box encrypts secrets at rest.
@@ -46,6 +49,8 @@ func New(pool *pgxpool.Pool, box *secret.Box) *Store {
 	s.Audit = &Audit{pool: pool}
 	s.Pollers = &Pollers{pool: pool}
 	s.Mibs = &Mibs{pool: pool}
+	s.APICredentials = &APICredentials{pool: pool, box: box}
+	s.Clients = &Clients{pool: pool}
 	return s
 }
 
