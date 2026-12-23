@@ -8,7 +8,8 @@ import { useI18n, type Key } from "../../i18n";
 import { useLive } from "../../live";
 import { plainTitle } from "../../pages/dashboardData";
 import { IconX } from "../icons";
-import { ErrorNote, Panel, reasonText, SevBadge, StatusBadge, Tooltip } from "../ui";
+import { ErrorNote, Panel, SevBadge, StatusBadge, Tooltip } from "../ui";
+import { reasonText } from "../deviceStatus";
 import type { MapSelection } from "./NetworkMap";
 
 export function MapSidePanel({ topology, selected, onClose }: { topology: Topology; selected: MapSelection; onClose: () => void }) {
@@ -64,7 +65,7 @@ function DeviceFacts({ node, outside }: { node: TopologyNode; outside: boolean }
   useLive(["alert"], alerts.reload);
   const up = device.data?.uptime_s;
   // A parent outside the viewer's scope is never named (plan: held-device wording).
-  const why = node.reason === "parent_down" && outside ? t("map.parentOutside") : reasonText(node.reason, t);
+  const why = reasonText({ status_reason: node.reason, parent_outside_scope: outside }, t);
   return (
     <>
       <Facts

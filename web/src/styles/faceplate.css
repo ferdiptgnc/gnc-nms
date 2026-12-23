@@ -1,0 +1,184 @@
+/* The port faceplate of a device page: a dark switch face, each port a button. */
+.face {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px 16px;
+  border-radius: var(--r-ctl);
+  background: var(--face-bg);
+  color: var(--face-text);
+  overflow-x: auto;
+}
+.face-title,
+.face-caption {
+  font-size: var(--t-12);
+  color: var(--face-text);
+}
+.face-unit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+}
+.face-unit-no {
+  flex-basis: 100%;
+}
+.face-group {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.face-main {
+  flex-basis: 0;
+  min-width: 164px;
+}
+.face-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.face-block {
+  display: grid;
+  flex-grow: 0;
+  grid-template-rows: repeat(2, 26px);
+  gap: 8px 4px;
+}
+.face-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+}
+.face-side-right {
+  margin-left: auto;
+}
+/* A small group fills downwards first, as the big ones do: 1 above 2. */
+.face-small {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 26px);
+  grid-auto-columns: minmax(34px, max-content);
+  gap: 8px 4px;
+}
+.face .tip-anchor {
+  display: flex;
+  min-width: 0;
+}
+
+.port-low {
+  --p-bg: var(--face-low);
+  --p-line: var(--face-lowLine);
+  --p-ink: var(--face-lowInk);
+}
+.port-mid {
+  --p-bg: var(--face-mid);
+  --p-line: var(--face-midLine);
+  --p-ink: var(--face-midInk);
+}
+.port-high {
+  --p-bg: var(--face-high);
+  --p-line: var(--face-highLine);
+  --p-ink: var(--face-highInk);
+}
+.port-crit {
+  --p-bg: var(--face-crit);
+  --p-line: var(--face-critLine);
+  --p-ink: var(--face-critInk);
+}
+.port-down {
+  --p-bg: var(--face-down);
+  --p-line: var(--face-downLine);
+  --p-ink: var(--face-downInk);
+}
+.port-admin {
+  --p-bg: transparent;
+  --p-line: var(--face-adminLine);
+  --p-ink: var(--face-text);
+}
+.port-unknown {
+  --p-bg: var(--face-unknown);
+  --p-line: var(--face-adminLine);
+  --p-ink: var(--face-unknownInk);
+}
+
+.jack {
+  position: relative;
+  width: 100%;
+  min-width: 20px;
+  height: 26px;
+  padding: 0 2px;
+  overflow: hidden;
+  border: 1px solid var(--p-line);
+  border-radius: var(--r-tag);
+  background: var(--p-bg);
+  color: var(--p-ink);
+  font: 600 var(--t-12) / 1 var(--font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.jack.port-admin,
+.face-key.port-admin {
+  border-style: dashed;
+}
+.jack.port-unknown,
+.face-key.port-unknown {
+  border-style: dotted;
+}
+.jack-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: currentColor;
+}
+.jack[aria-pressed="true"] {
+  outline: 2px solid var(--surface);
+  outline-offset: 2px;
+}
+.jack:focus-visible {
+  outline: 3px solid var(--navAccent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.face-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-12);
+  color: var(--muted);
+}
+.face-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.face-key {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--p-line);
+  border-radius: 3px;
+  background: var(--p-bg);
+}
+
+.ptip {
+  display: grid;
+  gap: 4px;
+  min-width: 220px;
+}
+.ptip-head {
+  overflow-wrap: anywhere;
+}
+.ptip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.face-table {
+  max-height: 340px;
+  overflow: auto;
+}

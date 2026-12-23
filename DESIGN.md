@@ -53,6 +53,26 @@ magenta). Every chart has a legend that shows the latest values.
 | Status | the same status colours; light tones for text |
 | Charts | `#338ced`, `#e76624` |
 
+### Port faceplate (device page)
+
+The face is `#1D2939` with text `#D0D5DD`. Colour is the higher of inbound and
+outbound utilisation; a bar along the bottom of a port shows the same share, so
+it never rests on colour alone. The legend is always shown.
+
+| Port | Fill, border, number |
+|---|---|
+| Under 10% | `#D1FADF`, `#6CE9A6`, `#054F31` |
+| 10 to 50% | `#75E0A7`, `#32D583`, `#053321` |
+| Over 50 to 80% | `#FEC84B`, `#F79009`, `#4E1D09` |
+| Over 80% | `#D92D20`, `#F97066`, white |
+| Not connected | `#EAECF0`, `#CBD2DC`, `#475467` |
+| Admin down | none, dashed `#98A2B3` |
+| Unknown speed | white, dotted `#98A2B3`, `#344054` |
+
+Device charts draw reboot, down and up events as dashed vertical lines, open
+alert periods as `#FEF3F2` bands and the alert threshold as a dashed `#D92D20`
+line with its label at the left.
+
 ## Typography
 
 - IBM Plex Sans 400, 500, 600, 700 for all text.

@@ -80,6 +80,8 @@ export interface DiscoveryJob {
   status: "pending" | "running" | "done" | "failed"; found: number; created: number; error: string;
   created_at: string; finished_at: string | null;
 }
+/** GET /devices/{id}/thresholds: the lowest threshold in percent (°C for temp_high) of each rule kind that applies. */
+export type Thresholds = Partial<Record<"if_util_high" | "cpu_high" | "mem_high" | "temp_high", number>>;
 export interface Series { label: string; points: [number, number][] }
 
 // Custom SNMP pollers (staff) and what customers see of them.

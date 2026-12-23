@@ -5,12 +5,17 @@ import { useAsync } from "../hooks";
 import { useI18n } from "../i18n";
 import { Chart, SPAN, metricFormat, type RangeKey } from "./Chart";
 import { peakSeries, sparkPath } from "./chartData";
+import type { Marks } from "./chartMarks";
 import type { MetricItem } from "./pollerData";
 
 const SPARK_W = 120;
 const SPARK_H = 22;
 
-export function Metrics({ deviceId, items, range, picked, onPick }: { deviceId: number; items: MetricItem[]; range: RangeKey; picked: string; onPick: (id: string) => void }) {
+export function Metrics({ deviceId, items, range, picked, onPick, mark }: {
+  deviceId: number; items: MetricItem[]; range: RangeKey; picked: string; onPick: (id: string) => void;
+  /** The marks of a chart of the given kind. */
+  mark: (kind: string) => (from: number, to: number) => Marks;
+}) {
   const { t } = useI18n();
   const on = items.find((x) => x.id === picked) ?? items[0];
   return (
@@ -22,7 +27,7 @@ export function Metrics({ deviceId, items, range, picked, onPick }: { deviceId: 
           </li>
         ))}
       </ul>
-      {on && <Chart key={on.id} deviceId={deviceId} kind={on.params.kind} params={on.params} unit={on.unit} legend={on.series} range={range} title={on.label} height={300} />}
+      {on && <Chart key={on.id} deviceId={deviceId} kind={on.params.kind} params={on.params} unit={on.unit} legend={on.series} range={range} title={on.label} height={300} mark={mark(on.params.kind)} />}
     </div>
   );
 }

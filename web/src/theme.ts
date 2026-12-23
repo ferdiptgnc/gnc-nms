@@ -66,6 +66,19 @@ export const severityColors: Record<string, string> = {
 /** Chart series, in this order (another order fails the palette check). */
 export const seriesColors = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#ee7fac"];
 
+/** The port faceplate of a device page: its dark face and the port states on it. */
+export const faceColors = {
+  bg: "#1D2939",
+  text: "#D0D5DD",
+  low: "#D1FADF", lowLine: "#6CE9A6", lowInk: "#054F31",
+  mid: "#75E0A7", midLine: "#32D583", midInk: "#053321",
+  high: "#FEC84B", highLine: "#F79009", highInk: "#4E1D09",
+  crit: "#D92D20", critLine: "#F97066", critInk: "#FFFFFF",
+  down: "#EAECF0", downLine: "#CBD2DC", downInk: "#475467",
+  adminLine: "#98A2B3",
+  unknown: "#FFFFFF", unknownInk: "#344054",
+};
+
 /** The dark NOC screen. */
 export const nocColors = {
   page: "#07111F",
@@ -91,6 +104,7 @@ export function applyTheme(): void {
   for (const [k, v] of Object.entries(severityColors)) root.setProperty(`--sev-${k}`, v);
   for (const [k, v] of Object.entries(statusBgColors)) root.setProperty(`--st-bg-${k}`, v);
   for (const [k, v] of Object.entries(nocColors)) root.setProperty(`--noc-${k}`, v);
+  for (const [k, v] of Object.entries(faceColors)) root.setProperty(`--face-${k}`, v);
   seriesColors.forEach((v, i) => root.setProperty(`--series-${i + 1}`, v));
   document.title = productName;
 }

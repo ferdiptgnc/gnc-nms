@@ -269,3 +269,175 @@
   position: sticky;
   bottom: 0;
 }
+
+/* ---------- device detail ---------- */
+
+.dd-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+.dd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.dd-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.dd-reason {
+  margin-top: 4px;
+  font-size: var(--t-13);
+  color: var(--ink2);
+}
+.dd-head .page-actions .btn-icon {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+.sstrip {
+  margin-bottom: 16px;
+}
+/* Six tiles share one row at 1366px; a tile's content shrinks to fit. */
+.strip.sstrip li {
+  flex-basis: 150px;
+  min-width: 0;
+}
+.sstrip .strip-item {
+  padding-inline: 14px;
+}
+.stile {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.stile:hover {
+  background: var(--sunken);
+}
+.stile:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.stile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.stile-row .strip-value {
+  white-space: nowrap;
+}
+/* Narrow tiles draw a shorter sparkline rather than wrap it. */
+.stile-row .sparkline {
+  flex: 0 1 88px;
+  min-width: 0;
+}
+.stile-row .strip-note {
+  text-align: right;
+}
+
+.dd-tabs {
+  margin-bottom: 16px;
+}
+.dd-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.dd-cols > * {
+  min-width: 0;
+}
+@media (max-width: 1179px) {
+  .dd-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ev-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ev-list li {
+  display: grid;
+  grid-template-columns: minmax(44px, max-content) 8px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 11px 18px;
+}
+.ev-list li + li {
+  border-top: 1px solid var(--lineSoft);
+}
+.ev-list time {
+  font-size: var(--t-13);
+  color: var(--muted);
+}
+
+.dd-info {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.dd-fact {
+  display: contents;
+}
+.dd-info dt {
+  color: var(--muted);
+}
+.dd-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dd-none {
+  padding: 18px;
+  color: var(--muted);
+}
+
+/* ---------- chart legend and marks ---------- */
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 16px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-12);
+  color: var(--muted);
+}
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.chart-legend strong {
+  color: var(--ink);
+}
+.chart-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.chart-key-band {
+  background: var(--st-bg-down);
+  border: 1px solid var(--led-down);
+}
+.chart-when {
+  flex-basis: 100%;
+  justify-content: flex-end;
+}

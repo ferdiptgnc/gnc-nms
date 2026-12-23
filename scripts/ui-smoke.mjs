@@ -1,5 +1,6 @@
 // UI smoke test against a running dev stack (scripts/dev-stack.sh):
-// logs in, visits Dashboard, Devices, DeviceDetail (graphs, Tabel, ports),
+// logs in, visits Dashboard, Devices, DeviceDetail (sensor strip, faceplate,
+// graphs, Tabel, ports),
 // Alerts, SNMP pollers and the ready-made rules of the demo tenant, the
 // clients read from the fake router (Kredensial, the Klien tab and its DHCP
 // pools, the pinned certificate, Cari klien, the pool alert), the network
@@ -93,7 +94,7 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await page.getByRole("link", { name: "Perangkat", exact: true }).click();
+  await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Perangkat", exact: true }).click();
   await page.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
   await page.locator(".dtable tbody tr").first().waitFor();
   const table = await page.locator(".dtable tbody").innerText();
@@ -169,6 +170,32 @@ try {
 
   await page.getByRole("link", { name: "mikrotik-edge-01" }).click();
   await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+  // The overview of a device: the sensor strip, the faceplate with its legend,
+  // and the traffic of the busiest port.
+  await page.locator(".sstrip .stile", { hasText: "Port aktif" }).waitFor();
+  for (const label of ["CPU", "Memori", "Suhu", "Latensi", "Packet loss"]) await page.locator(".sstrip .strip-label", { hasText: label }).waitFor();
+  await page.locator(".face-legend", { hasText: "Admin down" }).waitFor();
+  await page.locator(".chart-legend", { hasText: "Keluar" }).waitFor();
+  // A port is a button: focusing it from the keyboard shows its figures.
+  const jack = page.locator(".face").getByRole("button", { name: /^ether1, / });
+  await jack.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await page.getByRole("tooltip").getByText("Error 24 jam").waitFor();
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: "Trafik ether1" }).waitFor();
+  if ((await jack.getAttribute("aria-pressed")) !== "true") throw new Error("the picked port is not marked as pressed");
+  await page.keyboard.press("Escape");
+  await page.mouse.move(0, 0);
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: join(out, `device-${width}x${height}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A tile opens the graph of its metric.
+  await page.locator(".sstrip .stile", { hasText: "CPU" }).click();
+  await page.locator(".graphs .metric.on", { hasText: "CPU" }).waitFor();
   await page.locator(".chart").first().waitFor();
   // A pack poller shows on a device only once it stored data, and a new
   // device's first run lands at a random point within the poller's
@@ -198,7 +225,7 @@ try {
     ["ruijie-dist-01", ["TenGigabitEthernet 0/25", "TenGigabitEthernet 0/26"], "04c-ruijie-tables"],
     ["aruba-ap-lobby", ["AP-Lobby-1", "AP-Lobby-2"], "04d-aruba-tables"],
   ]) {
-    await page.getByRole("link", { name: "Perangkat", exact: true }).click();
+    await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Perangkat", exact: true }).click();
     await page.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
     await page.getByRole("link", { name: host }).click();
     await page.getByRole("heading", { name: host }).waitFor();
@@ -242,7 +269,7 @@ try {
   await page.getByRole("heading", { name: "Kredensial", level: 1 }).waitFor();
   await rowWith("Router tiruan").getByRole("cell", { name: /^RouterOS API/ }).waitFor();
 
-  await page.getByRole("link", { name: "Perangkat", exact: true }).click();
+  await page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Perangkat", exact: true }).click();
   await page.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
   await page.getByRole("link", { name: "mikrotik-edge-01", exact: true }).click();
   await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
@@ -319,11 +346,13 @@ try {
   if ((await vp.locator("main").innerText()).includes("router-cabang-bogor")) throw new Error("the viewer's overview shows another customer's device");
   await vp.screenshot({ path: join(out, "14-viewer-dashboard.png"), fullPage: true });
   if (await vp.getByRole("link", { name: "Poller SNMP" }).count()) throw new Error("a tenant viewer sees Poller SNMP in the menu");
-  await vp.getByRole("link", { name: "Perangkat", exact: true }).click();
+  await vp.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Perangkat", exact: true }).click();
   await vp.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
   await vp.locator(".dtable tbody tr").first().waitFor();
   await vp.getByRole("link", { name: "mikrotik-edge-01" }).click();
   await vp.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+  await vp.locator(".face .jack").first().waitFor();
+  await vp.locator(".sstrip .stile").first().waitFor();
   await vp.locator(".chart").first().waitFor();
   if (await vp.getByRole("button", { name: "SNMP walk" }).count()) throw new Error("a tenant viewer sees the SNMP walk button");
   await vp.screenshot({ path: join(out, "08-viewer-device.png"), fullPage: true });

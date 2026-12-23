@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, type Severity, type Status } from "../api";
 import { useI18n, type Key } from "../i18n";
+import { reasonText } from "./deviceStatus";
 import { IconCheck, IconChevronDown, IconX } from "./icons";
 import { Led } from "./ui/Led";
 import { Menu } from "./ui/Menu";
@@ -16,16 +17,9 @@ export { Sparkline } from "./ui/Sparkline";
 export { StatusStrip, type StatusItem } from "./ui/StatusStrip";
 export type { MenuItem } from "./ui/Menu";
 
-/** reasonText returns the translated status reason, or "" when there is none. */
-export function reasonText(reason: string | undefined, t: (k: Key) => string): string {
-  if (!reason) return "";
-  const why = t(`reason.${reason}` as Key);
-  return why.startsWith("reason.") ? "" : why;
-}
-
 export function StatusBadge({ status, reason }: { status: Status | string; reason?: string }) {
   const { t } = useI18n();
-  const why = reasonText(reason, t);
+  const why = reasonText({ status_reason: reason }, t);
   return (
     <span className={`status st-${status}`} title={why || undefined}>
       <Led status={status} />
