@@ -10,7 +10,7 @@ import { ForecastHeadline } from "../components/ForecastHeadline";
 import { ForecastSpark } from "../components/ForecastSpark";
 import { IconRefresh } from "../components/icons";
 import { Empty, ErrorNote, errText, Loading, PageHead, Select, useToast } from "../components/ui";
-import { fmtCurrent, forecastRate, forecastTitle } from "./forecastData";
+import { fmtCurrent, forecastRate, forecastTitle, isCapped, MAX_FORECASTS } from "./forecastData";
 import { fmtTarget } from "./reportData";
 
 const KINDS: ("" | ForecastKind)[] = ["", "pool", "port", "memory"];
@@ -45,7 +45,7 @@ export function Capacity({ tabs }: { tabs: ReactNode }) {
   }, [picked]);
 
   const view = `${tenant}-${kind}`;
-  const list = useAsync(async () => ({ view, data: await api.get<Forecasts>(`/forecasts${qs({ tenant, kind })}`) }), [view]);
+  const list = useAsync(async () => ({ view, data: await api.get<Forecasts>(`/forecasts${qs({ tenant, kind, limit: MAX_FORECASTS })}`) }), [view]);
   // Never the previous view's rows under the new one's filters.
   const data = list.data?.view === view ? list.data.data : undefined;
 
@@ -141,6 +141,7 @@ export function Capacity({ tabs }: { tabs: ReactNode }) {
           </table>
         </div>
       )}
+      {data && isCapped(data.items) && <p className="fc-capped">{t("fc.capped", { n: MAX_FORECASTS })}</p>}
     </div>
   );
 }

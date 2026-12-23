@@ -770,6 +770,7 @@ export const id = {
   "fc.panel": "Prediksi kapasitas",
   "fc.sub": "tren 30 hari",
   "fc.report": "Laporan kapasitas",
+  "fc.capped": "Menampilkan {n} item pertama.",
   "fc.empty": "Tidak ada yang diperkirakan melewati ambang dalam 90 hari.",
   "fc.pool": "Pool DHCP {name}",
   "fc.port": "Port {name}",

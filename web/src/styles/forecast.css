@@ -98,6 +98,11 @@
 .report .fc-customer {
   width: 204px;
 }
+.fc-capped {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: var(--t-13);
+}
 .fc-item {
   overflow-wrap: anywhere;
 }

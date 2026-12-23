@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
 import { en } from "../i18n/en.ts";
-import { daysUntil, fmtCurrent, forecastHeadline, forecastRate, forecastTitle, projection, sparkModel } from "./forecastData.ts";
+import { daysUntil, fmtCurrent, forecastHeadline, forecastRate, forecastTitle, isCapped, MAX_FORECASTS, projection, sparkModel } from "./forecastData.ts";
 
 const tr = (dict) => (k, vars = {}) => (dict[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m));
 const t = tr(id);
@@ -102,4 +102,11 @@ test("sparkModel breaks the line at missing days and fits the crossing", () => {
 test("sparkModel marks a day with no neighbours with a dot", () => {
   const points = Array.from({ length: 30 }, (_, i) => (i === 5 || i > 20 ? 50 : null));
   assert.equal(sparkModel(points, 1, 30, 80, 120, 36).dots.match(/M/g).length, 1);
+});
+
+test("a full answer from the API is reported as capped", () => {
+  assert.equal(MAX_FORECASTS, 1000);
+  assert.equal(isCapped(Array.from({ length: 999 })), false);
+  assert.equal(isCapped(Array.from({ length: 1000 })), true);
+  assert.equal(t("fc.capped", { n: MAX_FORECASTS }), "Menampilkan 1000 item pertama.");
 });

@@ -9,6 +9,12 @@ type T = (k: Key, vars?: Record<string, string | number>) => string;
 /** A crossing this close counts down in days; a later one is named by its date. */
 export const SOON_DAYS = 14;
 
+/** The most items GET /forecasts returns in one answer. */
+export const MAX_FORECASTS = 1000;
+
+/** A full answer may have left later items out. */
+export const isCapped = (items: unknown[]) => items.length >= MAX_FORECASTS;
+
 /** A number with at most one decimal and a comma: 2 is "2", 2.14 is "2,1". */
 const oneDecimal = (v: number) => v.toFixed(1).replace(/\.0$/, "").replace(".", ",");
 

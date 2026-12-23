@@ -770,6 +770,7 @@ export const en = {
   "fc.panel": "Capacity forecast",
   "fc.sub": "30-day trend",
   "fc.report": "Capacity report",
+  "fc.capped": "Showing the first {n} items.",
   "fc.empty": "Nothing is forecast to cross its threshold within 90 days.",
   "fc.pool": "DHCP pool {name}",
   "fc.port": "Port {name}",
