@@ -6,9 +6,6 @@
   align-items: start;
   margin-top: 16px;
 }
-.dash-cols > .pnl + .pnl {
-  margin-top: 0;
-}
 @media (max-width: 1100px) {
   .dash-cols {
     grid-template-columns: minmax(0, 1fr);
@@ -20,14 +17,16 @@
   flex-basis: 130px;
 }
 
-/* The map with the availability panel under it. */
-.dash-main {
+/* Two stacks: the map and availability, then the alerts and the forecast. */
+.dash-main,
+.dash-side {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
 }
-.dash-main > .pnl + .pnl {
+.dash-main > .pnl + .pnl,
+.dash-side > .pnl + .pnl {
   margin-top: 0;
 }
 .avail-table td {

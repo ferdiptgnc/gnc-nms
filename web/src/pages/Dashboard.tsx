@@ -1,7 +1,8 @@
-// Ringkasan: the status strip, the network map and the alerts to act on.
+// Ringkasan: the status strip, the network map, the alerts to act on and the
+// capacity forecast.
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, qs, type Alert, type ApiError, type Availability, type Dashboard as Dash, type TenantAvailability, type Topology } from "../api";
+import { api, qs, type Alert, type ApiError, type Availability, type Dashboard as Dash, type Forecasts, type TenantAvailability, type Topology } from "../api";
 import { useAsync, useInterval } from "../hooks";
 import { useLive } from "../live";
 import { useSession } from "../session";
@@ -9,16 +10,21 @@ import { useI18n } from "../i18n";
 import { AlertRow, useAck } from "../components/AlertRow";
 import { Achieved } from "../components/Availability";
 import { DayBars } from "../components/DayBars";
+import { ForecastHeadline } from "../components/ForecastHeadline";
+import { ForecastSpark } from "../components/ForecastSpark";
 import { fmtClock, fmtDuration } from "../format";
 import { IconAlertTriangle, IconArrowsMaximize, IconCircleCheck, IconDeviceTv } from "../components/icons";
 import { mapModes, type MapMode } from "../components/map/mapModel";
 import { NetworkMap, type MapSelection } from "../components/map/NetworkMap";
 import { Empty, ErrorNote, Loading, PageHead, Panel, Segmented, StatusStrip } from "../components/ui";
 import { availabilityRows, needsAction, stripItems } from "./dashboardData";
+import { forecastRate, forecastTitle } from "./forecastData";
 import { fmtTarget, monthName } from "./reportData";
 
 /** Alerts shown in "Perlu tindakan"; the rest are behind "Semua alert". */
 const SHOWN = 8;
+/** Forecasts shown in "Prediksi kapasitas", the soonest first. */
+const FORECASTS_SHOWN = 5;
 
 export function Dashboard() {
   const { t, locale } = useI18n();
@@ -33,8 +39,8 @@ export function Dashboard() {
     topo.reload();
   };
   useLive(["device", "alert"], reload);
-  // The availability panel follows the interval only: the month's figures move
-  // slowly, and the interval also brings in a new month.
+  // The availability and forecast panels follow the interval only: their figures
+  // move slowly, and the interval also brings in a new month or forecast run.
   const [polls, setPolls] = useState(0);
   useInterval(() => {
     reload();
@@ -108,7 +114,10 @@ export function Dashboard() {
           <MapPanel topology={topo.data} error={topo.error} onRetry={topo.reload} />
           <AvailabilityPanel polls={polls} />
         </div>
-        {alerts.data && <ActionPanel alerts={alerts.data} topology={topo.data} canAck={!!me?.can_ack} onAcked={reload} />}
+        <div className="dash-side">
+          {alerts.data && <ActionPanel alerts={alerts.data} topology={topo.data} canAck={!!me?.can_ack} onAcked={reload} />}
+          <ForecastPanel polls={polls} />
+        </div>
       </div>
     </div>
   );
@@ -205,6 +214,44 @@ function AvailabilityPanel({ polls }: { polls: number }) {
             ))}
           </tbody>
         </table>
+      )}
+    </Panel>
+  );
+}
+
+/** The soonest capacity forecasts; its own request, repeated like AvailabilityPanel's. */
+function ForecastPanel({ polls }: { polls: number }) {
+  const { t } = useI18n();
+  const { tenant, scope } = useSession();
+  const view = `${tenant}`;
+  const list = useAsync(async () => ({ view, data: await api.get<Forecasts>(`/forecasts${qs({ ...scope, limit: FORECASTS_SHOWN })}`) }), [view, polls]);
+  // Never the previous customer's forecasts under the new one's name.
+  const data = list.data?.view === view ? list.data.data : undefined;
+  return (
+    <Panel title={t("fc.panel")} sub={t("fc.sub")} actions={<Link to="/reports?tab=capacity">{t("fc.report")}</Link>} flush>
+      <ErrorNote error={list.error} onRetry={list.reload} />
+      {!data ? (
+        !list.error && <Loading />
+      ) : data.items.length === 0 ? (
+        <p className="act-none">{t("fc.empty")}</p>
+      ) : (
+        <ul className="fc-list">
+          {data.items.map((f) => (
+            <li key={f.id} className="fc-row">
+              <ForecastSpark points={f.points} slope={f.slope_per_day} intercept={f.intercept} threshold={f.threshold} />
+              <div>
+                <p className="fc-title">
+                  <Link to={`/devices/${f.device_id}`}>{forecastTitle(f, t)}</Link>
+                </p>
+                <p className="fc-detail">
+                  {f.kind !== "memory" && `${f.hostname}, `}
+                  <span className="fc-rate-text">{forecastRate(f, t)}</span>
+                </p>
+              </div>
+              <ForecastHeadline forecast={f} timezone={data.timezone} />
+            </li>
+          ))}
+        </ul>
       )}
     </Panel>
   );

@@ -1,0 +1,165 @@
+/* Capacity forecast: the spark, the Ringkasan panel and the report table. */
+.fc-spark {
+  display: block;
+  flex: none;
+  overflow: visible;
+  fill: none;
+}
+.fc-spark path {
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.fc-actual {
+  stroke: var(--series-1);
+  stroke-width: 1.5;
+}
+.fc-dot {
+  stroke: var(--series-1);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.fc-ahead {
+  stroke: var(--series-1);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.fc-limit {
+  stroke: var(--led-down);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.fc-when {
+  color: var(--st-warning);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fc-soon {
+  color: var(--st-down);
+}
+
+/* The rate moves to the next line whole rather than breaking. */
+.fc-rate-text {
+  display: inline-block;
+}
+.fc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+.fc-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+}
+.fc-row + .fc-row {
+  border-top: 1px solid var(--line);
+}
+.fc-title {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.fc-title a {
+  color: inherit;
+}
+.fc-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-13);
+  overflow-wrap: anywhere;
+}
+/* A narrow column gives the text the room the spark does not need. */
+@container (max-width: 420px) {
+  .fc-row {
+    gap: 10px;
+    padding-inline: 14px;
+  }
+  .fc-row .fc-spark {
+    width: 64px;
+  }
+  .fc-row .fc-when {
+    font-size: var(--t-13);
+  }
+}
+
+/* The column at 1280px: the names are long, the trend reads at half width. */
+@container (max-width: 340px) {
+  .fc-row .fc-spark {
+    width: 52px;
+  }
+}
+
+.report .fc-filter {
+  width: 140px;
+}
+.report .fc-customer {
+  width: 204px;
+}
+.fc-item {
+  overflow-wrap: anywhere;
+}
+/* On a phone, and a narrow tablet, each row is a block so the forecast stays on screen. */
+@media screen and (max-width: 900px) {
+  .fc-table,
+  .fc-table tbody {
+    display: block;
+  }
+  .fc-table thead {
+    display: none;
+  }
+  .fc-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--lineSoft);
+  }
+  .fc-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .fc-table td.fc-device,
+  .fc-table td.fc-item,
+  .fc-table td.fc-current,
+  .fc-table td.fc-threshold,
+  .fc-table td.fc-forecast,
+  .fc-table td.fc-rate,
+  .fc-table td.fc-trend {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .fc-device {
+    grid-area: 1 / 1;
+  }
+  .fc-table td.fc-forecast {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .fc-item {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  .fc-rate {
+    grid-area: 3 / 1;
+    color: var(--muted);
+    font-size: var(--t-13);
+  }
+  .fc-current {
+    grid-area: 4 / 1;
+  }
+  .fc-threshold {
+    grid-area: 5 / 1;
+  }
+  .fc-current::before,
+  .fc-threshold::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+  }
+  .fc-trend {
+    grid-area: 3 / 2 / 6 / 3;
+    align-self: center;
+    justify-self: end;
+  }
+}

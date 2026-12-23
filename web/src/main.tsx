@@ -21,6 +21,7 @@ import "./styles/pollers.css";
 import "./styles/noc.css";
 import "./styles/login.css";
 import "./styles/report.css";
+import "./styles/forecast.css";
 import "./styles/print.css";
 import { applyTheme } from "./theme";
 import { I18nProvider, useI18n } from "./i18n";

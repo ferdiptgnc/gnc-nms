@@ -123,6 +123,23 @@ export interface Dashboard { devices: Record<string, number>; alerts: Record<str
   availability?: { month: string; achieved: number | null; target: number | null; below: number };
 }
 
+// Capacity forecasts (GET /forecasts).
+export type ForecastKind = "pool" | "port" | "memory";
+export interface Forecast {
+  id: number; tenant_id: number; tenant_name: string; device_id: number; hostname: string;
+  kind: ForecastKind; subject: string;
+  /** The pool or port name; empty for memory. */
+  label: string;
+  current: number; slope_per_day: number; threshold: number; crosses_at: string; r2: number;
+  /** The fitted value at points[0]. */
+  intercept: number;
+  /** 30 daily maxima, the last one today; null for a day without data. */
+  points: (number | null)[];
+  computed_at: string;
+}
+/** timezone is the server's: count days and format dates in it. */
+export interface Forecasts { timezone: string; items: Forecast[] }
+
 // Availability reports (GET /availability). Durations are in seconds.
 export interface Day {
   date: string; up: number; down: number; unreach: number; pct: number | null;

@@ -1,6 +1,7 @@
-// Laporan: the monthly availability of each customer and its devices. The URL
-// holds the view: ?tab=availability&month=YYYY-MM&tenant=ID.
-import { useEffect, useRef } from "react";
+// Laporan: the monthly availability of each customer and its devices, and the
+// capacity forecast (Capacity.tsx). The URL holds the view:
+// ?tab=availability&month=YYYY-MM&tenant=ID, or ?tab=capacity&tenant=ID.
+import { useEffect, useRef, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, qs, type Availability, type TenantAvailability, type TenantMonth } from "../api";
 import { useAsync } from "../hooks";
@@ -11,9 +12,31 @@ import { Achieved, DayLegend } from "../components/Availability";
 import { DayBars } from "../components/DayBars";
 import { IconDownload, IconPrinter } from "../components/icons";
 import { Breadcrumb, Empty, ErrorNote, Led, Loading, PageHead, Panel, Select, Tabs, Tooltip } from "../components/ui";
+import { Capacity } from "./Capacity";
 import { fmtDate, fmtInstant, fmtTarget, monthOptions, reasonLabel } from "./reportData";
 
 export function Reports() {
+  const { t } = useI18n();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "capacity" ? "capacity" : "availability";
+  const tabs = (
+    <Tabs
+      value={tab}
+      onChange={(id) => {
+        const next = new URLSearchParams(params);
+        next.set("tab", id);
+        setParams(next);
+      }}
+      items={[
+        { id: "availability", label: t("rep.availability") },
+        { id: "capacity", label: t("fc.tab") },
+      ]}
+    />
+  );
+  return tab === "capacity" ? <Capacity tabs={tabs} /> : <AvailabilityReport tabs={tabs} />;
+}
+
+function AvailabilityReport({ tabs }: { tabs: ReactNode }) {
   const { t, locale } = useI18n();
   const { isStaff, tenant: picked, scope, tenantName } = useSession();
   const [params, setParams] = useSearchParams();
@@ -73,8 +96,7 @@ export function Reports() {
           {t("rep.print")}
         </button>
       </PageHead>
-      {/* The capacity tab joins in stage 2c. */}
-      <Tabs value="availability" onChange={(tab) => setParams(withParam("tab", tab))} items={[{ id: "availability", label: t("rep.availability") }]} />
+      {tabs}
       {tenant ? (
         <Detail
           report={data && "devices" in data ? data : undefined}
