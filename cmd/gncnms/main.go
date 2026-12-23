@@ -174,7 +174,8 @@ func server(ctx context.Context, log *slog.Logger) error {
 	srv := &api.Server{
 		Timezone: cfg.Timezone,
 		Store:    st, Sessions: auth.NewSessions(pool), Graph: vm, Hub: hub, Static: web.Dist(), Log: log,
-		PollNow: func(ctx context.Context, id int64) error { _, err := sched.PollNow(ctx, id); return err },
+		RunForecast: func(context.Context) error { forecaster.Kick(); return nil },
+		PollNow:     func(ctx context.Context, id int64) error { _, err := sched.PollNow(ctx, id); return err },
 		Discover: func(job store.DiscoveryJob) {
 			go func() {
 				if err := runner.Execute(context.Background(), job); err != nil {

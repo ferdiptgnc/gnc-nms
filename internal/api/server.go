@@ -44,7 +44,8 @@ type Server struct {
 	Hub      *Hub
 	Static   fs.FS // built web UI (web/dist)
 	Log      *slog.Logger
-	// Timezone is where availability reports cut their days; nil means UTC.
+	// Timezone is where availability reports cut their days and forecasts are
+	// dated; nil means UTC.
 	Timezone *time.Location
 	// Now is the clock of the availability reports; nil means time.Now.
 	Now func() time.Time
@@ -66,6 +67,9 @@ type Server struct {
 	SNMP func(ctx context.Context, d store.Device) (snmpx.Client, error)
 	// MIB is the shared OID name index.
 	MIB *mib.Holder
+	// RunForecast asks for a recomputation of the capacity forecasts; it
+	// does not wait for it.
+	RunForecast func(ctx context.Context) error
 	// Templates are the ready-made alert rules from the poller packs.
 	Templates []pollerpack.Template
 
@@ -163,6 +167,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/availability", s.listAvailability)
 			r.Get("/availability/{tenantId}", s.tenantAvailability)
 			r.Get("/availability.csv", s.availabilityCSV)
+
+			r.Get("/forecasts", s.listForecasts)
+			r.Post("/forecasts/run", s.runForecasts)
 
 			r.Get("/alerts", s.listAlerts)
 			r.Post("/alerts/{id}/ack", s.ackAlert)
