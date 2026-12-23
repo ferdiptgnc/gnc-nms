@@ -1,7 +1,7 @@
 # GNC NMS Tahap 2: tampilan baru dan fitur NOC lanjutan (desain)
 
 - Tanggal: 2026-12-23
-- Status: draf, menunggu persetujuan GNC
+- Status: disetujui GNC (2026-12-23)
 - Acuan visual: mockup di `docs/superpowers/specs/assets/2026-12-23-tahap2/`
   - `dasar-ringkasan.png`, `dasar-perangkat.png`, `dasar-tambah-perangkat.png`:
     gaya dasar yang disukai GNC ("Aku suka").
