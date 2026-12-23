@@ -60,6 +60,8 @@ type availabilityList struct {
 }
 
 type availabilityDetail struct {
+	Month     string                     `json:"month"`
+	Timezone  string                     `json:"timezone"`
 	Tenant    availability.TenantMonth   `json:"tenant"`
 	Devices   []availability.DeviceMonth `json:"devices"`
 	Incidents []availability.Incident    `json:"incidents"`
@@ -165,6 +167,10 @@ func TestAvailabilityMonthValidation(t *testing.T) {
 	e.s.Now = func() time.Time { return time.Date(2026, time.April, 1, 1, 0, 0, 0, wib) }
 	e.s.Timezone = nil
 	l = getJSON[availabilityList](e, c, "/api/v1/availability")
+	d := getJSON[availabilityDetail](e, c, fmt.Sprintf("/api/v1/availability/%d", e.tA.ID))
+	if d.Month != "2026-03" || d.Timezone != "UTC" {
+		t.Fatalf("detail month = %q, timezone = %q", d.Month, d.Timezone)
+	}
 	if l.Month != "2026-03" || l.Timezone != "UTC" {
 		t.Fatalf("UTC default = %s %s", l.Month, l.Timezone)
 	}

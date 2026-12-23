@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
-import { dayClass, dayLabel, fmtDate, fmtPct, fmtTarget, monthOptions, reasonLabel } from "./reportData.ts";
+import { dayClass, dayLabel, fmtDate, fmtInstant, fmtPct, fmtTarget, monthOptions, reasonLabel } from "./reportData.ts";
 
 const t = (k, vars = {}) => (id[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m));
 
@@ -57,4 +57,19 @@ test("reasonLabel translates a known code and keeps an unknown one", () => {
   assert.equal(reasonLabel("no_response", t), id["reason.no_response"]);
   assert.equal(reasonLabel("brand_new", t), "brand_new");
   assert.equal(reasonLabel("", t), "—");
+});
+
+test("fmtPct never rounds a figure up to the target or to 100", () => {
+  assert.equal(fmtPct(99.996), "99,99%");
+  assert.equal(fmtPct(99.496, 99.5), "99,49%");
+  assert.equal(fmtPct(100), "100,00%");
+  assert.equal(fmtPct(99.5, 99.5), "99,50%");
+  // Above the target, an outage still keeps the figure under 100.
+  assert.equal(fmtPct(99.996, 99.5), "99,99%");
+});
+
+test("fmtInstant writes a time in the report's timezone, with its zone", () => {
+  assert.equal(fmtInstant("2026-12-17T10:48:00Z", "Asia/Jakarta", "id"), "17 Des, 17.48 WIB");
+  assert.equal(fmtInstant("2026-12-17T10:48:00Z", "Asia/Makassar", "id"), "17 Des, 18.48 WITA");
+  assert.equal(fmtInstant("2026-12-31T20:00:00Z", "UTC", "en"), "31 Dec, 20:00 UTC");
 });

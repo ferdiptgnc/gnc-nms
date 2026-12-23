@@ -170,6 +170,8 @@ func (s *Server) tenantAvailability(w http.ResponseWriter, r *http.Request) {
 	}
 	rep := reports[0]
 	writeJSON(w, http.StatusOK, map[string]any{
+		"month":     m.name,
+		"timezone":  m.loc.String(),
 		"tenant":    rep.month,
 		"devices":   rep.devices,
 		"incidents": availability.Incidents(rep.periods, gaps, m.from, m.to, m.now, longestIncidents),

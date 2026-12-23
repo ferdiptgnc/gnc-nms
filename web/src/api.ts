@@ -142,7 +142,9 @@ export interface Incident {
   started_at: string; ended_at: string | null; duration_s: number;
 }
 export interface Availability { month: string; timezone: string; tenants: TenantMonth[] }
-export interface TenantAvailability { tenant: TenantMonth; devices: DeviceMonth[]; incidents: Incident[] }
+export interface TenantAvailability {
+  month: string; timezone: string; tenant: TenantMonth; devices: DeviceMonth[]; incidents: Incident[];
+}
 
 /** GET /topology: the map of the caller's view and its saved positions. */
 export interface TopologyNode {

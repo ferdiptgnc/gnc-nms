@@ -23,9 +23,24 @@ export function fmtDate(date: string, locale: string): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }).format(new Date(date));
 }
 
-/** An availability figure; "—" where nothing was monitored. */
-export function fmtPct(v: number | null): string {
-  return v === null ? "—" : `${v.toFixed(2).replace(".", ",")}%`;
+/** fmtInstant writes a date and time in the report's timezone, e.g. "17 Des, 17.48 WIB". */
+export function fmtInstant(iso: string, timeZone: string, locale: string): string {
+  const d = new Date(iso);
+  const time = new Intl.DateTimeFormat(intlLocale(locale), { timeZone, day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  // Only the Indonesian locale names the Indonesian zones (WIB, WITA, WIT).
+  const zone = new Intl.DateTimeFormat("id-ID", { timeZone, timeZoneName: "short" }).formatToParts(d).find((p) => p.type === "timeZoneName");
+  return `${time.format(d)} ${zone?.value ?? ""}`.trim();
+}
+
+/**
+ * An availability figure; "—" where nothing was monitored. Rounding never lifts
+ * it onto 100 or onto ceil (the target it is judged against) from below.
+ */
+export function fmtPct(v: number | null, ceil = 100): string {
+  if (v === null) return "—";
+  let shown = Number(v.toFixed(2));
+  for (const limit of [100, ceil]) if (v < limit && shown >= limit) shown = limit - 0.01;
+  return `${shown.toFixed(2).replace(".", ",")}%`;
 }
 
 /** A target as it was set: 99.5 is "99,5%", 100 is "100%". */

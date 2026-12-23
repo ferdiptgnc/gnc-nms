@@ -6,21 +6,35 @@ import { api, qs, type Availability, type Day, type TenantAvailability, type Ten
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
-import { fmtDuration, fmtTime } from "../format";
+import { fmtDuration } from "../format";
 import { DayBars } from "../components/DayBars";
 import { IconAlertTriangle, IconDownload, IconPrinter } from "../components/icons";
 import { Breadcrumb, Empty, ErrorNote, Led, Loading, PageHead, Panel, Select, Tabs, Tooltip } from "../components/ui";
-import { fmtDate, fmtPct, fmtTarget, monthOptions, reasonLabel } from "./reportData";
+import { fmtDate, fmtInstant, fmtPct, fmtTarget, monthOptions, reasonLabel } from "./reportData";
 
 export function Reports() {
   const { t, locale } = useI18n();
   const { isStaff, tenant: picked, scope, tenantName } = useSession();
   const [params, setParams] = useSearchParams();
-  const months = monthOptions(new Date(), undefined, undefined, locale);
-  const month = params.get("month") || months[0].value;
-  const monthLabel = months.find((m) => m.value === month)?.label ?? month;
+  // "" is the current month, which the server decides in its own timezone.
+  const asked = params.get("month") ?? "";
   // A customer's own users only ever see their own report.
   const tenant = isStaff ? Number(params.get("tenant")) || 0 : picked;
+
+  // One request for the view, tagged so a previous view's answer is never shown.
+  const view = `${tenant || `all-${scope.tenant ?? 0}`}-${asked}`;
+  const report = useAsync(async () => {
+    const data = tenant
+      ? await api.get<TenantAvailability>(`/availability/${tenant}${qs({ month: asked })}`)
+      : await api.get<Availability>(`/availability${qs({ month: asked, tenant: scope.tenant })}`);
+    return { view, data };
+  }, [view]);
+  const data = report.data?.view === view ? report.data.data : undefined;
+  // The timezone is the server's, so any answer has it.
+  const timezone = report.data?.data.timezone;
+  const month = asked || data?.month || "";
+  const months = monthOptions(new Date(), timezone, undefined, locale);
+  const monthLabel = months.find((m) => m.value === month)?.label ?? month;
 
   const withParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -47,7 +61,7 @@ export function Reports() {
       <h1 className="print-head">{t("rep.printTitle", { name: subject ? tenantName(subject) : t("tenant.all"), month: monthLabel })}</h1>
       <PageHead title={t("rep.title")}>
         <div className="report-month">
-          <Select aria-label={t("rep.month")} value={month} options={months} onChange={(v) => setParams(withParam("month", v))} />
+          <Select aria-label={t("rep.month")} value={month} options={months} placeholder={t("common.loading")} onChange={(v) => setParams(withParam("month", v))} />
         </div>
         <a className="btn" href={csv} download>
           <IconDownload />
@@ -62,25 +76,32 @@ export function Reports() {
       <Tabs value="availability" onChange={(tab) => setParams(withParam("tab", tab))} items={[{ id: "availability", label: t("rep.availability") }]} />
       {tenant ? (
         <Detail
-          key={`${tenant}-${month}`}
-          tenant={tenant}
-          month={month}
+          report={data && "devices" in data ? data : undefined}
+          error={report.error}
+          reload={report.reload}
           back={isStaff ? `?${withParam("tenant", "")}` : undefined}
         />
       ) : (
-        <Customers key={`${month}-${scope.tenant ?? 0}`} month={month} tenant={scope.tenant} link={(id) => `?${withParam("tenant", String(id))}`} />
+        <Customers
+          list={data && "tenants" in data ? data : undefined}
+          error={report.error}
+          reload={report.reload}
+          link={(id) => `?${withParam("tenant", String(id))}`}
+        />
       )}
     </div>
   );
 }
 
+type Answer = { error: unknown; reload: () => void };
+
 function Achieved({ value, target }: { value: number | null; target: number }) {
   const { t } = useI18n();
-  if (value === null || value >= target) return <>{fmtPct(value)}</>;
+  if (value === null || value >= target) return <>{fmtPct(value, target)}</>;
   return (
     <span className="report-below">
       <IconAlertTriangle />
-      {fmtPct(value)}
+      {fmtPct(value, target)}
       <span className="sr-only">{t("rep.belowTarget")}</span>
     </span>
   );
@@ -118,15 +139,14 @@ function Legend() {
   );
 }
 
-function Customers({ month, tenant, link }: { month: string; tenant?: number; link: (id: number) => string }) {
+function Customers({ list, error, reload, link }: Answer & { list?: Availability; link: (id: number) => string }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const list = useAsync(() => api.get<Availability>(`/availability${qs({ month, tenant })}`), []);
-  if (!list.data) return list.error ? <ErrorNote error={list.error} onRetry={list.reload} /> : <Loading />;
-  if (!list.data.tenants.length) return <Empty>{t("rep.noCustomers")}</Empty>;
+  if (!list) return error ? <ErrorNote error={error} onRetry={reload} /> : <Loading />;
+  if (!list.tenants.length) return <Empty>{t("rep.noCustomers")}</Empty>;
   return (
     <>
-      <ErrorNote error={list.error} onRetry={list.reload} />
+      <ErrorNote error={error} onRetry={reload} />
       <Legend />
       <div className="table-wrap">
         <table className="table">
@@ -142,7 +162,7 @@ function Customers({ month, tenant, link }: { month: string; tenant?: number; li
             </tr>
           </thead>
           <tbody>
-            {list.data.tenants.map((x) => (
+            {list.tenants.map((x) => (
               // The name is the link for the keyboard; the row follows the pointer.
               <tr key={x.tenant_id} className="report-row" onClick={(e) => !(e.target as Element).closest("a") && navigate(link(x.tenant_id))}>
                 <td>
@@ -174,24 +194,23 @@ function DataFrom({ date }: { date: string }) {
   return <span className="sub">{t("rep.dataFrom", { date: fmtDate(date, locale) })}</span>;
 }
 
-function Detail({ tenant, month, back }: { tenant: number; month: string; back?: string }) {
+function Detail({ report, error, reload, back }: Answer & { report?: TenantAvailability; back?: string }) {
   const { t, locale } = useI18n();
-  const report = useAsync(() => api.get<TenantAvailability>(`/availability/${tenant}${qs({ month })}`), []);
   const crumbs = (name: string) => back && <Breadcrumb items={[{ label: t("tenant.all"), to: back }, { label: name }]} />;
-  if (!report.data) {
+  if (!report) {
     return (
       <>
         {crumbs(t("common.tenant"))}
-        {report.error ? <ErrorNote error={report.error} onRetry={report.reload} /> : <Loading />}
+        {error ? <ErrorNote error={error} onRetry={reload} /> : <Loading />}
       </>
     );
   }
-  const { tenant: x, devices, incidents } = report.data;
+  const { tenant: x, devices, incidents, timezone } = report;
   const monitored = x.achieved !== null;
   return (
     <>
       {crumbs(x.name)}
-      <ErrorNote error={report.error} onRetry={report.reload} />
+      <ErrorNote error={error} onRetry={reload} />
       <Panel title={x.name} sub={x.data_from && t("rep.dataFrom", { date: fmtDate(x.data_from, locale) })}>
         <dl className="report-facts" aria-label={t("rep.summary")}>
           <div>
@@ -285,8 +304,8 @@ function Detail({ tenant, month, back }: { tenant: number; month: string; back?:
                       </span>
                     </td>
                     <td>{reasonLabel(i.reason, t)}</td>
-                    <td>{fmtTime(i.started_at, locale)}</td>
-                    <td>{i.ended_at ? fmtTime(i.ended_at, locale) : t("rep.ongoing")}</td>
+                    <td>{fmtInstant(i.started_at, timezone, locale)}</td>
+                    <td>{i.ended_at ? fmtInstant(i.ended_at, timezone, locale) : t("rep.ongoing")}</td>
                     <td className="r num">{fmtDuration(i.duration_s, t)}</td>
                   </tr>
                 ))}
