@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fmtTimer, nextScreen, orderTiles, parseNocQuery, startRotation, tileMode, ROTATE_MS } from "./nocData.ts";
+import { fmtTimer, nextScreen, orderTiles, parseNocQuery, startRotation, tileMode, wallOrder, ROTATE_MS } from "./nocData.ts";
 
 const two = { screen: 1, paused: false, total: 2 };
 
@@ -63,4 +63,19 @@ test("fmtTimer", () => {
   assert.equal(fmtTimer(252), "0:04:12");
   assert.equal(fmtTimer(-3), "0:00:00");
   assert.equal(fmtTimer(100 * 3600 + 1.9), "100:00:01");
+});
+
+test("wallOrder: severity, then unacknowledged, then newest; resolved left out", () => {
+  const alert = (id, severity, state, minute) => ({ id, severity, state, started_at: `2026-12-23T10:${minute}:00Z` });
+  const list = [
+    alert(1, "warning", "firing", "50"),
+    alert(2, "critical", "acknowledged", "00"),
+    alert(3, "info", "firing", "59"),
+    alert(4, "critical", "firing", "10"),
+    alert(5, "critical", "firing", "20"),
+    alert(6, "warning", "acknowledged", "55"),
+    alert(7, "critical", "resolved", "58"),
+  ];
+  assert.deepEqual(wallOrder(list).map((a) => a.id), [5, 4, 2, 1, 6, 3]);
+  assert.equal(list[0].id, 1); // the input is left as it was
 });

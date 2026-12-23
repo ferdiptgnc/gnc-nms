@@ -13,8 +13,8 @@ import { fmtBps, fmtClock } from "../format";
 import { IconActivity, IconAlertTriangle, IconBuilding, IconHistory, IconNetwork, IconUser } from "../components/icons";
 import { NetworkMap } from "../components/map/NetworkMap";
 import { Empty, ErrorNote, Led, Loading } from "../components/ui";
-import { groupEvents, needsAction, plainTitle, type ActionRow } from "./dashboardData";
-import { fmtTimer, nextScreen, orderTiles, parseNocQuery, SCREENS, startRotation, STATUS_ORDER, tileMode, type NocQuery, type Tile } from "./nocData";
+import { groupEvents, plainTitle, toRow, type ActionRow } from "./dashboardData";
+import { fmtTimer, nextScreen, orderTiles, parseNocQuery, SCREENS, startRotation, STATUS_ORDER, tileMode, wallOrder, type NocQuery, type Tile } from "./nocData";
 
 /** Ports and traffic change without an event, so the screen also polls. */
 const REFRESH_MS = 60_000;
@@ -170,15 +170,17 @@ function Screen({ query }: { query: NocQuery }) {
 
 /**
  * useClipped hides the children of a fixed-height list that do not fit whole and
- * says how many those are: a wall screen cannot be scrolled.
+ * says how many those are: a wall screen cannot be scrolled. It measures after
+ * every render (the clock renders once a second), because a row can grow while
+ * the list keeps its size: longer status words, a new window size.
  */
-function useClipped<T extends HTMLElement>(content: unknown) {
+function useClipped<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [hidden, setHidden] = useState(0);
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return setHidden(0);
     const measure = () => {
+      const el = ref.current;
+      if (!el) return setHidden(0);
       const bottom = el.getBoundingClientRect().bottom + 1;
       let n = 0;
       for (const child of el.children as HTMLCollectionOf<HTMLElement>) {
@@ -189,10 +191,9 @@ function useClipped<T extends HTMLElement>(content: unknown) {
       setHidden(n);
     };
     measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [content]);
+    // A web font that arrives late changes the row heights without a render.
+    void document.fonts.ready.then(measure);
+  });
   return [ref, hidden] as const;
 }
 
@@ -214,9 +215,9 @@ function Summary({
   onFlashed: (id: number) => void;
 }) {
   const { t, locale } = useI18n();
-  const rows = needsAction(alerts);
-  const [list, moreAlerts] = useClipped<HTMLUListElement>(alerts);
-  const [grid, moreTiles] = useClipped<HTMLUListElement>(tiles.map((x) => `${x.id}:${x.devices.length}`).join());
+  const rows = wallOrder(alerts).map(toRow);
+  const [list, moreAlerts] = useClipped<HTMLUListElement>();
+  const [grid, moreTiles] = useClipped<HTMLUListElement>();
   const counts = (["down", "unreachable", "warning", "flapping", "up"] as const).filter((s) => s !== "flapping" || dash.devices.flapping);
   const events = groupEvents(dash.events).slice(0, 8);
 

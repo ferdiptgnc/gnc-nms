@@ -1,6 +1,6 @@
 // Pure data shaping for the NOC screen, kept free of React and the DOM so it
 // can be tested with node --test.
-import type { Device, Tenant } from "../api";
+import type { Alert, Device, Tenant } from "../api";
 
 export const ROTATE_MS = 30_000;
 
@@ -38,6 +38,24 @@ export function startRotation(q: NocQuery, total: number): Rotation {
 export function nextScreen(r: Rotation, now: number): Rotation {
   if (r.paused || now < ROTATE_MS) return r;
   return { ...r, screen: (r.screen % r.total) + 1 };
+}
+
+const SEVERITY_RANK: Record<Alert["severity"], number> = { critical: 0, warning: 1, info: 2 };
+
+/**
+ * wallOrder lists the open alerts for the wall: the most severe first, then
+ * unacknowledged, then the newest. Rows that do not fit are hidden, so what
+ * must be seen (and a new alert's flash) has to be near the top.
+ */
+export function wallOrder(alerts: Alert[]): Alert[] {
+  return alerts
+    .filter((a) => a.state !== "resolved")
+    .sort(
+      (a, b) =>
+        SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+        Number(a.state === "acknowledged") - Number(b.state === "acknowledged") ||
+        Date.parse(b.started_at) - Date.parse(a.started_at),
+    );
 }
 
 export type Tile = { id: number; name: string; devices: Device[]; counts: Record<Device["status"], number> };

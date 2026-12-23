@@ -674,7 +674,7 @@ export const id = {
   "noc.stale": "Data tidak bisa dimuat ulang",
   "noc.offline": "Sambungan langsung terputus",
   "noc.alerts": "Alert aktif",
-  "noc.alertsOrder": "belum diakui dan terparah di atas",
+  "noc.alertsOrder": "terparah dan terbaru di atas",
   "noc.more": "{n} lagi tidak muat di layar",
   "noc.since": "sejak {at}",
   "noc.held": "{n} perangkat di belakangnya ditahan",

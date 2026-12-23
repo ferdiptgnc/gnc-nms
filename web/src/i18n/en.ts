@@ -674,7 +674,7 @@ export const en = {
   "noc.stale": "Data cannot be reloaded",
   "noc.offline": "Live connection lost",
   "noc.alerts": "Active alerts",
-  "noc.alertsOrder": "unacknowledged and most severe first",
+  "noc.alertsOrder": "most severe and newest first",
   "noc.more": "{n} more do not fit on screen",
   "noc.since": "since {at}",
   "noc.held": "{n} devices behind it held back",
