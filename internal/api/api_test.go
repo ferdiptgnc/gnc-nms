@@ -645,6 +645,14 @@ func TestParentMasking(t *testing.T) {
 		hidden("list", code, body)
 	}
 
+	// the actions that answer with the device mask it too
+	e.s.PollNow = func(context.Context, int64) error { return nil }
+	for _, action := range []string{"api-pin/reset", "poll"} {
+		code, body := e.do(admA, "POST", path+"/"+action, nil)
+		hidden(action, code, body)
+		stored()
+	}
+
 	// keeping it: explicit null, or the field left out
 	for _, in := range []map[string]any{{"parent_id": nil, "location": "rack 1"}, {"location": "rack 2"}} {
 		code, body := e.do(admA, "PATCH", path, in)
@@ -822,5 +830,53 @@ func TestThresholdsEndpointScope(t *testing.T) {
 	}
 	if got := get(); got != `{"if_util_high":90}` {
 		t.Fatalf("thresholds: %s", got)
+	}
+}
+
+func TestAlertKindAndTarget(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, admin := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+	d := e.device(e.tA.ID, "10.1.0.1")
+	r, err := e.st.Rules.Create(ctx, store.Scope{All: true}, store.Rule{TenantID: e.tA.ID, Name: "port", Kind: "port_down", Severity: "warning", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(rule *int64, subject, title string) int64 {
+		t.Helper()
+		a, _, err := e.st.Alerts.Open(ctx, store.Alert{TenantID: e.tA.ID, RuleID: rule, DeviceID: &d.ID, Subject: subject,
+			Severity: "warning", Title: title, StartedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.ID
+	}
+	port := open(&r.ID, fmt.Sprintf("port_down:%d:2", d.ID), "🟠 PORT DOWN: dev (10.1.0.1) — ether1")
+	// a deleted rule leaves the alert without rule_id: the subject names the kind
+	down := open(nil, fmt.Sprintf("device_down:%d", d.ID), "🔴 DOWN: dev (10.1.0.1)")
+
+	type row struct {
+		ID           int64 `json:"id"`
+		Kind, Target string
+	}
+	code, body := e.do(admin, "GET", "/api/v1/alerts", nil)
+	var list []row
+	if err := json.Unmarshal(body, &list); code != 200 || err != nil {
+		t.Fatalf("alerts: %d %s", code, body)
+	}
+	got := map[int64]row{}
+	for _, a := range list {
+		got[a.ID] = a
+	}
+	if a := got[port]; a.Kind != "port_down" || a.Target != "ether1" {
+		t.Errorf("port alert: %+v", a)
+	}
+	if a := got[down]; a.Kind != "device_down" || a.Target != "" {
+		t.Errorf("rule-less alert: %+v", a)
+	}
+	code, body = e.do(admin, "POST", fmt.Sprintf("/api/v1/alerts/%d/ack", port), nil)
+	var acked row
+	if err := json.Unmarshal(body, &acked); code != 200 || err != nil || acked.Kind != "port_down" || acked.Target != "ether1" {
+		t.Errorf("ack: %d %s", code, body)
 	}
 }

@@ -57,12 +57,23 @@ func severityIcon(sev string) string {
 	return "🟠"
 }
 
+// targetSep parts the device from the port, sensor or pool in an alert title.
+const targetSep = " — "
+
 func target(d store.Device, label string) string {
 	s := fmt.Sprintf("%s (%s)", d.Hostname, d.IP)
 	if label != "" {
-		s += " — " + label
+		s += targetSep + label
 	}
 	return s
+}
+
+// TitleTarget is the port, sensor or pool an alert title names after its
+// device, "" when it names none. It splits after the device's "(ip)", so a
+// separator inside the label stays part of it.
+func TitleTarget(title string) string {
+	_, label, _ := strings.Cut(title, ")"+targetSep)
+	return label
 }
 
 func firingMessage(r store.Rule, d store.Device, c check, at time.Time) notify.Message {

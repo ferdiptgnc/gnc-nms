@@ -220,6 +220,9 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	for i := range as {
+		as[i].Target = alerting.TitleTarget(as[i].Title)
+	}
 	writeJSON(w, http.StatusOK, nonNil(as))
 }
 
@@ -283,6 +286,7 @@ func (s *Server) ackAlert(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	out.Target = alerting.TitleTarget(out.Title)
 	s.audit(r, a.TenantID, "alert.ack", target("alert", a.ID, a.Title))
 	s.Hub.Publish(Event{Type: "alert", TenantID: a.TenantID, Data: out})
 	writeJSON(w, http.StatusOK, out)

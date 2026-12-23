@@ -28,6 +28,11 @@ type Alert struct {
 	TenantName     string     `json:"tenant_name" db:"tenant_name"`
 	AckedByEmail   *string    `json:"acked_by_email" db:"acked_by_email"`
 	AckedByName    *string    `json:"acked_by_name" db:"acked_by_name"`
+	// Kind is the rule's kind, or the one the subject starts with once the
+	// rule is deleted.
+	Kind string `json:"kind" db:"kind"`
+	// Target is set by the API from the title: the port, sensor or pool.
+	Target string `json:"target" db:"-"`
 	// HeldDevices and HeldHidden are set by the API on open device_down
 	// alerts: the unreachable devices behind the down one, and how many of
 	// them are outside the caller's scope.
@@ -48,8 +53,10 @@ type Alerts struct{ pool *pgxpool.Pool }
 
 const alertSelect = `SELECT a.id, a.tenant_id, a.rule_id, a.device_id, a.port_id, a.subject, a.state, a.severity, a.title,
 	a.details, a.started_at, a.acked_by, a.acked_at, a.resolved_at, a.last_notified_at,
-	d.hostname AS device_name, t.name AS tenant_name, u.email AS acked_by_email, u.name AS acked_by_name
-	FROM alerts a JOIN tenants t ON t.id=a.tenant_id LEFT JOIN devices d ON d.id=a.device_id LEFT JOIN users u ON u.id=a.acked_by `
+	d.hostname AS device_name, t.name AS tenant_name, u.email AS acked_by_email, u.name AS acked_by_name,
+	COALESCE(ru.kind, split_part(a.subject, ':', 1)) AS kind
+	FROM alerts a JOIN tenants t ON t.id=a.tenant_id LEFT JOIN devices d ON d.id=a.device_id LEFT JOIN users u ON u.id=a.acked_by
+	LEFT JOIN alert_rules ru ON ru.id=a.rule_id `
 
 // Open inserts a firing alert unless one is already open for (rule, subject).
 // created is false when an open alert already existed.
