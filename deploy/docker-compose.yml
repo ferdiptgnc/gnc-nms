@@ -26,8 +26,11 @@ services:
       GNC_POLL_WORKERS: ${GNC_POLL_WORKERS:-64}
       GNC_NOTIFY_ALLOW_NETS: ${GNC_NOTIFY_ALLOW_NETS:-}
     sysctls:
-      # Unprivileged ICMP for the non-root user (no NET_RAW needed).
-      net.ipv4.ping_group_range: "0 2147483647"
+      # Unprivileged ICMP for the non-root user (no NET_RAW needed). Only the app's own
+      # group (65532, distroless nonroot): a wider range such as "0 2147483647" is
+      # rejected with "invalid argument" when Docker runs inside a user namespace whose
+      # ids stop at 65535, e.g. an unprivileged LXC container on Proxmox.
+      net.ipv4.ping_group_range: "65532 65532"
     ports:
       - "${GNC_HTTP_PORT:-8080}:8080"
 
