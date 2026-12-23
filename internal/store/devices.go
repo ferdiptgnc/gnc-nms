@@ -249,19 +249,23 @@ func idChanged(a, b *int64) bool {
 	return (a == nil) != (b == nil) || (a != nil && *a != *b)
 }
 
-// Delete removes a device inside the scope and closes its open status period in
-// the same transaction: once device_id is nulled, nothing could close it.
+// Delete removes a device inside the scope. In the same transaction it closes
+// the open status period and stores the final hostname in the history: once
+// device_id is nulled, neither can be done.
 func (r *Devices) Delete(ctx context.Context, sc Scope, id int64) error {
 	all, ids := sc.args()
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		// The row lock keeps Periods.Transition from opening a period between
-		// the close and the delete.
+		// these updates and the delete.
 		tag, err := tx.Exec(ctx, "SELECT 1 FROM devices WHERE id=$1 AND ($2::bool OR tenant_id = ANY($3)) FOR UPDATE", id, all, ids)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, "UPDATE device_status_periods SET hostname=(SELECT hostname FROM devices WHERE id=$1) WHERE device_id=$1", id); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE device_status_periods SET ended_at=GREATEST(now(), started_at) WHERE device_id=$1 AND ended_at IS NULL", id); err != nil {
 			return err

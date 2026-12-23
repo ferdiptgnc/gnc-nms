@@ -39,6 +39,17 @@ func (e *env) period(d store.Device, hostname, status string, at time.Time) {
 	}
 }
 
+// renamed renames a device: reports show the current name of a device that exists.
+func (e *env) renamed(d store.Device, hostname string) store.Device {
+	e.t.Helper()
+	d.Hostname = hostname
+	d, err := e.st.Devices.Update(context.Background(), store.Scope{All: true}, d, store.WriteOpts{})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return d
+}
+
 // getJSON expects a 200 and decodes the body into a T.
 func getJSON[T any](e *env, c *http.Client, path string) T {
 	e.t.Helper()
@@ -179,13 +190,13 @@ func TestAvailabilityMonthValidation(t *testing.T) {
 func TestAvailabilityCSV(t *testing.T) {
 	e := availabilityEnv(t)
 	_, c := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
-	d1, d2 := e.device(e.tA.ID, "10.1.0.1"), e.device(e.tA.ID, "10.1.0.2")
-	dB := e.device(e.tB.ID, "10.2.0.1")
-	e.period(d1, "sw,core", "up", march(14, 0))
-	e.period(d2, "ap-1", "down", march(15, 0))
-	e.period(d2, "ap-1", "unreachable", march(15, 3))
-	e.period(d2, "ap-1", "up", march(15, 4))
-	e.period(dB, "=1+1", "up", march(15, 0))
+	d1, d2 := e.renamed(e.device(e.tA.ID, "10.1.0.1"), "sw,core"), e.renamed(e.device(e.tA.ID, "10.1.0.2"), "ap-1")
+	dB := e.renamed(e.device(e.tB.ID, "10.2.0.1"), "=1+1")
+	e.period(d1, d1.Hostname, "up", march(14, 0))
+	e.period(d2, d2.Hostname, "down", march(15, 0))
+	e.period(d2, d2.Hostname, "unreachable", march(15, 3))
+	e.period(d2, d2.Hostname, "up", march(15, 4))
+	e.period(dB, dB.Hostname, "up", march(15, 0))
 
 	const header = "tanggal,pelanggan,perangkat,menit_up,menit_down,menit_tak_terjangkau,persen"
 	lines, disp := e.csvLines(c, fmt.Sprintf("?month=2026-03&tenant=%d", e.tA.ID))

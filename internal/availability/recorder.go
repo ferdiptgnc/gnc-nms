@@ -106,7 +106,8 @@ func (r *Recorder) Observe(ctx context.Context, d store.Device, confirmed, reaso
 			return
 		}
 	}
-	// A poll that started before a disable still carries an enabled snapshot.
+	// The snapshot predates the poll: it still says enabled after a disable, and
+	// a new device is named by its first poll.
 	cur, err := r.devices.ByID(ctx, d.ID)
 	if err != nil {
 		r.log.Warn("availability: read device", "device", d.ID, "err", err)
@@ -115,7 +116,7 @@ func (r *Recorder) Observe(ctx context.Context, d store.Device, confirmed, reaso
 	if cur.Disabled {
 		return
 	}
-	if err := r.periods.Transition(ctx, d.TenantID, d.ID, d.Hostname, confirmed, reason, at); err != nil {
+	if err := r.periods.Transition(ctx, d.TenantID, d.ID, cur.Hostname, confirmed, reason, at); err != nil {
 		r.log.Warn("availability: record period", "device", d.ID, "status", confirmed, "err", err)
 		return
 	}

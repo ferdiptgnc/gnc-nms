@@ -406,3 +406,51 @@ func TestDeleteDeviceClosesOpenPeriod(t *testing.T) {
 		t.Fatalf("history after delete = %+v, want one closed period", got)
 	}
 }
+
+func rename(t *testing.T, s *store.Store, d store.Device, hostname string) {
+	t.Helper()
+	d.Hostname = hostname
+	if _, err := s.Devices.Update(context.Background(), store.Scope{All: true}, d, store.WriteOpts{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRangeReturnsCurrentHostname(t *testing.T) {
+	s := newStore(t)
+	a, _ := twoTenants(t, s)
+	d := periodDevice(t, s, a.ID, "10.0.0.1", "10.0.0.1")
+	transition(t, s, d, "up", pt0)
+	rename(t, s, d, "core-a")
+	got := periods(t, s, pt0, pt0.Add(time.Hour), a.ID)
+	if len(got) != 1 || got[0].Hostname != "core-a" {
+		t.Fatalf("periods after rename = %+v, want hostname core-a", got)
+	}
+}
+
+func TestDeleteKeepsFinalHostname(t *testing.T) {
+	s := newStore(t)
+	a, _ := twoTenants(t, s)
+	d := periodDevice(t, s, a.ID, "10.0.0.1", "10.0.0.1")
+	other := periodDevice(t, s, a.ID, "ap-1", "10.0.0.2")
+	transition(t, s, d, "up", pt0)
+	transition(t, s, d, "down", pt0.Add(time.Hour))
+	transition(t, s, other, "up", pt0)
+	rename(t, s, d, "core-a")
+	if err := s.Devices.Delete(context.Background(), store.Scope{All: true}, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	var deleted, kept int
+	for _, p := range periods(t, s, pt0, pt0.Add(2*time.Hour), a.ID) {
+		switch {
+		case p.DeviceID == nil && p.Hostname == "core-a":
+			deleted++
+		case p.DeviceID != nil && p.Hostname == "ap-1":
+			kept++
+		default:
+			t.Fatalf("after delete: %+v", p)
+		}
+	}
+	if deleted != 2 || kept != 1 {
+		t.Fatalf("deleted = %d, other = %d; want 2 and 1", deleted, kept)
+	}
+}

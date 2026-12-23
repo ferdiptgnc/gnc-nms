@@ -14,16 +14,18 @@ import (
 type fakePeriods struct {
 	open                          map[int64]string
 	transitions, closes, backfill int
+	hostname                      string // of the last transition
 	err                           error
 	empty                         bool
 	purged                        chan time.Time
 }
 
-func (f *fakePeriods) Transition(_ context.Context, _, deviceID int64, _, status, _ string, _ time.Time) error {
+func (f *fakePeriods) Transition(_ context.Context, _, deviceID int64, hostname, status, _ string, _ time.Time) error {
 	if f.err != nil {
 		return f.err
 	}
 	f.transitions++
+	f.hostname = hostname
 	f.open[deviceID] = status
 	return nil
 }
@@ -103,6 +105,18 @@ func TestObserveAfterRestartReadsOpen(t *testing.T) {
 	observe(r, rdev, "down", "down")
 	if p.transitions != 0 {
 		t.Fatalf("transitions = %d, want 0", p.transitions)
+	}
+}
+
+// A new device's first poll names it, after the snapshot the poll started from.
+func TestObserveWritesCurrentHostname(t *testing.T) {
+	r, p, _, stored := testRecorder(time.Minute)
+	stored[rdev.ID] = rdev
+	before := rdev
+	before.Hostname = "10.1.0.1"
+	observe(r, before, "up")
+	if p.hostname != rdev.Hostname {
+		t.Fatalf("hostname written = %q, want %q", p.hostname, rdev.Hostname)
 	}
 }
 

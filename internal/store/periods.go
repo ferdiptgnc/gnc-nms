@@ -79,12 +79,14 @@ func (r *Periods) OpenStatus(ctx context.Context, deviceID int64) (status string
 	return status, err == nil, err
 }
 
-// Range returns the tenants' periods overlapping [from, to).
+// Range returns the tenants' periods overlapping [from, to). The hostname is the
+// device's current one; a deleted device reports the stored copy.
 func (r *Periods) Range(ctx context.Context, tenantIDs []int64, from, to time.Time) ([]Period, error) {
-	return many[Period](r.pool.Query(ctx, `SELECT id, tenant_id, device_id, hostname, status, reason, started_at, ended_at
-		FROM device_status_periods
-		WHERE tenant_id = ANY($1) AND started_at < $3 AND (ended_at IS NULL OR ended_at > $2)
-		ORDER BY tenant_id, device_id, started_at, id`, tenantIDs, from, to))
+	return many[Period](r.pool.Query(ctx, `SELECT p.id, p.tenant_id, p.device_id, COALESCE(d.hostname, p.hostname) AS hostname,
+			p.status, p.reason, p.started_at, p.ended_at
+		FROM device_status_periods p LEFT JOIN devices d ON d.id = p.device_id
+		WHERE p.tenant_id = ANY($1) AND p.started_at < $3 AND (p.ended_at IS NULL OR p.ended_at > $2)
+		ORDER BY p.tenant_id, p.device_id, p.started_at, p.id`, tenantIDs, from, to))
 }
 
 // Empty reports whether no period has been recorded yet.
