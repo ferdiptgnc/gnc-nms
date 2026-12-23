@@ -1,6 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import dagre from "@dagrejs/dagre";
 import { buildModel, collapse, edgeStyle, layout, nodeRing, savedPositions, worstStatus } from "./mapModel.ts";
 
 const node = (i, over = {}) => ({
@@ -169,4 +170,19 @@ test("boxes of neighbouring sites with long names do not overlap", () => {
   for (const a of boxes)
     for (const b of boxes)
       if (a.key < b.key) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.key} over ${b.key}`);
+});
+
+test("dagre runs once per structure, however often devices move", (t) => {
+  const run = t.mock.method(dagre, "layout");
+  const nodes = fleet(70, 2);
+  const graph = () => buildModel(topo(nodes, [edge(1, 3), edge(2, 4)]));
+  const first = layout(graph(), {});
+  const all = savedPositions(first);
+  const moved = layout(graph(), { ...all, "d:1": [9000, 9000] });
+  assert.deepEqual(moved.pos["d:1"], [9000, 9000]);
+  assert.deepEqual(moved.pos["d:5"], first.pos["d:5"]);
+  layout(graph(), { "d:1": [1, 2] }); // partly saved
+  assert.equal(run.mock.callCount(), 1);
+  layout(buildModel(topo(nodes, [edge(1, 3)])), {}); // a link less
+  assert.equal(run.mock.callCount(), 2);
 });

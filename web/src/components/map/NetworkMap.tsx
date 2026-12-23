@@ -2,7 +2,7 @@
 // links between them, as SVG with pan and zoom. `compact` is the panel on the
 // overview: fitted, not editable and without its own zoom, so that the page
 // still scrolls over it.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { Topology } from "../../api";
 import { useI18n, type Key } from "../../i18n";
 import { IconAccessPoint, IconArrowsMaximize, IconMinus, IconPlus, IconRouter, IconServer2, IconShieldLock, IconWorld } from "../icons";
@@ -222,6 +222,23 @@ export function NetworkMap({
   };
 
   const byId = new Map(shown.nodes.map((n) => [n.id, n]));
+
+  // Opening or folding a site (click, Enter or zoom) removes the node that had
+  // focus. Focus goes on to what took its place, not back to the page.
+  const focused = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = focused.current;
+    if (!id || byId.has(id)) return;
+    focused.current = null;
+    const site = full.boxes.find((b) => siteNodeId(b.key) === id);
+    // A site's first device is its topmost, then leftmost: the one a large
+    // site is opened at.
+    const next = site
+      ? [...site.nodes].sort((a, b) => full.pos[a][1] - full.pos[b][1] || full.pos[a][0] - full.pos[b][0])[0]
+      : siteNodeId(full.sites.find((s) => s.nodes.includes(id))?.key ?? "");
+    const el = canvas.current!.querySelector<SVGElement>(`[data-node="${CSS.escape(next)}"]`);
+    (el ?? canvas.current!).focus({ preventScroll: true });
+  });
   const label = (n: MapNode) => (n.external ? t("map.external") : n.name || n.ip);
   const statusWord = (s: string) => t(`status.${s}` as Key);
 
@@ -239,6 +256,7 @@ export function NetworkMap({
     if (dragged.current) return;
     if (!n.collapsed) return onSelect({ kind: "node", id: n.id });
     const b = full.boxes.find((x) => siteNodeId(x.key) === n.id)!;
+    focused.current = n.id; // not every browser focuses what is clicked
     setOpened((cur) => new Set(cur).add(b.key));
     if (compact) return;
     // A large site does not fit at a readable size: show its top instead.
@@ -334,7 +352,18 @@ export function NetworkMap({
                     className={`map-node${n.status === "down" ? " is-down" : ""}${n.external ? " is-external" : ""}${on ? " on" : ""}`}
                     transform={`translate(${p[0]} ${p[1]}) scale(${scale})`}
                     onPointerDown={(e) => startGesture(e, edit ? [n.id] : null)}
-                    onFocus={(e) => reveal(e.currentTarget, p)}
+                    onFocus={(e) => {
+                      focused.current = n.id;
+                      reveal(e.currentTarget, p);
+                    }}
+                    onBlur={(e) => {
+                      // A node that is being removed blurs too; only one that
+                      // is still there afterwards has really lost focus.
+                      const el = e.currentTarget;
+                      queueMicrotask(() => {
+                        if (el.isConnected && focused.current === n.id) focused.current = null;
+                      });
+                    }}
                     {...(n.external && !edit
                       ? { role: "img", "aria-label": [label(n), under].filter(Boolean).join(", ") }
                       : {

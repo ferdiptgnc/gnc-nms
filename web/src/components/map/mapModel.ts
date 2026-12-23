@@ -46,7 +46,23 @@ export function buildModel(t: Topology): MapModel {
   return { nodes, edges, sites: [...sites.values()] };
 }
 
+// dagre takes around 100 ms for a few hundred devices, far too long for every
+// step of a drag. Its result depends only on what is in the key, so the last
+// one is kept.
+let last: { key: string; pos: Positions } | undefined;
+
 function auto(m: MapModel): Positions {
+  const key = JSON.stringify([
+    m.nodes.map((n) => n.id),
+    m.edges.map((e) => [e.from, e.to]),
+    m.sites.map((s) => [s.key, s.nodes, s.nodes.length <= 3 ? s.label : ""]),
+  ]);
+  if (last?.key !== key) last = { key, pos: place(m) };
+  return last.pos;
+}
+
+/** dagre's placement of the model. */
+function place(m: MapModel): Positions {
   const g = new dagre.graphlib.Graph({ compound: true });
   g.setGraph({ rankdir: "TB", nodesep: 56, ranksep: 24 });
   g.setDefaultEdgeLabel(() => ({}));
