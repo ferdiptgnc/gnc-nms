@@ -648,7 +648,9 @@ export const id = {
   "face.bar": "Garis bawah: utilisasi",
   "face.unit": "Unit {n}",
   "face.errors": "Error 24 jam",
+  "face.discards": "Discard 24 jam",
   "chart.threshold": "Ambang alert",
+  "chart.thresholdOff": "{label} di atas skala grafik",
   "chart.alertBand": "Alert aktif",
   "chart.marks": "Penanda",
 };

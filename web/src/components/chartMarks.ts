@@ -60,3 +60,17 @@ export function marks(events: Event[], alerts: Alert[], thresholds: Thresholds, 
   }
   return out;
 }
+
+/** A threshold is on the scale once the data reaches this share of it. */
+const NEAR = 0.25;
+
+/**
+ * yRange is the y axis of a chart over data from min to max. It makes room for
+ * the threshold only when the data comes near it: a far higher line would
+ * flatten the data to nothing, so the legend says it is off the scale instead.
+ */
+export function yRange(min: number | null | undefined, max: number | null | undefined, threshold?: number): [number, number] {
+  const data = max ?? 0;
+  const top = threshold !== undefined && data >= NEAR * threshold ? Math.max(data, threshold) : data;
+  return [Math.min(0, min ?? 0), top > 0 ? top * 1.1 : 1];
+}

@@ -6,14 +6,17 @@ const EDGE = 8;
 /**
  * useFloating places a popover="manual" element next to its anchor. The
  * popover lives in the top layer, so tables, panels and dialogs never clip it.
- * It opens below, or above when there is more room there, and onDismiss runs
+ * It opens below, or above when there is more room there (preferAbove turns
+ * that round), and onDismiss runs
  * when the pointer goes down outside both.
  */
 export function useFloating(
   open: boolean,
   anchor: RefObject<HTMLElement | null>,
   popup: RefObject<HTMLElement | null>,
-  { align = "start", matchWidth = false, onDismiss }: { align?: "start" | "end" | "center"; matchWidth?: boolean; onDismiss?: () => void } = {},
+  { align = "start", matchWidth = false, preferAbove = false, onDismiss }: {
+    align?: "start" | "end" | "center"; matchWidth?: boolean; preferAbove?: boolean; onDismiss?: () => void;
+  } = {},
 ): void {
   const dismiss = useRef(onDismiss);
   useEffect(() => {
@@ -32,7 +35,7 @@ export function useFloating(
       p.style.maxHeight = "";
       const below = window.innerHeight - r.bottom - GAP - EDGE;
       const above = r.top - GAP - EDGE;
-      const up = p.offsetHeight > below && above > below;
+      const up = preferAbove ? p.offsetHeight <= above || above > below : p.offsetHeight > below && above > below;
       p.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
       const w = p.offsetWidth;
       const x = align === "end" ? r.right - w : align === "center" ? r.left + (r.width - w) / 2 : r.left;
@@ -61,5 +64,5 @@ export function useFloating(
       window.removeEventListener("scroll", scroll, true);
       document.removeEventListener("pointerdown", outside, true);
     };
-  }, [open, anchor, popup, align, matchWidth]);
+  }, [open, anchor, popup, align, matchWidth, preferAbove]);
 }

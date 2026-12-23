@@ -648,7 +648,9 @@ export const en = {
   "face.bar": "Bottom line: utilisation",
   "face.unit": "Unit {n}",
   "face.errors": "Errors in 24 h",
+  "face.discards": "Discards in 24 h",
   "chart.threshold": "Alert threshold",
+  "chart.thresholdOff": "{label}, above the chart scale",
   "chart.alertBand": "Alert active",
   "chart.marks": "Marks",
 } satisfies Record<keyof typeof id, string>;

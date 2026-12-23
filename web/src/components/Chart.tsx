@@ -10,7 +10,7 @@ import { useI18n, type Key } from "../i18n";
 import { fmtBps, fmtClock, fmtNum } from "../format";
 import { colors, ledColors, seriesColors, statusBgColors, statusColors } from "../theme";
 import { align, legendLabel } from "./chartData";
-import type { Marks } from "./chartMarks";
+import { yRange, type Marks } from "./chartMarks";
 
 export type RangeKey = "1h" | "6h" | "24h" | "7d" | "30d";
 export const RANGES: RangeKey[] = ["1h", "6h", "24h", "7d", "30d"];
@@ -72,6 +72,8 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, par
   // The sample under the pointer, or null while it is elsewhere.
   const [at, setAt] = useState<number | null>(null);
   const columns = useRef<uPlot.AlignedData | null>(null);
+  // The threshold is above what the y axis shows.
+  const [offScale, setOffScale] = useState(false);
   const marksNow = state === "ok" && mark ? mark(loadedAt.current - SPAN[range], loadedAt.current) : undefined;
   const drawn = useRef<Marks | undefined>(undefined);
   drawn.current = marksNow;
@@ -108,15 +110,7 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, par
       tzDate: (ts) => uPlot.tzDate(new Date(ts * 1e3), "Asia/Jakarta"),
       ...(locale === "id" ? { fmtDate: (tpl: string) => uPlot.fmtDate(tpl, ID_NAMES) } : {}),
       cursor: { drag: { x: true, y: false, setScale: true } },
-      // The threshold stays on the chart however far above the data it is.
-      scales: {
-        y: {
-          range: (_u, min, max) => {
-            const top = Math.max(max ?? 0, threshold ?? 0);
-            return [Math.min(0, min ?? 0), top > 0 ? top * 1.1 : 1];
-          },
-        },
-      },
+      scales: { y: { range: (_u, min, max) => yRange(min, max, threshold) } },
       legend: { show: false },
       // Room above the plot for the labels of the event lines.
       padding: [marked ? 22 : null, null, null, null],
@@ -124,6 +118,8 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, par
         drawClear: [(u) => drawBands(u, drawn.current)],
         draw: [(u) => drawLines(u, drawn.current)],
         setCursor: [(u) => setAt(u.cursor.idx ?? null)],
+        // Zooming changes the y axis, so this is asked after every rescale.
+        setScale: [(u, key) => key === "y" && setOffScale(threshold !== undefined && threshold > (u.scales.y.max ?? 0))],
       },
       axes: [
         {
@@ -195,6 +191,7 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, par
                 {t("chart.alertBand")}
               </li>
             )}
+            {offScale && marksNow?.threshold && <li>{t("chart.thresholdOff", { label: marksNow.threshold.label })}</li>}
             {when !== undefined && <li className="chart-when num">{fmtClock(new Date(when * 1000).toISOString(), locale)} WIB</li>}
           </ul>
           <div ref={box} className="chart-plot" />

@@ -59,19 +59,21 @@ export function DeviceDetail() {
   const pollers = useAsync(() => api.get<DevicePoller[]>(`/devices/${id}/pollers`), [id]);
   const tables = useAsync(() => api.get<PollerRowsView[]>(`/devices/${id}/poller-rows`), [id]);
   const clients = useAsync(() => api.get<DeviceClients>(`/devices/${id}/clients`), [id]);
-  useLive(["device", "alert"], (e) => {
+  // Two subscriptions, as each keeps only the newest event of its debounce:
+  // together an alert would swallow this device's own update.
+  useLive(["device"], (e) => {
     if (e.data.id !== id && e.data.device_id !== id) return;
-    if (e.type === "alert") {
-      alerts.reload();
-      events.reload();
-      return;
-    }
     dev.reload();
     ports.reload();
     sensors.reload();
     events.reload();
     tables.reload();
     clients.reload();
+  });
+  // A fired or resolved alert does not say which device it is about.
+  useLive(["alert"], () => {
+    alerts.reload();
+    events.reload();
   });
 
   if (dev.error) return <ErrorNote error={dev.error} onRetry={dev.reload} />;

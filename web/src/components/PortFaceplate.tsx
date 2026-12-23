@@ -1,7 +1,7 @@
 // The front of a device (spec 9.1): every physical port as a button coloured
 // by utilisation, with its figures on hover or focus. Devices that cannot be
 // drawn get a short table of their ports instead.
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, qs, type Port, type Series } from "../api";
 import { useAsync } from "../hooks";
 import { useI18n, type Key } from "../i18n";
@@ -10,23 +10,26 @@ import { faceplate, isPhysical, portColor, portName, shortPrefix, utilPercent, t
 import { Tooltip } from "./ui/Tooltip";
 
 const COLORS: PortColor[] = ["low", "mid", "high", "crit", "down", "admin", "unknown"];
-/** The step of the 24h graph, in seconds: its samples are errors per minute. */
+/** The step of the 24h graph, in seconds: its samples are errors or discards per minute. */
 const STEP_24H = 300;
+/** A tooltip open this long reads its totals: a pointer passing over asks for nothing. */
+const TIP_DELAY = 250;
 
 const up = (c: PortColor) => c !== "down" && c !== "admin";
 const percent = (v: number) => `${fmtNum(v, v > 0 && v < 10 ? 1 : 0)}%`;
 const mbps = (bps: number) => `${fmtNum(bps / 1e6, bps < 1e8 ? 1 : 0)} Mbps`;
 
-type Errors = (ifIndex: number) => Promise<number | null>;
+type Counter = "errors" | "discards";
+type Totals = (kind: Counter, ifIndex: number) => Promise<number | null>;
 
-/** useErrorTotals reads the errors of one port over 24 h when asked, and keeps them for the length of one graph step. */
-function useErrorTotals(deviceId: number): Errors {
+/** useTotals reads the errors or discards of one port over 24 h when asked, and keeps them for the length of one graph step. */
+function useTotals(deviceId: number): Totals {
   const cache = useRef(new Map<string, { at: number; total: Promise<number | null> }>());
-  return (ifIndex) => {
-    const key = `${deviceId}:${ifIndex}`;
+  return (kind, ifIndex) => {
+    const key = `${deviceId}:${kind}:${ifIndex}`;
     const kept = cache.current.get(key);
     if (kept && Date.now() - kept.at < STEP_24H * 1000) return kept.total;
-    const total = api.get<Series[]>(`/devices/${deviceId}/graph${qs({ kind: "errors", range: "24h", ifindex: ifIndex })}`).then((series) => {
+    const total = api.get<Series[]>(`/devices/${deviceId}/graph${qs({ kind, range: "24h", ifindex: ifIndex })}`).then((series) => {
       const points = series.flatMap((s) => s.points);
       return points.length ? Math.round(points.reduce((sum, [, v]) => sum + (v * STEP_24H) / 60, 0)) : null;
     });
@@ -41,10 +44,13 @@ export function PortFaceplate({ deviceId, title, ports, selected, onPick }: {
   deviceId: number; title: string; ports: Port[]; selected?: number; onPick: (ifIndex: number) => void;
 }) {
   const { t } = useI18n();
-  const errors = useErrorTotals(deviceId);
+  const totals = useTotals(deviceId);
   const face = faceplate(ports);
   if (!face) return <CompactPorts ports={ports} selected={selected} onPick={onPick} />;
-  const jack = (cell: FacePort) => <Jack key={cell.port.id} cell={cell} on={cell.port.if_index === selected} onPick={onPick} errors={errors} />;
+  // A top port's tooltip opens above it, so that it never covers the port below.
+  const jack = (cell: FacePort, top: boolean) => (
+    <Jack key={cell.port.id} cell={cell} top={top} on={cell.port.if_index === selected} onPick={onPick} totals={totals} />
+  );
   return (
     <div className="face-wrap">
       <div className="face">
@@ -66,7 +72,7 @@ export function PortFaceplate({ deviceId, title, ports, selected, onPick }: {
   );
 }
 
-function FaceUnit({ unit, stacked, jack }: { unit: Unit; stacked: boolean; jack: (cell: FacePort) => React.ReactNode }) {
+function FaceUnit({ unit, stacked, jack }: { unit: Unit; stacked: boolean; jack: (cell: FacePort, top: boolean) => React.ReactNode }) {
   const { t } = useI18n();
   // Group names are only needed to tell several groups apart.
   const named = unit.main.length + unit.side.length > 1;
@@ -80,7 +86,7 @@ function FaceUnit({ unit, stacked, jack }: { unit: Unit; stacked: boolean; jack:
           <div className="face-blocks">
             {g.blocks.map((b, i) => (
               <div key={i} className="face-block" style={{ gridTemplateColumns: `repeat(${b.top.length}, minmax(20px, 30px))`, flexBasis: b.top.length * 34 - 4 }}>
-                {[b.top, b.bottom].flatMap((row, r) => row.map((cell, c) => (cell ? jack(cell) : <span key={`${r}:${c}`} />)))}
+                {[b.top, b.bottom].flatMap((row, r) => row.map((cell, c) => (cell ? jack(cell, r === 0) : <span key={`${r}:${c}`} />)))}
               </div>
             ))}
           </div>
@@ -91,7 +97,7 @@ function FaceUnit({ unit, stacked, jack }: { unit: Unit; stacked: boolean; jack:
           {unit.side.map((g) => (
             <div key={g.key} className="face-group">
               {named && <span className="face-caption mono">{shortPrefix(g.prefix)}</span>}
-              <div className="face-small">{g.ports.map(jack)}</div>
+              <div className="face-small">{g.ports.map((cell, i) => jack(cell, i % 2 === 0))}</div>
             </div>
           ))}
         </div>
@@ -100,14 +106,14 @@ function FaceUnit({ unit, stacked, jack }: { unit: Unit; stacked: boolean; jack:
   );
 }
 
-function Jack({ cell, on, onPick, errors }: { cell: FacePort; on: boolean; onPick: (ifIndex: number) => void; errors: Errors }) {
+function Jack({ cell, top, on, onPick, totals }: { cell: FacePort; top: boolean; on: boolean; onPick: (ifIndex: number) => void; totals: Totals }) {
   const { t } = useI18n();
   const { port, label } = cell;
   const color = portColor(port);
   const util = utilPercent(port);
   const state = up(color) && color !== "unknown" ? `${t(`face.${color}`)}, ${percent(util)}` : t(`face.${color}`);
   return (
-    <Tooltip label={<PortTip port={port} errors={errors} />}>
+    <Tooltip above={top} label={<PortTip port={port} totals={totals} />}>
       <button
         type="button"
         className={`jack port-${color}`}
@@ -123,10 +129,19 @@ function Jack({ cell, on, onPick, errors }: { cell: FacePort; on: boolean; onPic
   );
 }
 
-/** PortTip is mounted only while its tooltip shows, so the errors load on demand. */
-function PortTip({ port, errors }: { port: Port; errors: Errors }) {
+/** PortTip is mounted only while its tooltip shows, so the totals load on demand. */
+function PortTip({ port, totals }: { port: Port; totals: Totals }) {
   const { t } = useI18n();
-  const total = useAsync(() => errors(port.if_index), [port.if_index]);
+  const [due, setDue] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDue(true), TIP_DELAY);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const errors = useAsync(() => (due ? totals("errors", port.if_index) : Promise.resolve(undefined)), [port.if_index, due]);
+  const discards = useAsync(() => (due ? totals("discards", port.if_index) : Promise.resolve(undefined)), [port.if_index, due]);
+  // undefined while waiting, null where there are no samples.
+  const count = ({ data, error }: { data?: number | null; error: unknown }) =>
+    data != null ? String(data) : data === null || error ? "—" : t("common.loading");
   const color = portColor(port);
   const rate = (bps: number) => (port.speed_bps > 0 ? `${mbps(bps)} (${percent((bps / port.speed_bps) * 100)})` : mbps(bps));
   const rows: [Key, string][] = [
@@ -134,7 +149,8 @@ function PortTip({ port, errors }: { port: Port; errors: Errors }) {
     ["col.speed", fmtSpeed(port.speed_bps)],
     ["col.out", rate(port.out_bps)],
     ["col.in", rate(port.in_bps)],
-    ["face.errors", total.data != null ? String(total.data) : total.loading ? t("common.loading") : "—"],
+    ["face.errors", count(errors)],
+    ["face.discards", count(discards)],
   ];
   return (
     <span className="ptip">

@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { marks } from "./chartMarks.ts";
+import { marks, yRange } from "./chartMarks.ts";
 
 const at = (s) => new Date(s * 1000).toISOString();
 const from = 1_000_000, to = from + 86400;
@@ -54,4 +54,18 @@ test("no rule, another chart or a port of unknown speed gives no threshold", () 
   assert.equal(run({ kind: "rtt" }, [], [], { cpu_high: 90 }).threshold, undefined);
   assert.equal(run({ ifIndex: 1, speedBps: 0 }, [], [], { if_util_high: 90 }).threshold, undefined);
   assert.equal(run({ kind: "errors", speedBps: 1e9 }, [], [], { if_util_high: 90 }).threshold, undefined);
+});
+
+test("a threshold far above the data stays off the scale", () => {
+  const [lo, hi] = yRange(0, 4.5e6, 9e8);
+  assert.equal(lo, 0);
+  assert.ok(Math.abs(hi - 4.95e6) < 1, `${hi}`);
+  assert.deepEqual(yRange(null, null, 9e8), [0, 1]);
+});
+
+test("a threshold within four times the data is on the scale", () => {
+  assert.ok(Math.abs(yRange(0, 3e8, 9e8)[1] - 9.9e8) < 1);
+  assert.ok(Math.abs(yRange(0, 2.25e8, 9e8)[1] - 9.9e8) < 1, "a quarter of the threshold counts");
+  assert.ok(Math.abs(yRange(0, 100, undefined)[1] - 110) < 1e-9);
+  assert.ok(Math.abs(yRange(0, 100, 90)[1] - 110) < 1e-9);
 });

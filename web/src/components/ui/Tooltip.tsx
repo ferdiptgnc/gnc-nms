@@ -2,14 +2,14 @@ import { cloneElement, isValidElement, useEffect, useId, useRef, useState, type 
 import { useFloating } from "./floating";
 
 /** Tooltip shows label on hover and keyboard focus; Esc or a click hides it. */
-export function Tooltip({ label, children, off = false }: { label: ReactNode; children: ReactNode; off?: boolean }) {
+export function Tooltip({ label, children, off = false, above = false }: { label: ReactNode; children: ReactNode; off?: boolean; above?: boolean }) {
   const [hover, setOpen] = useState(false);
   const open = hover && !off;
   const anchor = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
   const timer = useRef(0);
   const id = useId();
-  useFloating(open, anchor, tip, { align: "center" });
+  useFloating(open, anchor, tip, { align: "center", preferAbove: above });
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const show = () => {
     window.clearTimeout(timer.current);

@@ -182,6 +182,7 @@ try {
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await page.getByRole("tooltip").getByText("Error 24 jam").waitFor();
+  await page.getByRole("tooltip").getByText("Discard 24 jam").waitFor();
   await page.keyboard.press("Enter");
   await page.getByRole("heading", { name: "Trafik ether1" }).waitFor();
   if ((await jack.getAttribute("aria-pressed")) !== "true") throw new Error("the picked port is not marked as pressed");
