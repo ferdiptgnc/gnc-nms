@@ -1,27 +1,227 @@
-/* Type and focus defaults on top of styles.css. */
+/* The contract is DESIGN.md; colours come from theme.ts as CSS custom
+   properties, type, spacing and radius from tokens.css. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
+  margin: 0;
+  font-family: var(--font);
   font-size: var(--t-14);
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+a {
+  color: var(--accentInk);
+  text-decoration: none;
+  transition: color var(--ease), background-color var(--ease);
+}
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: 600;
 }
 h1 {
   font-size: var(--t-24);
+  line-height: 1.2;
 }
 h2 {
   font-size: var(--t-16);
+  line-height: 1.3;
 }
+h3 {
+  font-size: 14px;
+  line-height: 1.4;
+}
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+  border-radius: var(--r-ctl);
+}
+
+/* Identifiers an engineer reads character by character: IP, interface,
+   serial, MAC, OID. */
 .mono {
+  font-family: var(--mono);
   font-size: 0.93em;
+  font-variant-ligatures: none;
 }
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 12px;
+}
+.strong {
+  font-weight: 600;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.sub {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.loading {
+  padding: 32px;
+  color: var(--muted);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- status & severity ---------- */
+
+/* The LED is the one status mark of the product (DESIGN.md). It is never
+   shown without the status word or an accessible name. */
 .led {
+  --led: var(--led-unknown);
+  display: inline-block;
+  flex: none;
   width: 8px;
   height: 8px;
-  box-shadow: none;
+  border-radius: 50%;
+  background: var(--led);
   vertical-align: 0;
 }
+.led-up {
+  --led: var(--led-up);
+}
+.led-warning {
+  --led: var(--led-warning);
+}
+.led-down {
+  --led: var(--led-down);
+}
+.led-flapping {
+  --led: var(--led-flapping);
+  animation: led-blink 1s steps(1, end) infinite;
+}
+/* Unknown (never polled) is a hollow ring. */
 .led-unreachable {
-  box-shadow: none;
+  --led: var(--led-unreachable);
 }
 .led-unknown {
+  background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--led-unknown);
+}
+@keyframes led-blink {
+  50% {
+    background: var(--led-unreachable);
+  }
+}
+
+.status {
+  --c: var(--st-unknown);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.st-up {
+  --c: var(--st-up);
+}
+.st-warning {
+  --c: var(--st-warning);
+}
+.st-down {
+  --c: var(--st-down);
+}
+.st-flapping {
+  --c: var(--st-flapping);
+}
+.st-unreachable {
+  --c: var(--st-unreachable);
+}
+.st-unknown {
+  --c: var(--st-unknown);
+}
+/* Severity tag: the word in its own colour on a faint tint, no side bar. */
+.sev {
+  --c: var(--sev-info);
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--r-tag);
+  background: color-mix(in srgb, var(--c) 8%, var(--surface));
+  color: var(--c);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.sev-critical {
+  --c: var(--sev-critical);
+}
+.sev-warning {
+  --c: var(--sev-warning);
+}
+
+.job {
+  font-weight: 600;
+}
+.job-running,
+.job-pending {
+  color: var(--sev-info);
+}
+.job-done {
+  color: var(--st-up);
+}
+.job-failed {
+  color: var(--st-down);
+}
+
+/* Neutral tag; the warning and down variants reuse the status colours. */
+.tag {
+  --c: var(--muted);
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--r-tag);
+  background: color-mix(in srgb, var(--c) 10%, var(--surface));
+  color: var(--c);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.tag-warn {
+  --c: var(--st-warning);
+}
+.tag-down {
+  --c: var(--st-down);
 }
 .tabler-icon {
   flex: none;
@@ -33,5 +233,9 @@ h2 {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+  /* Flapping cannot blink: show both states at once. */
+  .led-flapping {
+    background: linear-gradient(90deg, var(--led-flapping) 50%, var(--led-unreachable) 50%);
   }
 }

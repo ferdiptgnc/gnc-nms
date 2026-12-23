@@ -19,7 +19,6 @@
   --topbar-h: 60px;
   --ease: 120ms ease-out;
   --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
-  --focus-rack: 0 0 0 2px var(--rack), 0 0 0 4px var(--rackInk);
   /* The only shadow: menus and tooltips that float. */
   --shadow-float: 0 8px 24px rgba(16, 24, 40, 0.16);
   color-scheme: light;

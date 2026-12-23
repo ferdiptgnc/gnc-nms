@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, qs, type Channel, type ChannelKind } from "../api";
 import { useAsync } from "../hooks";
 import { canEditTenant, useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
-import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, TenantSelect, errText, useToast } from "../components/ui";
+import { IconPlus, IconSend } from "../components/icons";
+import { ConfirmDelete, Empty, ErrorNote, Field, FormActions, Loading, Modal, PageHead, Select, TenantSelect, errText, useToast } from "../components/ui";
 
 const KINDS: ChannelKind[] = ["telegram", "whatsapp_cloud", "whatsapp_gateway", "email", "webhook"];
 
@@ -85,6 +86,7 @@ export function Channels() {
 
   const add = me?.can_edit && (
     <button type="button" className="btn btn-primary" onClick={() => setDraft({ tenant_id: tenant, kind: "telegram", name: "", enabled: true })}>
+      <IconPlus />
       {t("ch.add")}
     </button>
   );
@@ -122,6 +124,7 @@ export function Channels() {
                       {editable && (
                         <>
                           <button type="button" className="btn btn-small" disabled={testing === c.id} onClick={() => void test(c)}>
+                            <IconSend />
                             {t("ch.test")}
                           </button>
                           <button type="button" className="btn btn-small btn-quiet" onClick={() => setDraft({ id: c.id, tenant_id: c.tenant_id, kind: c.kind, name: c.name, enabled: c.enabled })}>
@@ -174,8 +177,12 @@ function ChannelForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
 
+  const reasonId = useId();
+  const reason = v.tenant_id ? null : t("add.reason.tenant");
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (reason) return;
     setBusy(true);
     setErr(null);
     const body: Record<string, unknown> = { tenant_id: v.tenant_id, kind: v.kind, name: v.name.trim(), enabled: v.enabled };
@@ -195,22 +202,22 @@ function ChannelForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
       <form className="form" onSubmit={submit}>
         <div className="form-grid">
           {isStaff && !v.id && (
-            <Field label={t("common.tenant")} wide>
+            <Field label={t("common.tenant")} required wide>
               {(id) => <TenantSelect id={id} value={v.tenant_id} tenants={tenants} onChange={(x) => setV({ ...v, tenant_id: x })} />}
             </Field>
           )}
-          <Field label={t("common.name")}>
+          <Field label={t("common.name")} required>
             {(id) => <input id={id} required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="NOC Telegram" />}
           </Field>
-          <Field label={t("ch.kind")}>
+          <Field label={t("ch.kind")} help={v.id ? t("ch.kindFixed") : undefined}>
             {(id) => (
-              <select id={id} value={v.kind} disabled={!!v.id} onChange={(e) => setV({ ...v, kind: e.target.value as ChannelKind })}>
-                {KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {t(`chk.${k}` as Key)}
-                  </option>
-                ))}
-              </select>
+              <Select
+                id={id}
+                value={v.kind}
+                disabled={!!v.id}
+                options={KINDS.map((k) => ({ value: k, label: t(`chk.${k}` as Key) }))}
+                onChange={(kind) => setV({ ...v, kind })}
+              />
             )}
           </Field>
           {v.id && (
@@ -221,7 +228,7 @@ function ChannelForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
           )}
           {replace &&
             FIELDS[v.kind].map((f) => (
-              <Field key={f.key} label={t(f.label)} wide={f.type === "textarea"}>
+              <Field key={f.key} label={t(f.label)} wide={f.type === "textarea"} required={f.required}>
                 {(id) =>
                   f.type === "textarea" ? (
                     <textarea id={id} rows={3} required={f.required} placeholder={f.placeholder} value={vals[f.key] ?? ""} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} />
@@ -246,14 +253,14 @@ function ChannelForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
         </div>
         <p className="muted small">{t("ch.secretNote")}</p>
         <ErrorNote error={err} />
-        <div className="form-actions">
+        <FormActions reason={reason} reasonId={reasonId}>
           <button type="button" className="btn btn-quiet" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button className="btn btn-primary" disabled={busy || !v.tenant_id}>
+          <button className="btn btn-primary" disabled={busy || !!reason} aria-describedby={reason ? reasonId : undefined}>
             {t("common.save")}
           </button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );

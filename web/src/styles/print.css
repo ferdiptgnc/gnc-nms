@@ -20,7 +20,6 @@
     max-width: none;
   }
   .pnl,
-  .panel,
   .table-wrap {
     break-inside: avoid;
   }

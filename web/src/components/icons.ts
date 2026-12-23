@@ -6,6 +6,7 @@ import {
   IconAccessPoint as AccessPoint,
   IconAdjustmentsHorizontal as AdjustmentsHorizontal,
   IconAlertTriangle as AlertTriangle,
+  IconArrowLeft as ArrowLeft,
   IconArrowsMaximize as ArrowsMaximize,
   IconArrowsMove as ArrowsMove,
   IconBell as Bell,
@@ -56,6 +57,7 @@ function icon(Glyph: ComponentType<IconProps>) {
 export const IconAccessPoint = icon(AccessPoint);
 export const IconAdjustmentsHorizontal = icon(AdjustmentsHorizontal);
 export const IconAlertTriangle = icon(AlertTriangle);
+export const IconArrowLeft = icon(ArrowLeft);
 export const IconArrowsMaximize = icon(ArrowsMaximize);
 export const IconArrowsMove = icon(ArrowsMove);
 export const IconBell = icon(Bell);

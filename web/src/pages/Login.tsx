@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
-import { ErrorNote, Field } from "../components/ui";
+import { ErrorNote, Field, Segmented } from "../components/ui";
+import { IconNetwork } from "../components/icons";
 import { productName } from "../theme";
 
 export function Login() {
@@ -26,19 +27,17 @@ export function Login() {
 
   return (
     <div className="login">
-      {/* The rack faceplate before sign-in: the product's label strip and a
-          row of unlit jacks. Nothing here pretends to be live status. */}
       <section className="login-side">
-        <span className="brand-mark big">{productName}</span>
+        <p className="login-brand">
+          <span className="rail-logo">
+            <IconNetwork size={26} />
+          </span>
+          {productName}
+        </p>
         <p className="login-pitch">{t("app.pitch")}</p>
-        <div className="login-jacks" aria-hidden="true">
-          {Array.from({ length: 8 }, (_, i) => (
-            <span key={i} className="jack" />
-          ))}
-        </div>
       </section>
-      <section className="login-main">
-        <form className="login-form" onSubmit={submit}>
+      <main className="login-main">
+        <form className="pnl login-form" onSubmit={submit}>
           <h1>{t("login.title", { product: productName })}</h1>
           {expired && <p className="note">{t("err.session")}</p>}
           <Field label={t("login.email")}>
@@ -48,19 +47,20 @@ export function Login() {
             {(id) => <input id={id} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />}
           </Field>
           <ErrorNote error={err} />
-          <button className="btn btn-primary btn-block" disabled={busy}>
+          <button className="btn btn-primary" disabled={busy}>
             {busy ? t("login.working") : t("login.submit")}
           </button>
-          <div className="lang-switch">
-            <button type="button" className={locale === "id" ? "on" : ""} onClick={() => setLocale("id")}>
-              Bahasa Indonesia
-            </button>
-            <button type="button" className={locale === "en" ? "on" : ""} onClick={() => setLocale("en")}>
-              English
-            </button>
-          </div>
+          <Segmented
+            label={t("pr.language")}
+            value={locale}
+            onChange={setLocale}
+            items={[
+              { id: "id", label: "Bahasa Indonesia" },
+              { id: "en", label: "English" },
+            ]}
+          />
         </form>
-      </section>
+      </main>
     </div>
   );
 }

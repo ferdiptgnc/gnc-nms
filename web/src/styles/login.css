@@ -1,0 +1,59 @@
+/* Sign-in: the product on navy, the form on the page to its right. */
+.login {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  min-height: 100%;
+}
+.login-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 48px 56px;
+  background: var(--nav);
+  color: var(--navInk);
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #fff;
+  font-size: var(--t-24);
+  font-weight: 600;
+}
+.login-brand .rail-logo {
+  width: 44px;
+  height: 44px;
+}
+.login-pitch {
+  max-width: 36ch;
+  font-size: var(--t-16);
+}
+.login-main {
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+.login-form {
+  display: grid;
+  gap: 16px;
+  width: min(400px, 100%);
+  padding: 28px;
+}
+.login-form .btn-primary {
+  width: 100%;
+}
+.login-form .seg {
+  justify-self: center;
+}
+
+@media (max-width: 900px) {
+  .login {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .login-side {
+    padding: 28px 24px;
+  }
+}

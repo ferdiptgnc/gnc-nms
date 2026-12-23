@@ -2,12 +2,12 @@
 // wireless and CAPsMAN, and the use of its DHCP pools. Filtering happens here;
 // nothing is asked of the server. The table itself is shared with the Cari
 // klien page.
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { Client, ClientPool, ClientSource, DeviceClients } from "../api";
 import { useI18n } from "../i18n";
 import { SOURCES, clientState, expiryText, filterClients, poolView, seenText, sourceCounts, staleNote } from "./clientData";
-import { Empty, Led } from "./ui";
+import { Empty, Led, Panel, Segmented } from "./ui";
 
 export function ClientsTab({ data }: { data: DeviceClients }) {
   const { t, locale } = useI18n();
@@ -23,19 +23,35 @@ export function ClientsTab({ data }: { data: DeviceClients }) {
     .map((s) => ({ source: s.source, failed: !!s.last_error, text: staleNote(s, t, locale, now) }))
     .filter((n) => n.text);
   const chips: (ClientSource | "")[] = ["", ...SOURCES.filter((s) => counts[s] > 0)];
+  // An empty table offers the step that can fill it again.
+  const emptyAction =
+    q || active ? (
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          setQ("");
+          setSource("");
+        }}
+      >
+        {t("cs.clear")}
+      </button>
+    ) : !showGone && data.clients.length > 0 ? (
+      <button type="button" className="btn" onClick={() => setShowGone(true)}>
+        {t("cl.showGone")}
+      </button>
+    ) : undefined;
 
   return (
     <section>
       <div className="filters">
         <input type="search" className="search" placeholder={t("cl.search")} aria-label={t("cl.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="seg" role="group" aria-label={t("cl.col.source")}>
-          {chips.map((s) => (
-            <button key={s} type="button" aria-pressed={active === s} className={active === s ? "on" : ""} onClick={() => setSource(s)}>
-              {s ? t(`cl.src.${s}`) : t("cl.all")}
-              <span className="tab-count">{counts[s || "all"]}</span>
-            </button>
-          ))}
-        </div>
+        <Segmented<ClientSource | "">
+          label={t("cl.col.source")}
+          value={active}
+          onChange={setSource}
+          items={chips.map((s) => ({ id: s, label: s ? t(`cl.src.${s}`) : t("cl.all"), count: counts[s || "all"] }))}
+        />
         <label className="check">
           <input type="checkbox" checked={showGone} onChange={(e) => setShowGone(e.target.checked)} />
           {t("cl.showGone")}
@@ -49,7 +65,7 @@ export function ClientsTab({ data }: { data: DeviceClients }) {
       {data.pools.length > 0 && <Pools pools={data.pools} />}
       {data.truncated && <p className="muted small">{t("cl.truncated", { n: data.clients.length })}</p>}
       {rows.length === 0 ? (
-        <Empty>{t("cl.empty")}</Empty>
+        <Empty action={emptyAction}>{t("cl.empty")}</Empty>
       ) : (
         <ClientTable clients={rows} />
       )}
@@ -60,26 +76,26 @@ export function ClientsTab({ data }: { data: DeviceClients }) {
 /** The use of a device's DHCP pools: one row each, with a meter that turns amber from 90%. */
 function Pools({ pools }: { pools: ClientPool[] }) {
   const { t } = useI18n();
-  const heading = useId();
   return (
-    <section className="pools" aria-labelledby={heading}>
-      <h3 id={heading}>{t("cl.pools")}</h3>
-      <ul className="pool-list">
-        {pools.map((p) => {
-          const v = poolView(p, t);
-          return (
-            <li key={p.name}>
-              <span className="mono">{p.name}</span>
-              <span className="num">{v.use}</span>
-              <span className={v.hot ? "util hot" : "util"}>
-                <span className="util-bar" style={{ width: `${v.width}%` }} />
-                <span className="num">{v.percent}</span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <div className="pools">
+      <Panel title={t("cl.pools")}>
+        <ul className="pool-list">
+          {pools.map((p) => {
+            const v = poolView(p, t);
+            return (
+              <li key={p.name}>
+                <span>{p.name}</span>
+                <span className="num">{v.use}</span>
+                <span className={v.hot ? "util hot" : "util"}>
+                  <span className="util-bar" style={{ width: `${v.width}%` }} />
+                  <span className="num">{v.percent}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>
+    </div>
   );
 }
 

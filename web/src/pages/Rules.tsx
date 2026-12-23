@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, qs, type DevicePoller, type Rule, type Severity } from "../api";
 import { useAsync } from "../hooks";
 import { canEditTenant, useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
 import { ruleCondition, ruleFields, ruleOps, thresholdDefault } from "../components/pollerData";
 import { RuleTemplates } from "../components/RuleTemplates";
-import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, SevBadge, TenantSelect, errText, useToast } from "../components/ui";
+import { IconPlus } from "../components/icons";
+import { ConfirmDelete, Empty, ErrorNote, Field, FormActions, Loading, Modal, PageHead, Select, SevBadge, TenantSelect, errText, useToast } from "../components/ui";
 
 const KINDS = ["device_down", "port_down", "cpu_high", "mem_high", "temp_high", "if_util_high", "if_errors", "icmp_loss", "icmp_rtt_high", "poller_value", "dhcp_pool_usage"];
 const NO_THRESHOLD = new Set(["device_down", "port_down"]);
@@ -41,6 +42,7 @@ export function Rules() {
         setDraft({ tenant_id: tenant, name: "", kind: "cpu_high", threshold: 90, for_seconds: 300, severity: "warning", tags: "", enabled: true, poller: "", field: "", op: ">", value: "" })
       }
     >
+      <IconPlus />
       {t("ru.add")}
     </button>
   );
@@ -88,7 +90,7 @@ export function Rules() {
                     </td>
                     {showTenant && <td>{tenantName(r.tenant_id)}</td>}
                     <td>{t(`kind.${r.kind}` as Key)}</td>
-                    <td className={r.kind === "poller_value" ? "r mono" : "r num"}>{r.kind === "poller_value" ? ruleCondition(r.params) : NO_THRESHOLD.has(r.kind) ? "—" : r.kind === "dhcp_pool_usage" ? `${r.params.threshold}%` : r.params.threshold}</td>
+                    <td className="r num">{r.kind === "poller_value" ? ruleCondition(r.params) : NO_THRESHOLD.has(r.kind) ? "—" : r.kind === "dhcp_pool_usage" ? `${r.params.threshold}%` : r.params.threshold}</td>
                     <td className="r num">{r.params.for_seconds ? `${r.params.for_seconds} s` : "—"}</td>
                     <td>
                       <SevBadge sev={r.severity} />
@@ -174,8 +176,27 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
   const enumField = field ? field.type === "enum" : v.value !== "";
   const ops = enumField ? ["==", "!="] : ruleOps(field);
 
+  // A stored choice that is no longer offered stays listed, so it can be seen.
+  const pollerOptions = [
+    ...(v.poller && !poller && available.data ? [{ value: v.poller, label: t("ru.gone", { key: v.poller }) }] : []),
+    ...(available.data ?? []).map((p) => ({ value: p.key, label: p.name })),
+  ];
+  const fieldOptions = [
+    ...(v.field && !field ? [{ value: v.field, label: v.field }] : []),
+    ...fields.map((f) => ({ value: f.name, label: f.unit ? `${f.name} (${f.unit})` : f.name })),
+  ];
+  const valueOptions = (field?.enum_labels ?? (v.value ? [v.value] : [])).map((l) => ({ value: l, label: l }));
+  const listed = (options: { value: string }[], value: string) => options.some((o) => o.value === value);
+  const reasonId = useId();
+  let reason: string | null = null;
+  if (!v.tenant_id) reason = t("add.reason.tenant");
+  else if (pollerRule && !listed(pollerOptions, v.poller)) reason = t("ru.reason.poller");
+  else if (pollerRule && !listed(fieldOptions, v.field)) reason = t("ru.reason.field");
+  else if (pollerRule && enumField && !listed(valueOptions, v.value)) reason = t("ru.reason.value");
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (reason) return;
     setBusy(true);
     setErr(null);
     const tags = v.tags.split(",").map((s) => s.trim()).filter(Boolean);
@@ -201,95 +222,63 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
       <form className="form" onSubmit={submit}>
         <div className="form-grid">
           {isStaff && !v.id && (
-            <Field label={t("common.tenant")} wide>
+            <Field label={t("common.tenant")} required wide>
               {(id) => <TenantSelect id={id} value={v.tenant_id} tenants={tenants} onChange={(x) => set("tenant_id", x)} />}
             </Field>
           )}
-          <Field label={t("common.name")} wide>
+          <Field label={t("common.name")} required wide>
             {(id) => <input id={id} required value={v.name} onChange={(e) => set("name", e.target.value)} />}
           </Field>
           <Field label={t("ru.kind")}>
             {(id) => (
-              <select id={id} value={v.kind} onChange={(e) => setV((o) => ({ ...o, kind: e.target.value, threshold: thresholdDefault(e.target.value, o.threshold) }))}>
-                {KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {t(`kind.${k}` as Key)}
-                  </option>
-                ))}
-              </select>
+              <Select
+                id={id}
+                value={v.kind}
+                options={KINDS.map((k) => ({ value: k, label: t(`kind.${k}` as Key) }))}
+                onChange={(kind) => setV((o) => ({ ...o, kind, threshold: thresholdDefault(kind, o.threshold) }))}
+              />
             )}
           </Field>
           {pollerRule && (
             <>
-              <Field label={t("ru.poller")} wide>
+              <Field label={t("ru.poller")} required wide>
                 {(id) => (
                   <>
-                    <select id={id} required value={v.poller} onChange={(e) => setV((o) => ({ ...o, poller: e.target.value, field: "", value: "" }))}>
-                      <option value="" disabled>
-                        {t("ru.pick")}
-                      </option>
-                      {v.poller && !poller && available.data && <option value={v.poller}>{t("ru.gone", { key: v.poller })}</option>}
-                      {(available.data ?? []).map((p) => (
-                        <option key={p.key} value={p.key}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Select
+                      id={id}
+                      value={v.poller}
+                      placeholder={t("ru.pick")}
+                      searchable={pollerOptions.length > 8}
+                      options={pollerOptions}
+                      onChange={(x) => setV((o) => ({ ...o, poller: x, field: "", value: "" }))}
+                    />
                     {available.data?.length === 0 && <small>{t("ru.noPollers")}</small>}
                   </>
                 )}
               </Field>
-              <Field label={t("ru.field")}>
+              <Field label={t("ru.field")} required>
                 {(id) => (
-                  <select
+                  <Select
                     id={id}
-                    required
                     value={v.field}
-                    onChange={(e) => {
-                      const f = fields.find((x) => x.name === e.target.value);
-                      setV((o) => ({ ...o, field: e.target.value, value: "", op: ruleOps(f).includes(o.op) ? o.op : ruleOps(f)[0] }));
+                    placeholder={t("ru.pick")}
+                    options={fieldOptions}
+                    onChange={(name) => {
+                      const f = fields.find((x) => x.name === name);
+                      setV((o) => ({ ...o, field: name, value: "", op: ruleOps(f).includes(o.op) ? o.op : ruleOps(f)[0] }));
                     }}
-                  >
-                    <option value="" disabled>
-                      {t("ru.pick")}
-                    </option>
-                    {v.field && !field && <option value={v.field}>{v.field}</option>}
-                    {fields.map((f) => (
-                      <option key={f.name} value={f.name}>
-                        {f.unit ? `${f.name} (${f.unit})` : f.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 )}
               </Field>
               <Field label={t("ru.op")}>
-                {(id) => (
-                  <select id={id} value={v.op} onChange={(e) => set("op", e.target.value)}>
-                    {ops.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                {(id) => <Select id={id} value={v.op} options={ops.map((o) => ({ value: o, label: o }))} onChange={(x) => set("op", x)} />}
               </Field>
               {enumField ? (
-                <Field label={t("ru.value")}>
-                  {(id) => (
-                    <select id={id} required value={v.value} onChange={(e) => set("value", e.target.value)}>
-                      <option value="" disabled>
-                        {t("ru.pick")}
-                      </option>
-                      {(field?.enum_labels ?? (v.value ? [v.value] : [])).map((l) => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                <Field label={t("ru.value")} required>
+                  {(id) => <Select id={id} value={v.value} placeholder={t("ru.pick")} options={valueOptions} onChange={(x) => set("value", x)} />}
                 </Field>
               ) : (
-                <Field label={t("ru.value")}>
+                <Field label={t("ru.value")} required>
                   {(id) => <input id={id} type="number" step="any" required value={v.threshold} onChange={(e) => set("threshold", Number(e.target.value))} />}
                 </Field>
               )}
@@ -305,13 +294,7 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
           </Field>
           <Field label={t("ru.severity")}>
             {(id) => (
-              <select id={id} value={v.severity} onChange={(e) => set("severity", e.target.value as Severity)}>
-                {(["critical", "warning", "info"] as const).map((s) => (
-                  <option key={s} value={s}>
-                    {t(`sev.${s}`)}
-                  </option>
-                ))}
-              </select>
+              <Select id={id} value={v.severity} options={(["critical", "warning", "info"] as const).map((s) => ({ value: s as Severity, label: t(`sev.${s}`) }))} onChange={(x) => set("severity", x)} />
             )}
           </Field>
           <Field label={t("ru.tags")} help={t("ru.tagsHelp")} wide>
@@ -323,14 +306,14 @@ function RuleForm({ draft, onClose, onSaved }: { draft: Draft; onClose: () => vo
           </label>
         </div>
         <ErrorNote error={err} />
-        <div className="form-actions">
+        <FormActions reason={reason} reasonId={reasonId}>
           <button type="button" className="btn btn-quiet" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button className="btn btn-primary" disabled={busy || !v.tenant_id}>
+          <button className="btn btn-primary" disabled={busy || !!reason} aria-describedby={reason ? reasonId : undefined}>
             {t("common.save")}
           </button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );

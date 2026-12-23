@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { ApiError, api, qs, type Device, type Poller, type TestResult } from "../api";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
-import { ErrorNote, Field, errText } from "./ui";
+import { IconAlertTriangle, IconArrowLeft, IconPlus } from "./icons";
+import { ErrorNote, Field, Panel, Segmented, Select, errText } from "./ui";
 import { FIELD_TYPES, LIMITS, emptyDraft, emptyField, fieldError, hideField, pollerAccess, toPayload, type FieldDraft, type PollerDraft } from "./pollerData";
 
 const NUMERIC_OID = /^\.?\d+(\.\d+)*$/;
@@ -92,16 +93,16 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
 
   return (
     <div className="pf">
-      <button type="button" className="linkish back" onClick={onClose}>
+      <button type="button" className="btn btn-quiet btn-small pf-back" onClick={onClose}>
+        <IconArrowLeft />
         {t("po.back")}
       </button>
       <form className="form" onSubmit={submit}>
-        <section className="panel">
-          <h2>{title}</h2>
+        <Panel title={title}>
           {access?.locked && <p className="note">{t(access.locked === "builtin" ? "po.builtinNote" : "po.scopeNote")}</p>}
           <fieldset className="pf-set" disabled={readOnly}>
             <div className="form-grid">
-              <Field label={t("common.name")}>
+              <Field label={t("common.name")} required>
                 {(id) => (
                   <>
                     <input id={id} required value={v.name} onChange={(e) => set("name", e.target.value)} aria-invalid={!!fe("name")} />
@@ -109,33 +110,25 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                   </>
                 )}
               </Field>
-              <Field label={t("po.key")} help={t("po.keyHelp")}>
+              <Field label={t("po.key")} help={t("po.keyHelp")} required>
                 {(id) => (
                   <>
-                    <input id={id} className="mono" required value={v.key} onChange={(e) => set("key", e.target.value)} aria-invalid={!!fe("key")} />
+                    <input id={id} required value={v.key} onChange={(e) => set("key", e.target.value)} aria-invalid={!!fe("key")} />
                     <FieldErr text={fe("key")} />
                   </>
                 )}
               </Field>
               <div className="field">
-                <span className="pf-cap" id="pf-kind">{t("po.kind")}</span>
-                <div className="seg" role="radiogroup" aria-labelledby="pf-kind">
-                  {(["scalar", "table"] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      role="radio"
-                      aria-checked={v.kind === k}
-                      className={v.kind === k ? "on" : undefined}
-                      onClick={() => setV((o) => ({ ...o, kind: k, interval_seconds: o.interval_seconds === emptyDraft(o.kind).interval_seconds ? emptyDraft(k).interval_seconds : o.interval_seconds }))}
-                    >
-                      {t(k === "table" ? "po.kindTable" : "po.kindScalar")}
-                    </button>
-                  ))}
-                </div>
+                <span className="pf-cap">{t("po.kind")}</span>
+                <Segmented
+                  label={t("po.kind")}
+                  value={v.kind}
+                  items={(["scalar", "table"] as const).map((k) => ({ id: k, label: t(k === "table" ? "po.kindTable" : "po.kindScalar") }))}
+                  onChange={(k) => setV((o) => ({ ...o, kind: k, interval_seconds: o.interval_seconds === emptyDraft(o.kind).interval_seconds ? emptyDraft(k).interval_seconds : o.interval_seconds }))}
+                />
                 <FieldErr text={fe("kind")} />
               </div>
-              <Field label={t("po.interval")}>
+              <Field label={t("po.interval")} required>
                 {(id) => (
                   <>
                     <input id={id} type="number" min={LIMITS.intervalMin} max={LIMITS.intervalMax} required value={v.interval_seconds} onChange={(e) => set("interval_seconds", Number(e.target.value))} />
@@ -145,7 +138,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
               </Field>
               {table && (
                 <>
-                  <Field label={t("po.table")} help={t("po.tableHelp")} wide>
+                  <Field label={t("po.table")} help={t("po.tableHelp")} required wide>
                     {(id) => (
                       <>
                         <input id={id} className="mono" required value={v.table} onChange={(e) => set("table", e.target.value)} onBlur={() => void resolveTable()} aria-invalid={!!fe("definition.table")} />
@@ -172,10 +165,9 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
               )}
             </div>
           </fieldset>
-        </section>
+        </Panel>
 
-        <section className="panel">
-          <h2>{t("po.fields")}</h2>
+        <Panel title={t("po.fields")}>
           <FieldErr text={fe("definition.fields") || fe("definition.graph") || fe("definition.label")} />
           <fieldset className="pf-set" disabled={readOnly}>
             {table && (
@@ -188,7 +180,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                 {v.fields.filter((f) => f.name.trim() && !f.formula.trim() && !f.hidden).map((f) => (
                   <label key={f.name} className="check">
                     <input type="radio" name="pf-label" checked={v.label === f.name.trim()} onChange={() => set("label", f.name.trim())} />
-                    <span className="mono">{f.name.trim()}</span>
+                    <span>{f.name.trim()}</span>
                   </label>
                 ))}
               </div>
@@ -198,10 +190,10 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
               const formula = !!f.formula.trim();
               return (
                 <div className="pf-field" key={i}>
-                  <Field label={t("po.fieldName")}>
+                  <Field label={t("po.fieldName")} required>
                     {(id) => (
                       <>
-                        <input id={id} className="mono" required value={f.name} onChange={(e) => setField(i, { name: e.target.value })} aria-invalid={!!fe(`${at}.name`)} />
+                        <input id={id} required value={f.name} onChange={(e) => setField(i, { name: e.target.value })} aria-invalid={!!fe(`${at}.name`)} />
                         <FieldErr text={fe(`${at}.name`)} />
                       </>
                     )}
@@ -209,13 +201,12 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                   <Field label={t("po.fieldType")}>
                     {(id) => (
                       <>
-                        <select id={id} value={f.type} onChange={(e) => setField(i, { type: e.target.value as FieldDraft["type"], graph: f.graph && GRAPHABLE.has(e.target.value) })}>
-                          {FIELD_TYPES.map((x) => (
-                            <option key={x} value={x}>
-                              {x}
-                            </option>
-                          ))}
-                        </select>
+                        <Select
+                          id={id}
+                          value={f.type}
+                          options={FIELD_TYPES.map((x) => ({ value: x, label: x }))}
+                          onChange={(type) => setField(i, { type, graph: f.graph && GRAPHABLE.has(type) })}
+                        />
                         <FieldErr text={fe(`${at}.type`)} />
                       </>
                     )}
@@ -240,7 +231,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                     <Field label={t("po.fieldIndex")} help={t("po.fieldIndexHelp")}>
                       {(id) => (
                         <>
-                          <input id={id} className="mono" value={f.index} onChange={(e) => setField(i, { index: e.target.value })} aria-invalid={!!fe(`${at}.index`)} />
+                          <input id={id} value={f.index} onChange={(e) => setField(i, { index: e.target.value })} aria-invalid={!!fe(`${at}.index`)} />
                           <FieldErr text={fe(`${at}.index`)} />
                         </>
                       )}
@@ -252,7 +243,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
                   <Field label={t("po.fieldFormula")} help={t("po.fieldFormulaHelp")} wide>
                     {(id) => (
                       <>
-                        <input id={id} className="mono" value={f.formula} onChange={(e) => setField(i, { formula: e.target.value })} aria-invalid={!!fe(`${at}.formula`)} />
+                        <input id={id} value={f.formula} onChange={(e) => setField(i, { formula: e.target.value })} aria-invalid={!!fe(`${at}.formula`)} />
                         <FieldErr text={fe(`${at}.formula`)} />
                       </>
                     )}
@@ -292,13 +283,13 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
               );
             })}
             <button type="button" className="btn btn-small" onClick={() => set("fields", [...v.fields, emptyField()])}>
+              <IconPlus />
               {t("po.addField")}
             </button>
           </fieldset>
-        </section>
+        </Panel>
 
-        <section className="panel">
-          <h2>{t("po.assigned")}</h2>
+        <Panel title={t("po.assigned")}>
           <fieldset className="pf-set" disabled={readOnly}>
             {admin ? (
               <div className="form-grid">
@@ -351,7 +342,7 @@ export function PollerForm({ poller, initial, onClose, onSaved, onCopy }: {
               </fieldset>
             )}
           </fieldset>
-        </section>
+        </Panel>
 
         <TestPanel draft={v} devices={devices.data ?? []} />
 
@@ -412,6 +403,7 @@ function TestPanel({ draft, devices }: { draft: PollerDraft; devices: Device[] }
   const [res, setRes] = useState<TestResult | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const shown = draft.fields.filter((f) => f.name.trim());
+  const reasonId = useId();
 
   const run = async () => {
     setBusy(true);
@@ -428,26 +420,29 @@ function TestPanel({ draft, devices }: { draft: PollerDraft; devices: Device[] }
   };
 
   return (
-    <section className="panel">
-      <h2>{t("po.test")}</h2>
+    <Panel title={t("po.test")}>
       <div className="pf-test">
         <Field label={t("po.testPick")}>
           {(id) => (
-            <select id={id} value={deviceId || ""} onChange={(e) => setDeviceId(Number(e.target.value))}>
-              <option value="" disabled>
-                {t("po.testPick")}
-              </option>
-              {devices.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.hostname} ({d.tenant_name})
-                </option>
-              ))}
-            </select>
+            <Select
+              id={id}
+              value={deviceId}
+              placeholder={t("po.testPick")}
+              searchable={devices.length > 8}
+              options={devices.map((d) => ({ value: d.id, label: `${d.hostname} (${d.tenant_name})` }))}
+              onChange={setDeviceId}
+            />
           )}
         </Field>
-        <button type="button" className="btn" disabled={!deviceId || busy} onClick={() => void run()}>
+        <button type="button" className="btn" disabled={!deviceId || busy} aria-describedby={deviceId ? undefined : reasonId} onClick={() => void run()}>
           {t("po.testRun")}
         </button>
+        {!deviceId && (
+          <p id={reasonId} className="dfoot-reason">
+            <IconAlertTriangle />
+            {t("po.testReason")}
+          </p>
+        )}
       </div>
       {err ? <p className="note note-err" role="alert">{errText(err, t)}</p> : null}
       {res && (
@@ -458,7 +453,7 @@ function TestPanel({ draft, devices }: { draft: PollerDraft; devices: Device[] }
           </p>
           {Object.entries(res.errors).map(([name, msg]) => (
             <p key={name} className="field-err">
-              <span className="mono">{name}</span>: {msg}
+              <strong>{name}</strong>: {msg}
             </p>
           ))}
           {res.rows.length === 0 ? (
@@ -470,7 +465,7 @@ function TestPanel({ draft, devices }: { draft: PollerDraft; devices: Device[] }
                   <tr>
                     {draft.kind === "table" && <th>{t("po.row")}</th>}
                     {shown.map((f) => (
-                      <th key={f.name} className="mono">
+                      <th key={f.name}>
                         {f.name.trim()}
                       </th>
                     ))}
@@ -491,7 +486,7 @@ function TestPanel({ draft, devices }: { draft: PollerDraft; devices: Device[] }
           )}
         </div>
       )}
-    </section>
+    </Panel>
   );
 }
 

@@ -186,5 +186,6 @@ Colours: `web/src/theme.ts`, pushed as CSS custom properties. Type, radius,
 spacing and depth: `web/src/styles/tokens.css`. Fonts ship as files (Vite
 `assetsInlineLimit: 0`) because the server CSP refuses `data:` URLs.
 
-`web/src/styles.css` and the old faceplate colours in `theme.ts` belong to the
-pages not yet redrawn; stage 2a removes them.
+Styles: `web/src/styles/`, loaded in the order `main.tsx` imports them.
+`styles/noLegacy.test.mjs` keeps out native selects and the class names of the
+previous design.

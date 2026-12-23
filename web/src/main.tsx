@@ -8,7 +8,6 @@ import "@fontsource/ibm-plex-sans/700.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
-import "./styles.css";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/controls.css";
@@ -18,6 +17,8 @@ import "./styles/map.css";
 import "./styles/dashboard.css";
 import "./styles/devices.css";
 import "./styles/faceplate.css";
+import "./styles/pollers.css";
+import "./styles/login.css";
 import "./styles/print.css";
 import { applyTheme } from "./theme";
 import { I18nProvider, useI18n } from "./i18n";
@@ -94,7 +95,7 @@ function App() {
           element={
             <Empty
               action={
-                <Link to="/" className="btn">
+                <Link to="/" className="btn btn-primary">
                   {t("app.backHome")}
                 </Link>
               }

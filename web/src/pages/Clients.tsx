@@ -8,7 +8,8 @@ import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { ClientTable } from "../components/ClientsTab";
 import { SOURCES, searchPath } from "../components/clientData";
-import { Empty, ErrorNote, Loading, PageHead } from "../components/ui";
+import { IconSearch } from "../components/icons";
+import { Empty, ErrorNote, Loading, PageHead, Select } from "../components/ui";
 
 /** The submitted search and its outcome; neither data nor error means it is still running. */
 type Search = { path: string; tenant: number | undefined; data?: ClientSearch; error?: unknown };
@@ -54,6 +55,12 @@ export function Clients() {
     void run(searchPath({ q, source, showGone, tenant: scope.tenant }), scope.tenant);
   };
 
+  const clear = () => {
+    seq.current++;
+    setSearch(null);
+    setQ("");
+  };
+
   // Results of another customer filter are dropped, not searched again.
   if (search && search.tenant !== scope.tenant) {
     seq.current++;
@@ -71,38 +78,45 @@ export function Clients() {
           </>
         }
       />
-      <form className="filters" role="search" onSubmit={submit}>
-        <input type="search" className="search" placeholder={t("cl.search")} aria-label={t("cl.search")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label={t("cl.col.source")} value={source} onChange={(e) => setSource(e.target.value as ClientSource | "")}>
-          <option value="">{t("cs.allSources")}</option>
-          {SOURCES.map((s) => (
-            <option key={s} value={s}>
-              {t(`cl.src.${s}`)}
-            </option>
-          ))}
-        </select>
-        <label className="check">
-          <input type="checkbox" checked={showGone} onChange={(e) => setShowGone(e.target.checked)} />
-          {t("cl.showGone")}
-        </label>
-        <button type="submit" className="btn btn-primary">
-          {t("cs.go")}
-        </button>
-      </form>
-      {!search ? (
-        <Empty>{t("cs.start")}</Empty>
-      ) : search.error ? (
-        <ErrorNote error={search.error} onRetry={() => void run(search.path, search.tenant)} />
-      ) : !search.data ? (
-        <Loading />
-      ) : search.data.clients.length === 0 ? (
-        <Empty>{t("cs.none")}</Empty>
-      ) : (
-        <>
-          {search.data.truncated && <p className="muted small">{t("cs.truncated")}</p>}
-          <ClientTable clients={search.data.clients} showDevice showTenant={isStaff && !search.tenant} />
-        </>
-      )}
+      <section className="pnl">
+        <form className="dbar" role="search" onSubmit={submit}>
+          <div className="dsearch">
+            <IconSearch />
+            <input type="search" placeholder={t("cl.search")} aria-label={t("cl.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </div>
+          <div className="dbar-selects cs-source">
+            <Select<ClientSource | "">
+              aria-label={t("cl.col.source")}
+              value={source}
+              options={[{ value: "", label: t("cs.allSources") }, ...SOURCES.map((s) => ({ value: s, label: t(`cl.src.${s}`) }))]}
+              onChange={setSource}
+            />
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={showGone} onChange={(e) => setShowGone(e.target.checked)} />
+            {t("cl.showGone")}
+          </label>
+          <button type="submit" className="btn btn-primary">
+            {t("cs.go")}
+          </button>
+        </form>
+        {!search ? (
+          <p className="act-none">{t("cs.start")}</p>
+        ) : search.error ? (
+          <div className="dform-error">
+            <ErrorNote error={search.error} onRetry={() => void run(search.path, search.tenant)} />
+          </div>
+        ) : !search.data ? (
+          <Loading />
+        ) : search.data.clients.length === 0 ? (
+          <Empty action={<button type="button" className="btn" onClick={clear}>{t("cs.clear")}</button>}>{t("cs.none")}</Empty>
+        ) : (
+          <>
+            {search.data.truncated && <p className="act-none">{t("cs.truncated")}</p>}
+            <ClientTable clients={search.data.clients} showDevice showTenant={isStaff && !search.tenant} />
+          </>
+        )}
+      </section>
     </div>
   );
 }

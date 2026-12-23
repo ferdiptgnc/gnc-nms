@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import { ApiError, type Severity, type Status } from "../api";
 import { useI18n, type Key } from "../i18n";
 import { reasonText } from "./deviceStatus";
-import { IconCheck, IconChevronDown, IconX } from "./icons";
+import { IconAlertTriangle, IconBuilding, IconCheck, IconChevronDown, IconX } from "./icons";
 import { Led } from "./ui/Led";
 import { Menu } from "./ui/Menu";
+import { Select } from "./ui/Select";
 import { fitTabs } from "./ui/tabsFit";
 import { Tooltip } from "./ui/Tooltip";
 
@@ -271,19 +272,35 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export const useToast = () => useContext(ToastContext);
 
-/** TenantSelect lets staff choose the tenant a new object belongs to. */
+/** TenantSelect lets staff choose the tenant a new object belongs to. 0 means none yet. */
 export function TenantSelect({ id, value, onChange, tenants }: { id: string; value: number; onChange: (v: number) => void; tenants: { id: number; name: string }[] }) {
   const { t } = useI18n();
   return (
-    <select id={id} value={value || ""} onChange={(e) => onChange(Number(e.target.value))} required>
-      <option value="" disabled>
-        {t("common.pickTenant")}
-      </option>
-      {tenants.map((x) => (
-        <option key={x.id} value={x.id}>
-          {x.name}
-        </option>
-      ))}
-    </select>
+    <Select
+      id={id}
+      value={value}
+      placeholder={t("common.pickTenant")}
+      searchable={tenants.length > 8}
+      options={tenants.map((x) => ({ value: x.id, label: x.name, icon: <IconBuilding /> }))}
+      onChange={onChange}
+    />
+  );
+}
+
+/**
+ * The foot of a dialog form: why it cannot be saved yet, next to the buttons.
+ * A disabled button points at the reason with aria-describedby={reasonId}.
+ */
+export function FormActions({ reason, reasonId, children }: { reason?: string | null; reasonId?: string; children: ReactNode }) {
+  return (
+    <div className="form-actions">
+      {reason && (
+        <p id={reasonId} className="dfoot-reason">
+          <IconAlertTriangle />
+          {reason}
+        </p>
+      )}
+      {children}
+    </div>
   );
 }

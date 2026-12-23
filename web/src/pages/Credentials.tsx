@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, qs, type APICredential, type Credential } from "../api";
 import { ROUTEROS_SETUP, credentialKind } from "../components/credentialData";
 import { useAsync } from "../hooks";
 import { canEditTenant, useSession } from "../session";
 import { useI18n } from "../i18n";
 import { fmtTime } from "../format";
-import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, TenantSelect, useToast } from "../components/ui";
+import { IconPlus } from "../components/icons";
+import { ConfirmDelete, Empty, ErrorNote, Field, FormActions, Loading, Modal, PageHead, Select, TenantSelect, useToast } from "../components/ui";
 
 type Row = Credential | APICredential;
 
@@ -28,6 +29,7 @@ export function Credentials() {
   const showTenant = isStaff && !tenant;
   const add = me?.can_edit && (
     <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+      <IconPlus />
       {t("cr.add")}
     </button>
   );
@@ -111,8 +113,12 @@ function CredentialForm({ onClose, onSaved }: { onClose: () => void; onSaved: ()
   const set = (k: keyof typeof v, x: string | number) => setV((o) => ({ ...o, [k]: x }));
   const v3 = v.version === "3";
 
+  const reasonId = useId();
+  const reason = v.tenant_id ? null : t("add.reason.tenant");
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (reason) return;
     setBusy(true);
     setErr(null);
     const body = v3
@@ -135,60 +141,47 @@ function CredentialForm({ onClose, onSaved }: { onClose: () => void; onSaved: ()
         <div className="form-grid">
           <Field label={t("cr.kind")} wide>
             {(id) => (
-              <select id={id} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-                <option value="snmp">{t("cr.kindSnmp")}</option>
-                <option value="routeros">{t("cr.kindRouterOS")}</option>
-              </select>
+              <Select
+                id={id}
+                value={kind}
+                options={[
+                  { value: "snmp", label: t("cr.kindSnmp") },
+                  { value: "routeros", label: t("cr.kindRouterOS") },
+                ]}
+                onChange={setKind}
+              />
             )}
           </Field>
           {isStaff && (
-            <Field label={t("common.tenant")} wide>
+            <Field label={t("common.tenant")} required wide>
               {(id) => <TenantSelect id={id} value={v.tenant_id} tenants={tenants} onChange={(x) => set("tenant_id", x)} />}
             </Field>
           )}
-          <Field label={t("common.name")}>
+          <Field label={t("common.name")} required>
             {(id) => <input id={id} required value={v.name} onChange={(e) => set("name", e.target.value)} placeholder={kind === "snmp" ? "Core v2c" : "Router kantor"} />}
           </Field>
           {kind === "snmp" ? (
             <>
               <Field label={t("cr.version")}>
-                {(id) => (
-                  <select id={id} value={v.version} onChange={(e) => set("version", e.target.value)}>
-                    <option value="1">v1</option>
-                    <option value="2c">v2c</option>
-                    <option value="3">v3</option>
-                  </select>
-                )}
+                {(id) => <Select id={id} value={v.version} options={["1", "2c", "3"].map((x) => ({ value: x, label: `v${x}` }))} onChange={(x) => set("version", x)} />}
               </Field>
               {!v3 ? (
-                <Field label={t("cr.community")} wide>
+                <Field label={t("cr.community")} required wide>
                   {(id) => <input id={id} type="password" autoComplete="new-password" required value={v.community} onChange={(e) => set("community", e.target.value)} />}
                 </Field>
               ) : (
                 <>
-                  <Field label={t("cr.user")} wide>
+                  <Field label={t("cr.user")} required wide>
                     {(id) => <input id={id} required autoComplete="off" value={v.user} onChange={(e) => set("user", e.target.value)} />}
                   </Field>
                   <Field label={t("cr.authProto")}>
-                    {(id) => (
-                      <select id={id} value={v.auth_proto} onChange={(e) => set("auth_proto", e.target.value)}>
-                        {["MD5", "SHA", "SHA256", "SHA512"].map((p) => (
-                          <option key={p}>{p}</option>
-                        ))}
-                      </select>
-                    )}
+                    {(id) => <Select id={id} value={v.auth_proto} options={["MD5", "SHA", "SHA256", "SHA512"].map((p) => ({ value: p, label: p }))} onChange={(x) => set("auth_proto", x)} />}
                   </Field>
                   <Field label={t("cr.authPass")}>
                     {(id) => <input id={id} type="password" autoComplete="new-password" value={v.auth_pass} onChange={(e) => set("auth_pass", e.target.value)} />}
                   </Field>
                   <Field label={t("cr.privProto")}>
-                    {(id) => (
-                      <select id={id} value={v.priv_proto} onChange={(e) => set("priv_proto", e.target.value)}>
-                        {["DES", "AES", "AES256"].map((p) => (
-                          <option key={p}>{p}</option>
-                        ))}
-                      </select>
-                    )}
+                    {(id) => <Select id={id} value={v.priv_proto} options={["DES", "AES", "AES256"].map((p) => ({ value: p, label: p }))} onChange={(x) => set("priv_proto", x)} />}
                   </Field>
                   <Field label={t("cr.privPass")}>
                     {(id) => <input id={id} type="password" autoComplete="new-password" value={v.priv_pass} onChange={(e) => set("priv_pass", e.target.value)} />}
@@ -198,40 +191,45 @@ function CredentialForm({ onClose, onSaved }: { onClose: () => void; onSaved: ()
             </>
           ) : (
             <>
-              <Field label={t("cr.rosUser")}>
+              <Field label={t("cr.rosUser")} required>
                 {(id) => <input id={id} required autoComplete="off" value={ros.user} onChange={(e) => setRos({ ...ros, user: e.target.value })} />}
               </Field>
-              <Field label={t("cr.rosPass")} wide>
+              <Field label={t("cr.rosPass")} required wide>
                 {(id) => <input id={id} type="password" autoComplete="new-password" required value={ros.password} onChange={(e) => setRos({ ...ros, password: e.target.value })} />}
               </Field>
               <Field label={t("cr.mode")} help={ros.tls_mode === "plain" ? t("cr.plainWarn") : undefined}>
                 {(id) => (
-                  <select id={id} value={ros.tls_mode} onChange={(e) => setRos({ ...ros, tls_mode: e.target.value as APICredential["tls_mode"] })}>
-                    <option value="tls_pinned">{t("cr.modeTls")}</option>
-                    <option value="plain">{t("cr.modePlain")}</option>
-                  </select>
+                  <Select<APICredential["tls_mode"]>
+                    id={id}
+                    value={ros.tls_mode}
+                    options={[
+                      { value: "tls_pinned", label: t("cr.modeTls") },
+                      { value: "plain", label: t("cr.modePlain") },
+                    ]}
+                    onChange={(x) => setRos({ ...ros, tls_mode: x })}
+                  />
                 )}
               </Field>
-              <Field label={t("cr.port")}>
+              <Field label={t("cr.port")} required>
                 {(id) => <input id={id} type="number" min={1} max={65535} required value={port} onChange={(e) => setRos({ ...ros, port: e.target.value })} />}
               </Field>
               <details className="field-wide">
                 <summary>{t("cr.setup")}</summary>
-                <pre className="mono" style={{ overflowX: "auto" }}>{ROUTEROS_SETUP}</pre>
+                <pre className="mono" style={{ overflowX: "auto" }} tabIndex={0}>{ROUTEROS_SETUP}</pre>
                 <small className="muted">{t("cr.setupNote")}</small>
               </details>
             </>
           )}
         </div>
         <ErrorNote error={err} />
-        <div className="form-actions">
+        <FormActions reason={reason} reasonId={reasonId}>
           <button type="button" className="btn btn-quiet" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button className="btn btn-primary" disabled={busy || !v.tenant_id}>
+          <button className="btn btn-primary" disabled={busy || !!reason} aria-describedby={reason ? reasonId : undefined}>
             {t("common.save")}
           </button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );

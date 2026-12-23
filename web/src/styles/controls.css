@@ -1,12 +1,28 @@
-/* Buttons, fields, segmented controls, tabs, selects, menus and tooltips. */
+/* Buttons, fields, forms, segmented controls, tabs, selects, menus and tooltips. */
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 36px;
-  border-color: var(--lineStrong);
+  padding: 0 14px;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--lineStrong);
+  background: var(--surface);
   color: var(--ink2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
 }
 .btn:hover {
   background: var(--sunken);
   border-color: var(--lineStrong);
+  text-decoration: none;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .btn-primary,
 .btn-primary:hover {
@@ -23,6 +39,9 @@
   border-color: var(--st-down);
   color: #fff;
 }
+.btn-quiet {
+  background: transparent;
+}
 .btn-quiet,
 .btn-quiet:hover {
   border-color: transparent;
@@ -30,39 +49,116 @@
 .btn-quiet:hover {
   background: var(--hover);
 }
+.btn.danger {
+  color: var(--st-down);
+}
 .btn-small {
   height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  color: inherit;
+}
+.icon-btn:hover {
+  background: var(--hover);
 }
 /* Not on every .icon-btn: the shell hides its menu button on wide screens. */
-.modal .icon-btn {
+.modal .icon-btn,
+.pnl-actions .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
+.linkish {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accentInk);
+  cursor: pointer;
+  text-align: left;
+}
+.linkish:hover {
+  text-decoration: underline;
+}
+/* `font: inherit` above would undo the smaller size of an identifier. */
+.linkish.mono {
+  font-size: 0.93em;
+}
 
+input,
+textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--lineStrong);
+  border-radius: var(--r-ctl);
+  padding: 7px 10px;
+  min-height: 36px;
+  width: 100%;
+}
+textarea {
+  resize: vertical;
+  font-size: 13px;
+}
+input:focus-visible,
+textarea:focus-visible {
+  border-color: var(--accent);
+}
 input:disabled,
-select:disabled,
 .select:disabled {
   background: var(--sunken);
   color: var(--muted);
 }
+input[type="checkbox"],
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  accent-color: var(--accentInk);
+  margin: 0;
+}
 
 .seg {
-  gap: 0;
-  padding: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  border-radius: var(--r-ctl);
   background: var(--surface);
   border: 1px solid var(--lineStrong);
 }
 .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 32px;
+  padding: 0 11px;
+  border: 0;
   border-radius: calc(var(--r-ctl) - 1px);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
 }
 .seg button:hover {
+  color: var(--ink);
   background: var(--sunken);
 }
 .seg button.on {
   background: color-mix(in srgb, var(--accent) 8%, var(--surface));
   color: var(--accent);
+  font-weight: 600;
   outline: 0;
 }
 .seg button:focus-visible {
@@ -76,10 +172,42 @@ select:disabled,
 .tabs {
   display: flex;
   gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin: 4px 0 20px;
   position: relative;
   min-width: 0;
   overflow: hidden;
 }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab:hover {
+  color: var(--ink);
+}
+.tab.on {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.tab-count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--hover);
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .tab-list {
   display: flex;
   gap: 4px;
@@ -118,10 +246,6 @@ select:disabled,
 .tabs .tab:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.tab-count {
-  border-radius: 999px;
-}
-
 .select {
   display: inline-flex;
   align-items: center;
@@ -247,4 +371,130 @@ select:disabled,
   font-size: var(--t-12);
   font-weight: 500;
   max-width: 280px;
+}
+
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+}
+.switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+.switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-tag);
+  background: var(--lineStrong);
+  transition: background 0.15s;
+}
+.switch span::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.switch input:checked + span {
+  background: var(--accentInk);
+}
+.switch input:checked + span::after {
+  transform: translateX(16px);
+}
+.switch input:focus-visible + span {
+  box-shadow: var(--focus);
+}
+.switch input:disabled {
+  cursor: default;
+}
+.switch input:disabled + span {
+  opacity: 0.5;
+}
+
+/* ---------- forms ---------- */
+
+.form {
+  display: grid;
+  gap: 16px;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.field {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+}
+.pin-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.field-wide {
+  grid-column: 1 / -1;
+}
+.field label,
+.checks legend {
+  font-size: 13px;
+  font-weight: 600;
+}
+.field small,
+.checks small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.checks {
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  padding: 10px 14px 12px;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.form-actions .dfoot-reason {
+  margin-right: auto;
+}
+.field-err {
+  color: var(--st-down);
+  font-size: 12px;
+  margin: 0;
+}
+/* A source that stopped without failing: data that may be old, not an error. */
+.field-warn {
+  color: var(--st-warning);
+  font-size: 12px;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

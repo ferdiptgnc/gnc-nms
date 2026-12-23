@@ -23,12 +23,6 @@ export const colors = {
   accent: "#0B7A72", // primary actions, focus (GNC teal)
   accentInk: "#0B7A72", // link text
   accentHover: "#09655F",
-  // Dark faceplate of the current shell and dashboard; goes when they are redrawn.
-  rack: "#202327",
-  jack: "#0D1012",
-  rackInk: "#CCD2D7",
-  rackMuted: "#94999E",
-  label: "#FAFAFA",
 };
 
 /** Bright status tones for dots, rings and bars. Never for text. */

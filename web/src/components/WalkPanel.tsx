@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, qs, type WalkResult } from "../api";
 import { useI18n } from "../i18n";
-import { ErrorNote, Field } from "./ui";
+import { IconX } from "./icons";
+import { ErrorNote, Field, Panel, Tooltip } from "./ui";
 
 export function WalkPanel({ deviceId, onClose }: { deviceId: number; onClose: () => void }) {
   const { t } = useI18n();
@@ -29,15 +30,19 @@ export function WalkPanel({ deviceId, onClose }: { deviceId: number; onClose: ()
   };
 
   return (
-    <section className="panel walk" aria-label={t("wk.title")}>
-      <header className="walk-head">
-        <h2>{t("wk.title")}</h2>
-        <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={onClose}>
-          ×
-        </button>
-      </header>
+    <div className="walk">
+      <Panel
+        title={t("wk.title")}
+        actions={
+          <Tooltip label={t("common.close")}>
+            <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={onClose}>
+              <IconX size={18} />
+            </button>
+          </Tooltip>
+        }
+      >
       <form className="walk-form" onSubmit={run}>
-        <Field label={t("wk.oid")} help={t("wk.oidHelp")}>
+        <Field label={t("wk.oid")} help={t("wk.oidHelp")} required>
           {(id) => <input id={id} className="mono" required value={oid} onChange={(e) => setOid(e.target.value)} />}
         </Field>
         <Field label={t("wk.maxRows")}>
@@ -86,6 +91,7 @@ export function WalkPanel({ deviceId, onClose }: { deviceId: number; onClose: ()
           )}
         </>
       )}
-    </section>
+      </Panel>
+    </div>
   );
 }

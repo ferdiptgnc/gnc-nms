@@ -3,6 +3,7 @@
 import type { PollerRowsView } from "../api";
 import { useI18n } from "../i18n";
 import { fmtAgo, fmtNum } from "../format";
+import { Panel } from "./ui";
 
 export function PollerTables({ views, staff }: { views: PollerRowsView[]; staff: boolean }) {
   const { t } = useI18n();
@@ -11,16 +12,19 @@ export function PollerTables({ views, staff }: { views: PollerRowsView[]; staff:
       {views.map((v) => {
         const numbered = v.kind === "table" && !v.label;
         return (
-          <section key={v.key} className="panel ptable">
-            <header className="ptable-head">
-              <h3>{v.name}</h3>
-              <span className="muted small">{v.updated_at ? t("pt.updated", { v: fmtAgo(v.updated_at, t) }) : t("pt.never")}</span>
-              {v.limited && (
+          <Panel
+            key={v.key}
+            title={v.name}
+            sub={v.updated_at ? t("pt.updated", { v: fmtAgo(v.updated_at, t) }) : t("pt.never")}
+            actions={
+              v.limited && (
                 <span className="tag tag-warn" title={t("pt.limitedHelp")}>
                   {t("pt.limited")}
                 </span>
-              )}
-            </header>
+              )
+            }
+            flush
+          >
             {staff && v.error && <p className="field-err">{t("pt.error", { v: v.error })}</p>}
             {v.rows.length === 0 ? (
               <p className="muted">{t("pt.empty")}</p>
@@ -52,7 +56,7 @@ export function PollerTables({ views, staff }: { views: PollerRowsView[]; staff:
                 </table>
               </div>
             )}
-          </section>
+          </Panel>
         );
       })}
     </div>

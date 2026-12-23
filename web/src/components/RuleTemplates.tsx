@@ -7,7 +7,7 @@ import { useAsync } from "../hooks";
 import { canEditTenant, useSession } from "../session";
 import { useI18n } from "../i18n";
 import { templateCondition } from "./pollerData";
-import { ErrorNote, Loading, SevBadge, errText, useToast } from "./ui";
+import { ErrorNote, Loading, Panel, SevBadge, errText, useToast } from "./ui";
 
 export function RuleTemplates({ rules, onChange }: { rules: Rule[] | undefined; onChange: () => void }) {
   const { t } = useI18n();
@@ -33,15 +33,15 @@ export function RuleTemplates({ rules, onChange }: { rules: Rule[] | undefined; 
   };
 
   return (
-    <section className="panel ru-templates" aria-labelledby="ru-templates-title">
-      <h2 id="ru-templates-title">{t("ru.templates")}</h2>
-      <p className="muted ru-templates-help">{t("ru.templatesHelp")}</p>
-      <ErrorNote error={list.error} onRetry={list.reload} />
-      {!list.data ? (
-        !list.error && <Loading />
-      ) : list.data.length === 0 ? (
-        <p className="muted">{t("ru.templatesEmpty")}</p>
-      ) : (
+    <div className="ru-templates">
+      <Panel title={t("ru.templates")} flush>
+        <p className="ru-templates-help">{t("ru.templatesHelp")}</p>
+        <ErrorNote error={list.error} onRetry={list.reload} />
+        {!list.data ? (
+          !list.error && <Loading />
+        ) : list.data.length === 0 ? (
+          <p className="act-none">{t("ru.templatesEmpty")}</p>
+        ) : (
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -58,7 +58,7 @@ export function RuleTemplates({ rules, onChange }: { rules: Rule[] | undefined; 
                 <tr key={tpl.key} className={tpl.enabled ? undefined : "row-off"}>
                   <td className="strong">{tpl.name}</td>
                   <td>{tpl.poller_name}</td>
-                  <td className="mono">{templateCondition(tpl, t)}</td>
+                  <td>{templateCondition(tpl, t)}</td>
                   <td>
                     <SevBadge sev={tpl.severity} />
                   </td>
@@ -85,7 +85,8 @@ export function RuleTemplates({ rules, onChange }: { rules: Rule[] | undefined; 
             </tbody>
           </table>
         </div>
-      )}
-    </section>
+        )}
+      </Panel>
+    </div>
   );
 }

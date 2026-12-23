@@ -5,6 +5,7 @@ import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { fmtTime } from "../format";
+import { IconPlus } from "../components/icons";
 import { ConfirmDelete, Empty, ErrorNote, Loading, PageHead, Tabs, errText, useToast } from "../components/ui";
 import { PollerForm } from "../components/PollerForm";
 import { emptyDraft, fromPoller, pollerAccess, pollerSource, prefillDraft, scopeSummary, type PollerDraft } from "../components/pollerData";
@@ -59,6 +60,7 @@ export function Pollers() {
 
   const add = (
     <button type="button" className="btn btn-primary" onClick={() => setEditing({ draft: emptyDraft("table") })}>
+      <IconPlus />
       {t("po.add")}
     </button>
   );
@@ -124,7 +126,7 @@ function PollerList({ list, add, onOpen, onCopy }: {
                   <button type="button" className="linkish" onClick={() => onOpen(p)}>
                     {p.name}
                   </button>
-                  <div className="mono muted small">{p.key}</div>
+                  <div className="muted small">{p.key}</div>
                 </td>
                 <td><Source p={p} /></td>
                 <td>
@@ -245,7 +247,7 @@ function MibList() {
               <tbody>
                 {list.data.map((m) => (
                   <tr key={m.id}>
-                    <td className="mono">{m.module}</td>
+                    <td className="strong">{m.module}</td>
                     <td>{m.filename}</td>
                     <td className="r num">{(m.size / 1024).toFixed(1)} KB</td>
                     <td>{fmtTime(m.uploaded_at, locale)}</td>

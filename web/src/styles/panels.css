@@ -1,6 +1,111 @@
-/* Panels, status strip, tables, empty states and badges. */
-.panel {
-  padding: 20px;
+/* Page head, panels, status strip, tables, empty states, dialogs and toasts. */
+/* ---------- page furniture ---------- */
+
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.page-sub {
+  margin-top: 4px;
+  color: var(--muted);
+  max-width: 70ch;
+}
+.page-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+/* An empty list says what to do next and carries the action itself. */
+.empty {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  padding: 24px;
+  color: var(--muted);
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.empty p {
+  max-width: 60ch;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-ctl);
+  background: color-mix(in srgb, var(--sev-info) 8%, var(--surface));
+  margin: 12px 0;
+}
+.note-err {
+  background: color-mix(in srgb, var(--st-down) 9%, white);
+  color: var(--st-down);
+}
+
+/* ---------- tables ---------- */
+
+.table-wrap {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  overflow-x: auto;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  background: var(--sunken);
+}
+.table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--lineSoft);
+  vertical-align: middle;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table tbody tr:hover {
+  background: var(--sunken);
+}
+.table td.num {
+  white-space: nowrap;
+}
+.table .r {
+  text-align: right;
+}
+.row-off td {
+  color: var(--muted);
+}
+.row-on {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.table tbody tr.row-on:hover {
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+}
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.search {
+  max-width: 320px;
 }
 
 .pnl {
@@ -106,9 +211,6 @@ a.strip-item:focus-visible {
   flex: none;
 }
 
-.table th {
-  background: var(--sunken);
-}
 /* Rows with a problem carry their status tint; the status word is in a cell. */
 .table tbody tr.row-down,
 .table tbody tr.row-down:hover {
@@ -117,10 +219,6 @@ a.strip-item:focus-visible {
 .table tbody tr.row-warning,
 .table tbody tr.row-warning:hover {
   background: var(--st-bg-warning);
-}
-
-.sev {
-  background: color-mix(in srgb, var(--c) 8%, var(--surface));
 }
 
 /* A count next to a heading or a nav item. */
@@ -159,12 +257,75 @@ a.strip-item:focus-visible {
   margin: 0 6px;
 }
 
+/* A table or an empty state inside a panel takes the panel's own frame. */
+.pnl > .table-wrap,
+.pnl > .empty,
+.pnl-flush > .table-wrap {
+  border: 0;
+  border-radius: 0;
+}
+.pnl > .table-wrap:last-child,
+.pnl > .empty:last-child {
+  border-radius: 0 0 var(--r-panel) var(--r-panel);
+}
+
+/* ---------- modal & toast ---------- */
+
+.modal {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border-radius: var(--r-panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+.modal::backdrop {
+  background: rgba(16, 24, 40, 0.5);
+}
+.modal > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 16px 12px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.modal-body {
+  padding: 18px 22px 22px;
+}
+.modal > footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 22px 18px;
+}
+
+.toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  display: grid;
+  gap: 8px;
+  z-index: 100;
+}
 .toast {
+  padding: 10px 16px;
+  border-radius: var(--r-ctl);
   background: var(--ink);
+  color: #fff;
+  font-weight: 500;
+  max-width: 420px;
 }
 .toast-err {
   background: var(--st-down);
 }
-.modal::backdrop {
-  background: rgba(16, 24, 40, 0.5);
+
+
+/* Ready-made rules sit above the rule list of the Rules page. */
+.ru-templates {
+  margin-bottom: 16px;
+}
+.ru-templates-help {
+  padding: 12px 18px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
 }

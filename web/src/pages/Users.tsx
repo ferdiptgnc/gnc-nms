@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { api, type Role, type User } from "../api";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
-import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, TenantSelect, useToast } from "../components/ui";
+import { IconPlus } from "../components/icons";
+import { ConfirmDelete, Empty, ErrorNote, Field, FormActions, Loading, Modal, PageHead, Select, TenantSelect, useToast } from "../components/ui";
 
 const TENANT_ROLES: Role[] = ["tenant_admin", "tenant_viewer"];
 
@@ -15,22 +16,24 @@ export function Users() {
   const [draft, setDraft] = useState<Partial<User> | null>(null);
   const [del, setDel] = useState<User | null>(null);
   const rows = (list.data ?? []).filter((u) => !tenant || u.tenant_id === tenant || u.assigned_tenants?.includes(tenant) || u.role === "platform_admin");
+  const add = (
+    <button
+      type="button"
+      className="btn btn-primary"
+      onClick={() => setDraft({ role: me?.user.role === "platform_admin" ? "noc" : "tenant_viewer", tenant_id: me?.user.tenant_id ?? (tenant || null), assigned_tenants: [] })}
+    >
+      <IconPlus />
+      {t("us.add")}
+    </button>
+  );
   return (
     <div>
-      <PageHead title={t("us.title")}>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setDraft({ role: me?.user.role === "platform_admin" ? "noc" : "tenant_viewer", tenant_id: me?.user.tenant_id ?? (tenant || null), assigned_tenants: [] })}
-        >
-          {t("us.add")}
-        </button>
-      </PageHead>
+      <PageHead title={t("us.title")}>{list.data && rows.length === 0 ? null : add}</PageHead>
       <ErrorNote error={list.error} onRetry={list.reload} />
       {!list.data ? (
         !list.error && <Loading />
       ) : rows.length === 0 ? (
-        <Empty>{t("us.empty")}</Empty>
+        <Empty action={add}>{t("us.empty")}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="table">
@@ -111,8 +114,13 @@ function UserForm({ draft, onClose, onSaved }: { draft: Partial<User>; onClose: 
   const [err, setErr] = useState<unknown>(null);
   const tenantRole = TENANT_ROLES.includes(v.role);
 
+  const pickTenant = tenantRole && platform;
+  const reasonId = useId();
+  const reason = pickTenant && !v.tenant_id ? t("add.reason.tenant") : null;
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (reason) return;
     setBusy(true);
     setErr(null);
     const body: Record<string, unknown> = {
@@ -135,28 +143,22 @@ function UserForm({ draft, onClose, onSaved }: { draft: Partial<User>; onClose: 
     <Modal title={draft.id ? t("us.edit") : t("us.add")} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <div className="form-grid">
-          <Field label={t("us.email")}>
+          <Field label={t("us.email")} required>
             {(id) => <input id={id} type="email" required disabled={!!draft.id} autoComplete="off" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}
           </Field>
           <Field label={t("common.name")}>
             {(id) => <input id={id} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}
           </Field>
-          <Field label={t("us.role")}>
+          <Field label={t("us.role")} help={self ? t("us.roleSelf") : undefined}>
             {(id) => (
-              <select id={id} value={v.role} disabled={self} onChange={(e) => setV({ ...v, role: e.target.value as Role })}>
-                {roles.map((r) => (
-                  <option key={r} value={r}>
-                    {t(`role.${r}` as Key)}
-                  </option>
-                ))}
-              </select>
+              <Select id={id} value={v.role} disabled={self} options={roles.map((r) => ({ value: r, label: t(`role.${r}` as Key) }))} onChange={(role) => setV({ ...v, role })} />
             )}
           </Field>
-          <Field label={t("us.password")} help={t("us.passwordHelp")}>
+          <Field label={t("us.password")} help={t("us.passwordHelp")} required={!draft.id}>
             {(id) => <input id={id} type="password" minLength={8} required={!draft.id} autoComplete="new-password" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} />}
           </Field>
-          {tenantRole && platform && (
-            <Field label={t("common.tenant")} wide>
+          {pickTenant && (
+            <Field label={t("common.tenant")} required wide>
               {(id) => <TenantSelect id={id} value={v.tenant_id} tenants={tenants} onChange={(x) => setV({ ...v, tenant_id: x })} />}
             </Field>
           )}
@@ -177,14 +179,14 @@ function UserForm({ draft, onClose, onSaved }: { draft: Partial<User>; onClose: 
           )}
         </div>
         <ErrorNote error={err} />
-        <div className="form-actions">
+        <FormActions reason={reason} reasonId={reasonId}>
           <button type="button" className="btn btn-quiet" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          <button className="btn btn-primary" disabled={busy}>
+          <button className="btn btn-primary" disabled={busy || !!reason} aria-describedby={reason ? reasonId : undefined}>
             {t("common.save")}
           </button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );

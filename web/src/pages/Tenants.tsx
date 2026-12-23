@@ -4,7 +4,8 @@ import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { fmtTime } from "../format";
-import { ConfirmDelete, Empty, ErrorNote, Field, Loading, Modal, PageHead, useToast } from "../components/ui";
+import { IconPlus } from "../components/icons";
+import { ConfirmDelete, Empty, ErrorNote, Field, FormActions, Loading, Modal, PageHead, useToast } from "../components/ui";
 
 export function Tenants() {
   const { t, locale } = useI18n();
@@ -22,6 +23,7 @@ export function Tenants() {
   };
   const add = admin && (
     <button type="button" className="btn btn-primary" onClick={() => setDraft({ name: "", slug: "", down_after: 3 })}>
+      <IconPlus />
       {t("te.add")}
     </button>
   );
@@ -109,10 +111,10 @@ function TenantForm({ draft, onClose, onSaved }: { draft: Partial<Tenant>; onClo
     <Modal title={draft.id ? t("te.edit") : t("te.add")} onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <div className="form-grid">
-          <Field label={t("common.name")} wide>
+          <Field label={t("common.name")} required wide>
             {(id) => <input id={id} required value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="PT Contoh Nusantara" />}
           </Field>
-          <Field label={t("te.slug")} help={t("te.slugHelp")}>
+          <Field label={t("te.slug")} help={t("te.slugHelp")} required={!draft.id}>
             {(id) => <input id={id} required disabled={!!draft.id} pattern="[a-z0-9][a-z0-9\-]*" value={v.slug} onChange={(e) => setV({ ...v, slug: e.target.value.toLowerCase() })} />}
           </Field>
           <Field label={t("te.downAfter")}>
@@ -120,14 +122,14 @@ function TenantForm({ draft, onClose, onSaved }: { draft: Partial<Tenant>; onClo
           </Field>
         </div>
         <ErrorNote error={err} />
-        <div className="form-actions">
+        <FormActions>
           <button type="button" className="btn btn-quiet" onClick={onClose}>
             {t("common.cancel")}
           </button>
           <button className="btn btn-primary" disabled={busy}>
             {t("common.save")}
           </button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );
