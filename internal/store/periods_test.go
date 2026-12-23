@@ -360,3 +360,25 @@ func TestBackfillClosesDisabledDevices(t *testing.T) {
 		wantPeriod(t, got[1], "down", t1, &c.lastEnd)
 	}
 }
+
+// With no open period, a late result must still not reach into closed history.
+func TestTransitionAfterCloseDoesNotOverlap(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, _ := twoTenants(t, s)
+	d := periodDevice(t, s, a.ID, "core-a", "10.0.0.1")
+	t1, t2 := pt0.Add(time.Hour), pt0.Add(2*time.Hour)
+
+	transition(t, s, d, "up", pt0)
+	if err := s.Periods.Close(ctx, d.ID, t2); err != nil {
+		t.Fatal(err)
+	}
+	transition(t, s, d, "down", t1)
+
+	got := periods(t, s, pt0, t2.Add(time.Hour), a.ID)
+	if len(got) != 2 {
+		t.Fatalf("periods = %+v, want 2", got)
+	}
+	wantPeriod(t, got[0], "up", pt0, &t2)
+	wantPeriod(t, got[1], "down", t2, nil)
+}

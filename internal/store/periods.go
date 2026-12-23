@@ -27,9 +27,9 @@ type Period struct {
 type Periods struct{ pool *pgxpool.Pool }
 
 // Transition records that the device holds status from at. It does nothing when
-// the open period already has that status. An at before the open period's start
-// (clock step, results out of order) switches status at that start instead, so
-// periods never invert or overlap.
+// the open period already has that status. An at that reaches into recorded
+// history (clock step, results out of order) is moved to the end of that
+// history, so periods never invert or overlap.
 func (r *Periods) Transition(ctx context.Context, tenantID, deviceID int64, hostname, status, reason string, at time.Time) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		// Locking the device row serialises writers, including the first
@@ -45,9 +45,13 @@ func (r *Periods) Transition(ctx context.Context, tenantID, deviceID int64, host
 		if open == status {
 			return nil
 		}
-		start := at
-		err = tx.QueryRow(ctx, closeOpenPeriod+" RETURNING ended_at", deviceID, at).Scan(&start)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if _, err := tx.Exec(ctx, closeOpenPeriod, deviceID, at); err != nil {
+			return err
+		}
+		// GREATEST skips the NULL max of a device without history.
+		var start time.Time
+		if err := tx.QueryRow(ctx, "SELECT GREATEST($2::timestamptz, max(ended_at)) FROM device_status_periods WHERE device_id=$1",
+			deviceID, at).Scan(&start); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO device_status_periods(tenant_id, device_id, hostname, status, reason, started_at)
