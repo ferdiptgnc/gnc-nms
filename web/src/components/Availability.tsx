@@ -6,14 +6,15 @@ import { fmtPct } from "../pages/reportData";
 import { IconAlertTriangle } from "./icons";
 
 /** The achieved figure; below target it says so by icon, colour and hidden words. */
-export function Achieved({ value, target }: { value: number | null; target: number }) {
+export function Achieved({ value, target, spoken = true }: { value: number | null; target: number; spoken?: boolean }) {
   const { t } = useI18n();
   if (value === null || value >= target) return <>{fmtPct(value, target)}</>;
   return (
     <span className="report-below">
       <IconAlertTriangle />
       {fmtPct(value, target)}
-      <span className="sr-only">{t("rep.belowTarget")}</span>
+      {/* Not where the words are written out beside the figure. */}
+      {spoken && <span className="sr-only">{t("rep.belowTarget")}</span>}
     </span>
   );
 }

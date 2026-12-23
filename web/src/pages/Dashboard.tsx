@@ -7,15 +7,15 @@ import { useLive } from "../live";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { AlertRow, useAck } from "../components/AlertRow";
-import { Achieved, DayLegend } from "../components/Availability";
+import { Achieved } from "../components/Availability";
 import { DayBars } from "../components/DayBars";
-import { fmtClock } from "../format";
-import { IconAlertTriangle, IconArrowsMaximize, IconDeviceTv, IconFileReport } from "../components/icons";
+import { fmtClock, fmtDuration } from "../format";
+import { IconAlertTriangle, IconArrowsMaximize, IconCircleCheck, IconDeviceTv } from "../components/icons";
 import { mapModes, type MapMode } from "../components/map/mapModel";
 import { NetworkMap, type MapSelection } from "../components/map/NetworkMap";
 import { Empty, ErrorNote, Loading, PageHead, Panel, Segmented, StatusStrip } from "../components/ui";
-import { needsAction, stripItems, worstDevices, worstTenants } from "./dashboardData";
-import { monthName } from "./reportData";
+import { availabilityRows, needsAction, stripItems } from "./dashboardData";
+import { fmtTarget, monthName } from "./reportData";
 
 /** Alerts shown in "Perlu tindakan"; the rest are behind "Semua alert". */
 const SHOWN = 8;
@@ -86,7 +86,9 @@ export function Dashboard() {
     ...i,
     label: t(i.label, i.labelVars),
     note: i.note && t(i.note.key, i.note.vars),
-    icon: i.key === "alerts" ? <IconAlertTriangle /> : undefined,
+    icon: i.key === "alerts" ? <IconAlertTriangle /> : i.key === "availability" ? <IconCircleCheck /> : undefined,
+    // Its note is the longest of the strip and stays on one line.
+    wide: i.key === "availability",
   }));
 
   return (
@@ -153,35 +155,13 @@ function AvailabilityPanel() {
   }, [view]);
   // Never the previous customer's figures under the new one's name.
   const data = report.data?.view === view ? report.data.data : undefined;
-  const rows = !data
-    ? []
-    : "devices" in data
-      ? worstDevices(data.devices).map((d) => ({
-          key: d.device_id ?? `deleted-${d.hostname}`,
-          name: d.hostname,
-          to: d.device_id === null ? null : `/devices/${d.device_id}`,
-          days: d.days,
-          achieved: d.achieved,
-          target: data.tenant.target,
-        }))
-      : worstTenants(data.tenants).map((x) => ({
-          key: x.tenant_id,
-          name: x.name,
-          to: `/reports?tab=availability&tenant=${x.tenant_id}`,
-          days: x.days,
-          achieved: x.achieved,
-          target: x.target,
-        }));
+  const rows = data ? availabilityRows(data) : [];
+  const month = data ? monthName(data.month, locale) : "";
   return (
     <Panel
       title={t(isStaff ? "dash.avail.tenants" : "dash.avail.devices")}
-      sub={data && t("dash.avail.sub", { month: monthName(data.month, locale) })}
-      actions={
-        <Link className="btn" to="/reports?tab=availability">
-          <IconFileReport />
-          {t("dash.avail.report")}
-        </Link>
-      }
+      sub={data && t("dash.avail.sub", { month, year: data.month.slice(0, 4) })}
+      actions={<Link to="/reports?tab=availability">{t("dash.avail.report")}</Link>}
       flush
     >
       <ErrorNote error={report.error} onRetry={report.reload} />
@@ -190,22 +170,34 @@ function AvailabilityPanel() {
       ) : rows.length === 0 ? (
         <p className="act-none">{t("rep.noData")}</p>
       ) : (
-        <>
-          <ul className="avail-list">
+        <table className="table avail-table">
+          <thead>
+            <tr>
+              <th>{t(isStaff ? "common.tenant" : "rep.device")}</th>
+              <th>{t("dash.avail.range", { n: rows[0].days.length, month })}</th>
+              <th className="r">{t("rep.achieved")}</th>
+              <th className="r">{t("dash.avail.total")}</th>
+            </tr>
+          </thead>
+          <tbody>
             {rows.map((r) => (
-              <li key={r.key}>
-                <span className="avail-name">
+              <tr key={r.key}>
+                <td className="avail-name">
                   {r.to ? <Link to={r.to}>{r.name}</Link> : r.name}
-                </span>
-                <DayBars compact days={r.days} label={t("rep.days", { name: r.name })} />
-                <span className="avail-pct">
-                  <Achieved value={r.achieved} target={r.target} />
-                </span>
-              </li>
+                  <span className="sub">{t("dash.avail.target", { target: fmtTarget(r.target) })}</span>
+                </td>
+                <td className="avail-days">
+                  <DayBars compact days={r.days} label={t("rep.days", { name: r.name })} />
+                </td>
+                <td className="r num avail-pct">
+                  <Achieved value={r.achieved} target={r.target} spoken={false} />
+                  {r.below !== null && <span className={r.below ? "sub avail-below" : "sub"}>{t(r.below ? "rep.belowTarget" : "dash.avail.above")}</span>}
+                </td>
+                <td className="r num avail-total">{r.outage === null ? "—" : fmtDuration(r.outage, t)}</td>
+              </tr>
             ))}
-          </ul>
-          <DayLegend />
-        </>
+          </tbody>
+        </table>
       )}
     </Panel>
   );

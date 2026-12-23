@@ -163,6 +163,13 @@
   display: grid;
   background: var(--surface);
 }
+/* Takes the room its long note needs; the other segments share the rest. */
+.strip li.strip-wide {
+  flex: 1 0 auto;
+}
+.strip li.strip-wide .strip-note {
+  white-space: nowrap;
+}
 .strip li.alarm {
   background: var(--st-bg-down);
 }

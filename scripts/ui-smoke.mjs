@@ -80,7 +80,10 @@ try {
   await page.getByRole("heading", { name: "Ringkasan jaringan" }).waitFor();
   // The month's availability has its own segment and panel (stage 2b).
   await page.locator(".strip-label", { hasText: /^Ketersediaan / }).waitFor();
-  await page.getByRole("region", { name: /^Ketersediaan per pelanggan/ }).locator(".avail-list li").first().waitFor();
+  const sla = page.getByRole("region", { name: /^Ketersediaan per pelanggan/ });
+  await sla.locator(".avail-table tbody tr").first().waitFor();
+  for (const name of ["Pelanggan", /^1 sampai \d+ /, "Tercapai", "Total down"]) await sla.getByRole("columnheader", { name }).waitFor();
+  await sla.getByRole("link", { name: "Laporan SLA", exact: true }).waitFor();
   // The strip's five other segments, the map panel and the alerts to act on.
   for (const label of ["Down", "Tak terjangkau", "Peringatan", "Up", "Alert aktif"]) {
     await page.locator(".strip-label", { hasText: label }).waitFor();

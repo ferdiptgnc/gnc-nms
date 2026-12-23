@@ -25,6 +25,7 @@ services:
       GNC_POLL_INTERVAL: ${GNC_POLL_INTERVAL:-60s}
       GNC_POLL_WORKERS: ${GNC_POLL_WORKERS:-64}
       GNC_NOTIFY_ALLOW_NETS: ${GNC_NOTIFY_ALLOW_NETS:-}
+      GNC_TIMEZONE: ${GNC_TIMEZONE:-Asia/Jakarta}
     sysctls:
       # Unprivileged ICMP for the non-root user (no NET_RAW needed). Only the app's own
       # group (65532, distroless nonroot): a wider range such as "0 2147483647" is

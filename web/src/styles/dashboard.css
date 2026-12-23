@@ -15,6 +15,11 @@
   }
 }
 
+/* Narrower segments than other strips, so all six keep one row from 1280px up. */
+.dash .strip li:not(.strip-wide) {
+  flex-basis: 130px;
+}
+
 /* The map with the availability panel under it. */
 .dash-main {
   display: flex;
@@ -25,38 +30,49 @@
 .dash-main > .pnl + .pnl {
   margin-top: 0;
 }
-.avail-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.avail-list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 90px;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--lineSoft);
+.avail-table td {
+  padding-block: 10px;
 }
 .avail-name {
   overflow-wrap: anywhere;
   font-weight: 600;
 }
-.avail-pct {
-  text-align: right;
+.avail-name .sub {
+  font-weight: 400;
+}
+.avail-days {
+  width: 50%;
+}
+.avail-pct,
+.avail-total {
   white-space: nowrap;
 }
-.dash-main .report-legend {
-  margin: 0;
-  padding: 10px 18px;
+.avail-pct .sub.avail-below {
+  color: var(--st-down);
 }
+/* On a phone each customer is a block: the bars take their own line. */
 @media (max-width: 600px) {
-  .avail-list li {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .avail-table,
+  .avail-table tbody {
+    display: block;
   }
-  .avail-list .daybars {
+  .avail-table thead {
+    display: none;
+  }
+  .avail-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    border-bottom: 1px solid var(--lineSoft);
+  }
+  .avail-table td {
+    border: 0;
+  }
+  .avail-days {
     grid-column: 1 / -1;
     grid-row: 2;
+    width: auto;
+  }
+  .avail-days .daybars {
     min-width: 0;
   }
 }

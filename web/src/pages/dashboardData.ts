@@ -1,6 +1,6 @@
 // Pure data shaping for the dashboard, kept free of React and the DOM so it
 // can be tested with node --test.
-import type { Alert, Dashboard, DeviceMonth, Event, Severity, Status, TenantMonth } from "../api";
+import type { Alert, Dashboard, DeviceMonth, Event, Severity, Status, TenantMonth, Availability, Day, TenantAvailability } from "../api";
 import type { Key } from "../i18n";
 import { fmtPct, fmtTarget, monthName } from "./reportData.ts";
 
@@ -203,6 +203,50 @@ export function worstTenants(list: TenantMonth[], n = 4): TenantMonth[] {
 
 export function worstDevices(list: DeviceMonth[], n = 4): DeviceMonth[] {
   return worst(list, n);
+}
+
+export interface AvailabilityRow {
+  key: string | number;
+  name: string;
+  /** null for a deleted device, which has no page. */
+  to: string | null;
+  days: Day[];
+  achieved: number | null;
+  target: number;
+  /** null where nothing was monitored: there is nothing to judge. */
+  below: boolean | null;
+  /** Seconds of outage, null where nothing was monitored. */
+  outage: number | null;
+}
+
+/**
+ * availabilityRows are the panel's rows: the worst customers, or one customer's
+ * worst devices. A customer's outage is the time any device was out; a device's
+ * is its own down and unreachable time.
+ */
+export function availabilityRows(data: Availability | TenantAvailability): AvailabilityRow[] {
+  const judged = (achieved: number | null, target: number, outage: number) => ({
+    achieved,
+    target,
+    below: achieved === null ? null : achieved < target,
+    outage: achieved === null ? null : outage,
+  });
+  if ("devices" in data) {
+    return worstDevices(data.devices).map((d) => ({
+      key: d.device_id ?? `deleted-${d.hostname}`,
+      name: d.hostname,
+      to: d.device_id === null ? null : `/devices/${d.device_id}`,
+      days: d.days,
+      ...judged(d.achieved, data.tenant.target, d.down_s + d.unreach_s),
+    }));
+  }
+  return worstTenants(data.tenants).map((x) => ({
+    key: x.tenant_id,
+    name: x.name,
+    to: `/reports?tab=availability&tenant=${x.tenant_id}`,
+    days: x.days,
+    ...judged(x.achieved, x.target, x.outage_s),
+  }));
 }
 
 export interface EventGroup {

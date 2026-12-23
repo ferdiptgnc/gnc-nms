@@ -146,6 +146,8 @@ GNC_ADMIN_PASSWORD=$new_admin_password
 GNC_HTTP_PORT=$GNC_HTTP_PORT
 GNC_POLL_INTERVAL=60s
 GNC_POLL_WORKERS=64
+# Zona waktu batas hari dan bulan laporan ketersediaan.
+GNC_TIMEZONE=Asia/Jakarta
 # Jaringan internal yang boleh dihubungi kanal notifikasi, mis. 10.20.0.5,192.168.10.0/24
 GNC_NOTIFY_ALLOW_NETS=
 EOF

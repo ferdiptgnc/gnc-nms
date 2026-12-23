@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
 import { en } from "../i18n/en.ts";
-import { ackThen, alertDescription, eventLed, eventText, filterAlerts, groupEvents, mergeAlerts, needsAction, plainTitle, stripItems, worstDevices, worstTenants } from "./dashboardData.ts";
+import { ackThen, alertDescription, availabilityRows, eventLed, eventText, filterAlerts, groupEvents, mergeAlerts, needsAction, plainTitle, stripItems, worstDevices, worstTenants } from "./dashboardData.ts";
 
 const translate = (dict) => (k, vars = {}) => (dict[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m));
 const t = translate(id);
@@ -250,4 +250,43 @@ test("worstDevices orders devices the same way", () => {
   const list = [month("a", null), month("b", 100), month("c", 0), month("d", 0), month("e", 50)];
   assert.deepEqual(worstDevices(list).map((x) => x.name), ["c", "d", "e", "b"]);
   assert.deepEqual(worstDevices(list, 2).map((x) => x.name), ["c", "d"]);
+});
+
+const figures = (over) => ({ days: [], achieved: 99.9, outage_s: 0, down_s: 0, unreach_s: 0, ...over });
+
+test("availabilityRows gives a customer's outage as the time any device was out", () => {
+  const rows = availabilityRows({
+    tenants: [
+      figures({ tenant_id: 1, name: "A", target: 99.5, achieved: 99.5, outage_s: 480, down_s: 700, unreach_s: 100 }),
+      figures({ tenant_id: 2, name: "B", target: 99.5, achieved: 99.27, outage_s: 60 }),
+      figures({ tenant_id: 3, name: "C", target: 99, achieved: null }),
+    ],
+  });
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.outage, r.below, r.target, r.to]),
+    [
+      ["B", 60, true, 99.5, "/reports?tab=availability&tenant=2"],
+      // At the target is not below it.
+      ["A", 480, false, 99.5, "/reports?tab=availability&tenant=1"],
+      // Nothing monitored: no outage figure and no verdict.
+      ["C", null, null, 99, "/reports?tab=availability&tenant=3"],
+    ],
+  );
+});
+
+test("availabilityRows gives a device's outage as down plus unreachable, against the customer's target", () => {
+  const rows = availabilityRows({
+    tenant: { target: 99.9 },
+    devices: [
+      figures({ device_id: 4, hostname: "core", achieved: 99.95, down_s: 120, unreach_s: 60 }),
+      figures({ device_id: null, hostname: "gone", achieved: 50, down_s: 10 }),
+    ],
+  });
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.outage, r.below, r.target, r.to]),
+    [
+      ["gone", 10, true, 99.9, null],
+      ["core", 180, false, 99.9, "/devices/4"],
+    ],
+  );
 });

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { Status } from "../../api";
 import { Led } from "./Led";
 
-export type StatusItem = { key: string; label: string; value: ReactNode; note?: ReactNode; status?: Status; icon?: ReactNode; href?: string };
+export type StatusItem = { key: string; label: string; value: ReactNode; note?: ReactNode; status?: Status; icon?: ReactNode; href?: string; wide?: boolean };
 
 /**
  * StatusStrip is one panel split into segments. A segment with `href` is a
@@ -27,7 +27,7 @@ export function StatusStrip({ items }: { items: StatusItem[] }) {
         );
         const alarm = it.status === "down" && it.value !== 0 && it.value !== "0";
         return (
-          <li key={it.key} className={alarm ? "alarm" : undefined}>
+          <li key={it.key} className={alarm ? "alarm" : it.wide ? "strip-wide" : undefined}>
             {it.href ? (
               <Link to={it.href} className="strip-item">
                 {body}

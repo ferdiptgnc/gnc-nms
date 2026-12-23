@@ -15,6 +15,7 @@ import {
   IconCheck as Check,
   IconChevronDown as ChevronDown,
   IconChevronRight as ChevronRight,
+  IconCircleCheck as CircleCheck,
   IconDeviceDesktop as DeviceDesktop,
   IconDeviceTv as DeviceTv,
   IconDotsVertical as DotsVertical,
@@ -70,6 +71,7 @@ export const IconBuilding = icon(Building);
 export const IconCheck = icon(Check);
 export const IconChevronDown = icon(ChevronDown);
 export const IconChevronRight = icon(ChevronRight);
+export const IconCircleCheck = icon(CircleCheck);
 export const IconDeviceDesktop = icon(DeviceDesktop);
 export const IconDeviceTv = icon(DeviceTv);
 export const IconDotsVertical = icon(DotsVertical);
