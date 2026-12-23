@@ -67,8 +67,8 @@ type Forecast struct {
 // Forecasts is the capacity forecast repository.
 type Forecasts struct{ pool *pgxpool.Pool }
 
-// Replace swaps a tenant's forecasts for items in one transaction (forecast
-// job only). The rows belong to tenantID whatever the items say.
+// Replace swaps a tenant's forecasts for items in one transaction, which also
+// records the run as the tenant's last success (forecast job only). The rows belong to tenantID whatever the items say.
 func (r *Forecasts) Replace(ctx context.Context, tenantID int64, items []Forecast) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -87,7 +87,40 @@ func (r *Forecasts) Replace(ctx context.Context, tenantID int64, items []Forecas
 			return err
 		}
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO forecast_runs(tenant_id, ok_at) VALUES($1, now())
+		ON CONFLICT (tenant_id) DO UPDATE SET ok_at = now()`, tenantID); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+// MarkFailed records a failed run of a tenant (forecast job only).
+func (r *Forecasts) MarkFailed(ctx context.Context, tenantID int64, errText string) error {
+	_, err := r.pool.Exec(ctx, `INSERT INTO forecast_runs(tenant_id, failed_at, error) VALUES($1, now(), $2)
+		ON CONFLICT (tenant_id) DO UPDATE SET failed_at = now(), error = $2`, tenantID, errText)
+	return err
+}
+
+// RunStatus says how current the forecasts of a scope are.
+type RunStatus struct {
+	// OKAt is the oldest last success among the tenants in scope; nil when one
+	// of them never succeeded or the scope holds no tenant.
+	OKAt *time.Time
+	// Failed reports that some tenant's last failure is newer than its last
+	// success.
+	Failed bool
+}
+
+// RunStatus returns the run status of the tenants inside the scope.
+func (r *Forecasts) RunStatus(ctx context.Context, sc Scope) (RunStatus, error) {
+	all, ids := sc.args()
+	var st RunStatus
+	err := r.pool.QueryRow(ctx, `SELECT CASE WHEN count(*) = count(r.ok_at) THEN min(r.ok_at) END,
+		COALESCE(bool_or(r.failed_at IS NOT NULL AND (r.ok_at IS NULL OR r.failed_at > r.ok_at)), false)
+		FROM tenants t
+		LEFT JOIN forecast_runs r ON r.tenant_id = t.id
+		WHERE $1::bool OR t.id = ANY($2)`, all, ids).Scan(&st.OKAt, &st.Failed)
+	return st, err
 }
 
 // List returns forecasts inside the scope, soonest crossing first. An empty

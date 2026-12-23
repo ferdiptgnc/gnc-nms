@@ -90,3 +90,62 @@ func TestForecastsReplaceAndScope(t *testing.T) {
 		t.Fatalf("after clearing A: %+v %v", got, err)
 	}
 }
+
+func TestForecastsRunStatus(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, b := twoTenants(t, s)
+	all := store.Scope{All: true}
+	status := func(sc store.Scope) store.RunStatus {
+		t.Helper()
+		st, err := s.Forecasts.RunStatus(ctx, sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	replace := func(tenant int64) {
+		t.Helper()
+		if err := s.Forecasts.Replace(ctx, tenant, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail := func(tenant int64) {
+		t.Helper()
+		if err := s.Forecasts.MarkFailed(ctx, tenant, "vm timeout"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if st := status(all); st.OKAt != nil || st.Failed {
+		t.Fatalf("never run: %+v", st)
+	}
+	replace(a.ID)
+	first := status(only(a.ID))
+	if first.OKAt == nil || first.Failed || time.Since(*first.OKAt).Abs() > time.Minute {
+		t.Fatalf("after a run: %+v", first)
+	}
+	// One tenant without a run leaves the whole scope without a time.
+	if st := status(all); st.OKAt != nil || st.Failed {
+		t.Fatalf("b never run: %+v", st)
+	}
+	if st := status(store.Scope{}); st.OKAt != nil || st.Failed {
+		t.Fatalf("empty scope: %+v", st)
+	}
+	fail(b.ID) // a failure with no success
+	if st := status(all); st.OKAt != nil || !st.Failed {
+		t.Fatalf("b failed: %+v", st)
+	}
+	if st := status(only(a.ID)); st.Failed {
+		t.Fatalf("a sees b's failure: %+v", st)
+	}
+	replace(b.ID)
+	// The oldest success of the scope counts.
+	if st := status(all); st.OKAt == nil || !st.OKAt.Equal(*first.OKAt) || st.Failed {
+		t.Fatalf("both run: %+v, want %v", st, first.OKAt)
+	}
+	fail(a.ID)
+	if st := status(only(a.ID)); st.OKAt == nil || !st.OKAt.Equal(*first.OKAt) || !st.Failed {
+		t.Fatalf("a failed after a success: %+v", st)
+	}
+}
