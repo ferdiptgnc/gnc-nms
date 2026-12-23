@@ -16,6 +16,7 @@ import "./styles/panels.css";
 import "./styles/shell.css";
 import "./styles/map.css";
 import "./styles/dashboard.css";
+import "./styles/devices.css";
 import "./styles/print.css";
 import { applyTheme } from "./theme";
 import { I18nProvider, useI18n } from "./i18n";

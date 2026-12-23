@@ -85,18 +85,26 @@ export function Loading() {
   return <p className="loading">{t("common.loading")}</p>;
 }
 
-export function Field({ label, help, children, wide }: { label: string; help?: string; children: (id: string) => ReactNode; wide?: boolean }) {
+export function Field({ label, help, children, wide, required }: { label: string; help?: string; children: (id: string) => ReactNode; wide?: boolean; required?: boolean }) {
   const id = useId();
   return (
     <div className={wide ? "field field-wide" : "field"}>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>
+        {label}
+        {required && (
+          <span className="req" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        )}
+      </label>
       {children(id)}
       {help && <small>{help}</small>}
     </div>
   );
 }
 
-export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { t } = useI18n();
   useEffect(() => {
@@ -107,7 +115,7 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={wide ? "modal modal-wide" : "modal"}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
@@ -169,7 +177,7 @@ export function ConfirmDelete({ name, onConfirm, onClose }: { name: string; onCo
 }
 
 /** Tabs never scroll: those that do not fit move into a "More" menu. */
-export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; count?: number }[] }) {
+export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; icon?: ReactNode; count?: number }[] }) {
   const { t } = useI18n();
   const bar = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -206,6 +214,7 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
             className={`tab${value === it.id ? " on" : ""}${i >= visible ? " tab-hidden" : ""}`}
             onClick={() => onChange(it.id)}
           >
+            {it.icon}
             {it.label}
             {it.count !== undefined && <span className="tab-count">{it.count}</span>}
           </button>

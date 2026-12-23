@@ -238,10 +238,11 @@ export function DeviceDetail() {
         ))}
 
       {editing && (
-        <Modal title={t("det.edit")} onClose={() => setEditing(false)}>
+        <Modal title={t("det.edit")} onClose={() => setEditing(false)} wide>
           <DeviceForm
             initial={fromDevice(d)}
             editing={d.id}
+            parentHidden={d.parent_outside_scope}
             pin={d.api_cert_sha256}
             onPinReset={dev.reload}
             submitLabel={t("common.save")}

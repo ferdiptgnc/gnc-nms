@@ -13,6 +13,8 @@ export interface Me { user: User; tenants: Tenant[]; can_edit: boolean; can_ack:
 export interface Device {
   id: number; tenant_id: number; tenant_name: string; hostname: string; ip: string;
   snmp_credential_id: number | null; snmp_port: number; parent_id: number | null;
+  /** The parent belongs to a customer the caller may not see; parent_id is then null. */
+  parent_outside_scope: boolean;
   vendor: string; os: string; model: string; version: string; serial: string;
   sys_name: string; sys_descr: string; sys_object_id: string; location: string;
   status: Status; status_reason: string; last_polled_at: string | null; last_poll_ms: number;

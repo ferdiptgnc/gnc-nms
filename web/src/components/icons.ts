@@ -28,6 +28,8 @@ import {
   IconMenu2 as Menu2,
   IconMinus as Minus,
   IconNetwork as Network,
+  IconPencil as Pencil,
+  IconPlugConnected as PlugConnected,
   IconPlus as Plus,
   IconRadar2 as Radar2,
   IconRefresh as Refresh,
@@ -37,6 +39,7 @@ import {
   IconServer2 as Server2,
   IconShieldLock as ShieldLock,
   IconTopologyStar3 as TopologyStar3,
+  IconTrash as Trash,
   IconUser as User,
   IconUsers as Users,
   IconWorld as World,
@@ -75,6 +78,8 @@ export const IconMap2 = icon(Map2);
 export const IconMenu2 = icon(Menu2);
 export const IconMinus = icon(Minus);
 export const IconNetwork = icon(Network);
+export const IconPencil = icon(Pencil);
+export const IconPlugConnected = icon(PlugConnected);
 export const IconPlus = icon(Plus);
 export const IconRadar2 = icon(Radar2);
 export const IconRefresh = icon(Refresh);
@@ -84,6 +89,7 @@ export const IconSend = icon(Send);
 export const IconServer2 = icon(Server2);
 export const IconShieldLock = icon(ShieldLock);
 export const IconTopologyStar3 = icon(TopologyStar3);
+export const IconTrash = icon(Trash);
 export const IconUser = icon(User);
 export const IconUsers = icon(Users);
 export const IconWorld = icon(World);

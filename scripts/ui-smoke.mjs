@@ -95,11 +95,61 @@ try {
 
   await page.getByRole("link", { name: "Perangkat", exact: true }).click();
   await page.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
-  await page.locator(".table-wrap table tbody tr").first().waitFor();
-  const table = await page.locator(".table-wrap table tbody").innerText();
+  await page.locator(".dtable tbody tr").first().waitFor();
+  const table = await page.locator(".dtable tbody").innerText();
   const missing = SIMULATED.filter((h) => !table.includes(h));
   if (missing.length) throw new Error(`device table is missing ${missing.join(", ")}`);
+  // The status is written out in every row, not only shown by a colour.
+  for (const row of await page.locator(".dtable tbody tr").allInnerTexts()) {
+    if (!/^\s*(Up|Down|Peringatan|Flapping|Tak terjangkau|Belum dipoll)\b/.test(row)) throw new Error(`a device row has no status word: ${row}`);
+  }
+  await page.waitForTimeout(800);
   await shot("03-devices");
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `devices-${width}x${height}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // With no customer picked, the add form says why it cannot save yet.
+  await page.getByRole("link", { name: "Tambah perangkat", exact: true }).click();
+  await page.getByRole("heading", { name: "Tambah perangkat", level: 1 }).waitFor();
+  for (const name of ["Satu perangkat", "Pindai subnet"]) await page.getByRole("tab", { name, exact: true }).waitFor();
+  await page.getByText("Pilih pelanggan dulu untuk menyimpan.", { exact: true }).waitFor();
+  const save = page.getByRole("button", { name: "Tambah perangkat", exact: true });
+  if (!(await save.isDisabled())) throw new Error("the add form can be saved without a customer");
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `add-device-${width}x${height}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The customer is picked with the keyboard; the reason then asks for the IP.
+  await page.getByRole("button", { name: "Pelanggan", exact: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.getByText("Isi alamat IP dulu untuk menyimpan.", { exact: true }).waitFor();
+  await page.getByLabel("Alamat IP").fill("10.10.0.1");
+  await page.getByText("UDP 161 dari server GNC NMS ke 10.10.0.1", { exact: true }).waitFor();
+  if (await save.isDisabled()) throw new Error("the add form cannot be saved with a customer and an IP");
+  await page.getByRole("tab", { name: "Pindai subnet", exact: true }).click();
+  await page.getByRole("button", { name: "Mulai pemindaian" }).waitFor();
+  await page.getByText(/dulu untuk memindai\./).waitFor();
+  await page.screenshot({ path: join(out, "add-device-scan.png"), fullPage: true });
+  await page.getByRole("navigation", { name: "Jejak halaman" }).getByRole("link", { name: "Perangkat" }).click();
+
+  // Editing from the row menu keeps the customer and saves nothing on Batal.
+  await page.getByRole("button", { name: "Menu mikrotik-edge-01", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Ubah perangkat" }).click();
+  await page.getByRole("dialog").getByLabel("Alamat IP").waitFor();
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, `edit-device-${width}x${height}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("dialog").getByRole("button", { name: "Batal" }).click();
 
   await page.getByRole("link", { name: "mikrotik-edge-01" }).click();
   await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
@@ -255,7 +305,7 @@ try {
   if (await vp.getByRole("link", { name: "Poller SNMP" }).count()) throw new Error("a tenant viewer sees Poller SNMP in the menu");
   await vp.getByRole("link", { name: "Perangkat", exact: true }).click();
   await vp.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
-  await vp.locator(".table-wrap table tbody tr").first().waitFor();
+  await vp.locator(".dtable tbody tr").first().waitFor();
   await vp.getByRole("link", { name: "mikrotik-edge-01" }).click();
   await vp.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
   await vp.locator(".chart").first().waitFor();

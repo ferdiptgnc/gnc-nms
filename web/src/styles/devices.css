@@ -1,0 +1,270 @@
+/* The device list and the device form (spec 8). */
+.page-actions .btn:hover {
+  text-decoration: none;
+}
+
+.dbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.dsearch {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 200px;
+  max-width: 340px;
+}
+.dsearch .tabler-icon {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  color: var(--muted);
+}
+.dsearch input {
+  padding-left: 36px;
+}
+.dbar-selects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-left: auto;
+}
+.dbar-selects .select {
+  width: 150px;
+}
+/* Room for the whole search hint beside the filters on a 1366px screen. */
+@media (max-width: 1439px) {
+  .dbar {
+    gap: 10px;
+  }
+  .dbar .seg button {
+    padding-inline: 8px;
+  }
+  .dbar-selects {
+    gap: 10px;
+  }
+  .dbar-selects .select {
+    width: 140px;
+  }
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.dtable th:first-child,
+.dtable td:first-child {
+  padding-left: 18px;
+}
+.dtable .sub.mono {
+  font-size: var(--t-13);
+}
+.dlat {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.row-menu {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.dpages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.dpages nav {
+  display: flex;
+  gap: 8px;
+}
+
+.add-tabs .tabs {
+  margin: 0 0 24px;
+}
+.add-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 24px;
+  align-items: start;
+}
+.add-cols > .pnl + .pnl {
+  margin-top: 0;
+}
+@media (max-width: 1199px) {
+  .add-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The sections stack where the form is narrow, as in the edit dialog. */
+.dform {
+  container-type: inline-size;
+}
+.dsec {
+  display: grid;
+  grid-template-columns: minmax(180px, 280px) minmax(0, 1fr);
+  gap: 16px 32px;
+  padding: 24px 28px;
+}
+.dsec + .dsec {
+  border-top: 1px solid var(--line);
+}
+.dsec-intro h2 {
+  margin-bottom: 6px;
+}
+.dsec-intro p {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.dsec .form-grid {
+  align-content: start;
+}
+@container (max-width: 759px) {
+  .dsec {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px;
+  }
+}
+@container (max-width: 479px) {
+  .dsec .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.req {
+  color: var(--st-down);
+}
+.dform-error {
+  padding: 0 28px;
+}
+.dfoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 28px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--r-panel) var(--r-panel);
+  background: var(--sunken);
+}
+.dfoot-reason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.dfoot-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.dfoot .btn-primary:disabled {
+  background: var(--hover);
+  border-color: var(--hover);
+  color: var(--muted);
+  opacity: 1;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 3px 8px;
+  border: 1px solid var(--lineStrong);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+}
+.tags:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus);
+}
+.tags input {
+  flex: 1;
+  width: 80px;
+  min-width: 80px;
+  min-height: 28px;
+  padding: 0 2px;
+  border: 0;
+  box-shadow: none;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: var(--r-tag);
+  background: var(--hover);
+  font-size: var(--t-13);
+}
+.tag button {
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.before {
+  padding: 20px 22px;
+}
+.before > p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.before ul {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.before li {
+  display: flex;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.before li > .tabler-icon {
+  color: var(--accent);
+}
+.before li p {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.before li .before-rule {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--sunken);
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+
+.modal.modal-wide {
+  width: min(920px, calc(100vw - 32px));
+}
+.modal-wide .modal-body {
+  padding: 0;
+}
+.modal-wide .dform {
+  border: 0;
+}
+/* Save and Batal stay in view while the dialog scrolls. */
+.modal-wide .dfoot {
+  position: sticky;
+  bottom: 0;
+}
