@@ -180,7 +180,8 @@ layar NOC menampilkan bulan berjalan.
   perangkat down atau tak terjangkau, bukan jumlah jam semua perangkat.
 - **Yang tidak dihitung:** waktu GNC NMS sendiri tidak memantau, yaitu jeda
   lebih dari `max(3 menit, 3 × GNC_POLL_INTERVAL)`. Gangguan jaringan di sisi
-  GNC NMS tetap dihitung.
+  GNC NMS tetap dihitung. Waktu ketika perangkat dinonaktifkan juga tidak
+  dihitung, karena menonaktifkan menutup periode berjalannya.
 - **Warna hari:** hijau tanpa gangguan, kuning ada gangguan tetapi hari itu
   masih sesuai target, merah di bawah target, kosong tidak ada data.
 - **Target** bawaan 99,5% per pelanggan (90 sampai 100), diubah di halaman
@@ -189,9 +190,9 @@ layar NOC menampilkan bulan berjalan.
   dan bulan.
 - **Riwayat** disimpan 24 bulan. Perangkat yang dihapus tetap ada di laporan.
 - **Saat pertama kali dijalankan** pada instalasi lama, riwayat dibangun dari log
-  kejadian, bukan dari hasil polling, sehingga hanya perkiraan untuk perangkat
-  yang sempat flapping. Bulan yang datanya tidak penuh ditandai "Data mulai
-  {tanggal}".
+  kejadian, bukan dari hasil polling. Selang flapping tidak tercatat di log itu,
+  jadi tidak dihitung (bukan dianggap up). Bulan yang datanya tidak penuh
+  ditandai "Data mulai {tanggal}".
 
 Tombol "Unduh CSV" (`/api/v1/availability.csv?month=2026-12&tenant=1`, tanpa
 `tenant` berarti semua pelanggan yang boleh dilihat) menghasilkan satu baris per
