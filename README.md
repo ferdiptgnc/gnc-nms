@@ -45,6 +45,8 @@ yang dipakai hanya fakta OID vendor.
 - Alert dengan anti-alert-palsu dan notifikasi Telegram, WhatsApp, e-mail, webhook.
 - Laporan ketersediaan (SLA) bulanan per pelanggan dan per perangkat, dengan
   ekspor CSV (lihat [Ketersediaan dan SLA](#ketersediaan-dan-sla)).
+- Prediksi kapasitas pool DHCP, port dan memori dari tren 30 hari (lihat
+  [Prediksi kapasitas](#prediksi-kapasitas)).
 - Antarmuka berbahasa Indonesia (bisa diganti ke Inggris per pengguna).
 - Log audit untuk setiap perubahan konfigurasi.
 
@@ -133,7 +135,9 @@ make build    # bangun UI dan binary ./gncnms
 ```
 
 Data demo juga berisi riwayat ketersediaan 30 hari dengan beberapa gangguan
-(`scripts/dev-history.sql`, hanya untuk pengembangan).
+(`scripts/dev-history.sql`, hanya untuk pengembangan), dan metrik naik 30 hari
+untuk [Prediksi kapasitas](#prediksi-kapasitas) (`scripts/dev-metrics.py`, juga
+hanya untuk pengembangan).
 
 Semua data pengembangan ada di `.dev/` (tidak masuk git).
 
@@ -161,6 +165,7 @@ pada 1920×1080 dan 1366×768 dengan nama `page-<nama>-<ukuran>.png`:
 | `page-noc-*.png` | Layar NOC (`/noc`) |
 | `page-reports-*.png` | Laporan ketersediaan semua pelanggan (`/reports`) |
 | `page-report-demo-*.png` | Laporan PT Demo Nusantara |
+| `page-capacity-*.png` | Laporan kapasitas (`/reports?tab=capacity`) |
 | `page-noc-3-*.png` | Layar NOC ketersediaan (`/noc?layar=3`) |
 
 Berkas lain di folder itu merekam langkah smoke test, termasuk tampilan
@@ -205,6 +210,40 @@ tanggal,pelanggan,perangkat,menit_up,menit_down,menit_tak_terjangkau,persen
 Kolom menit berdesimal dua angka dan `persen` tiga angka, dengan titik sebagai
 pemisah desimal.
 
+## Prediksi kapasitas
+
+GNC NMS memperkirakan kapan kapasitas akan habis dari tren 30 hari (29 hari
+penuh dan hari ini, satu nilai tertinggi per hari, batas hari menurut
+`GNC_TIMEZONE`). Hasilnya tampil di panel "Prediksi kapasitas" pada Ringkasan
+dan di Laporan > Kapasitas (`/reports?tab=capacity`).
+
+| Yang diperkirakan | Nilai harian | Ambang |
+|---|---|---|
+| Pool DHCP | Persen alamat terpakai | 100% (penuh) |
+| Port | Trafik puncak (arah yang lebih sibuk) terhadap kecepatan port saat ini | Ambang aturan "pemakaian port tinggi" yang berlaku untuk port itu, atau 80% |
+| Memori | Persen memori terpakai | Ambang aturan "memori tinggi" yang berlaku, atau 90% |
+
+Sebuah item baru tampil bila semua syarat ini terpenuhi:
+
+- ada sedikitnya 7 titik harian;
+- trennya naik dan cukup konsisten (R² minimal 0,3);
+- nilai sekarang dan garis tren hari ini masih di bawah ambang;
+- ambang diperkirakan tercapai paling lama 90 hari lagi.
+
+Hari ini baru ikut dihitung setelah nilainya menyamai atau melewati puncak hari
+lengkap terakhir, supaya hari yang belum selesai tidak membuat tren terlihat
+turun. Perhitungan berjalan 2 menit setelah server mulai, lalu setiap
+`GNC_FORECAST_INTERVAL` (bawaan `1h`, minimal `15m`). Admin platform bisa
+menekan "Hitung ulang" di Laporan > Kapasitas untuk menjalankannya saat itu juga.
+
+**Data demo.** `scripts/dev-metrics.py` menulis sekali riwayat buatan yang naik:
+`pool-tamu` dari 60% ke 90%, puncak harian `sfp-sfpplus1` dari 40% ke 66%
+kecepatannya, dan memori `cisco-core-01` yang naik pelan sampai bacaan
+simulatornya. Sampel buatan selalu lebih tua daripada sampel hasil polling,
+sehingga setelah itu trennya mengikuti nilai simulator yang datar dan item demo
+hilang dalam beberapa hari. Untuk menyegarkannya, hentikan stack, hapus
+`.dev/vm`, lalu jalankan lagi.
+
 ## Layar NOC
 
 `/noc` adalah tampilan gelap untuk layar dinding, tanpa menu aplikasi. Ada tiga
@@ -243,6 +282,7 @@ dibiarkan menyala tetap masuk karena ia mengambil data secara berkala.
 | `GNC_ADMIN_EMAIL`, `GNC_ADMIN_PASSWORD` | | | Admin platform pertama, dibuat hanya jika belum ada pengguna sama sekali |
 | `GNC_POLL_INTERVAL` | | `60s` | Interval polling |
 | `GNC_TIMEZONE` | | `Asia/Jakarta` | Zona waktu batas hari dan bulan laporan ketersediaan. Dengan Docker Compose, isi di `deploy/.env`. |
+| `GNC_FORECAST_INTERVAL` | | `1h` | Jarak antar perhitungan [Prediksi kapasitas](#prediksi-kapasitas) (minimal 15m) |
 | `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
 | `GNC_CUSTOM_WORKERS` | | `8` | Jumlah sesi SNMP paralel untuk poller buatan sendiri (minimal 1) |
 | `GNC_POLLER_MAX_SERIES` | | `2000` | Batas seri metrik poller buatan sendiri per perangkat; baris tabel di atas batas tidak digrafikkan dan ditandai "dibatasi" (minimal 100) |

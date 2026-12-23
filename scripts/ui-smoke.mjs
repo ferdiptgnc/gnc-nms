@@ -5,7 +5,7 @@
 // clients read from the fake router (Kredensial, the Klien tab and its DHCP
 // pools, the pinned certificate, Cari klien, the pool alert), the network
 // map and the NOC wall screen, then saves
-// every page, the availability report and NOC screen 3 included, at 1920x1080
+// every page, the availability and capacity reports and NOC screen 3 included, at 1920x1080
 // and 1366x768 (page-<name>-<size>.png), and checks what a customer viewer must
 // not see, another customer's availability included;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
@@ -90,6 +90,8 @@ try {
   }
   await page.getByRole("region", { name: "Peta jaringan", exact: true }).locator(".map-node", { hasText: "cisco-core-01" }).waitFor();
   await page.getByRole("region", { name: /^Perlu tindakan/ }).locator(".act").first().waitFor();
+  // The capacity forecast of the synthetic history (scripts/dev-metrics.py).
+  await page.getByRole("region", { name: /^Prediksi kapasitas/ }).locator(".fc-row", { hasText: "pool-tamu" }).waitFor();
   const noc = await page.getByRole("link", { name: "Mode layar NOC" }).getAttribute("href");
   if (noc !== "/noc") throw new Error(`Mode layar NOC points to ${noc} with no customer selected`);
   await page.waitForTimeout(800);
@@ -411,6 +413,7 @@ try {
     ["noc", "/noc", () => page.locator(".noc-tile")],
     ["reports", "/reports", () => page.locator(".report-row", { hasText: "PT Demo Nusantara" }).locator(".daybar-ok")],
     ["report-demo", `/reports?tab=availability&tenant=${demo.id}`, () => page.locator(".report-bars", { has: page.locator(".daybar-ok") })],
+    ["capacity", "/reports?tab=capacity", () => page.locator(".fc-table tbody tr")],
     ["noc-3", "/noc?layar=3", () => page.locator(".noc-sla li", { hasText: "PT Demo Nusantara" }).locator(".daybar-ok")],
   ];
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {
@@ -424,6 +427,11 @@ try {
         const report = await page.locator(".report").innerText();
         const absent = SIMULATED.filter((h) => !report.includes(h));
         if (absent.length) throw new Error(`the report of PT Demo Nusantara is missing ${absent.join(", ")}`);
+      }
+      if (name === "capacity") {
+        const rows = await page.locator(".fc-table tbody tr").allInnerTexts();
+        const absent = ["Pool DHCP pool-tamu", "Port sfp-sfpplus1", "Memori cisco-core-01"].filter((item) => !rows.some((r) => r.includes(item)));
+        if (absent.length) throw new Error(`the capacity table is missing ${absent.join(", ")}`);
       }
       // The compact map is fitted small; its labels must not shrink with it.
       if (name === "ringkasan" && width === 1366) {

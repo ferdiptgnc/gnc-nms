@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Local development stack: PostgreSQL, VictoriaMetrics, snmpsim (five
 # simulated vendors), a fake RouterOS API router and GNC NMS itself, seeded
-# with demo tenants and 30 days of availability history (dev-history.sql).
+# with demo tenants, 30 days of availability history (dev-history.sql) and
+# 30 days of rising metrics for the capacity forecast (dev-metrics.py).
 #
 #   scripts/dev-stack.sh          start everything (idempotent)
 #   scripts/dev-stack.sh stop     stop what this script started
@@ -133,6 +134,8 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 "${PSQL[@]}" -d "$DB_NAME" -f "$ROOT/scripts/dev-history.sql"
+# Rising metrics for the capacity forecast, older than what the live polls wrote.
+python3 -I "$ROOT/scripts/dev-metrics.py" "http://127.0.0.1:$PORT" "$ADMIN_EMAIL" "$ADMIN_PASSWORD" "http://$VM_ADDR"
 
 cat <<MSG
 
