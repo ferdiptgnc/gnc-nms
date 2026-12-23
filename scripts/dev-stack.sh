@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Local development stack: PostgreSQL, VictoriaMetrics, snmpsim (five
 # simulated vendors), a fake RouterOS API router and GNC NMS itself, seeded
-# with demo tenants.
+# with demo tenants and 30 days of availability history (dev-history.sql).
 #
 #   scripts/dev-stack.sh          start everything (idempotent)
 #   scripts/dev-stack.sh stop     stop what this script started
@@ -126,6 +126,13 @@ done
 
 echo "== Demo data"
 python3 "$ROOT/scripts/dev-seed.py" "http://127.0.0.1:$PORT" "$ADMIN_EMAIL" "$ADMIN_PASSWORD" "${SIM_IPS[@]}"
+# A simulated device carries its address as name until its first poll, and the
+# history is keyed by name.
+for _ in $(seq 1 90); do
+  [ "$("${PSQL[@]}" -d "$DB_NAME" -c "SELECT count(*) FROM devices WHERE ip::text LIKE '127.0.0.%' AND hostname=ip::text")" = "0" ] && break
+  sleep 1
+done
+"${PSQL[@]}" -d "$DB_NAME" -f "$ROOT/scripts/dev-history.sql"
 
 cat <<MSG
 

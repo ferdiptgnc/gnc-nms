@@ -43,6 +43,8 @@ yang dipakai hanya fakta OID vendor.
   mengirim datanya, dan tiap paket membawa aturan alert siap pakai yang
   tinggal dinyalakan pelanggan di halaman Aturan alert.
 - Alert dengan anti-alert-palsu dan notifikasi Telegram, WhatsApp, e-mail, webhook.
+- Laporan ketersediaan (SLA) bulanan per pelanggan dan per perangkat, dengan
+  ekspor CSV (lihat [Ketersediaan dan SLA](#ketersediaan-dan-sla)).
 - Antarmuka berbahasa Indonesia (bisa diganti ke Inggris per pengguna).
 - Log audit untuk setiap perubahan konfigurasi.
 
@@ -130,6 +132,9 @@ make smoke    # smoke test Playwright terhadap stack yang berjalan
 make build    # bangun UI dan binary ./gncnms
 ```
 
+Data demo juga berisi riwayat ketersediaan 30 hari dengan beberapa gangguan
+(`scripts/dev-history.sql`, hanya untuk pengembangan).
+
 Semua data pengembangan ada di `.dev/` (tidak masuk git).
 
 ### Tangkapan layar
@@ -154,14 +159,56 @@ pada 1920×1080 dan 1366×768 dengan nama `page-<nama>-<ukuran>.png`:
 | `page-users-*.png` | Pengguna (`/users`) |
 | `page-profile-*.png` | Profil (`/profile`) |
 | `page-noc-*.png` | Layar NOC (`/noc`) |
+| `page-reports-*.png` | Laporan ketersediaan semua pelanggan (`/reports`) |
+| `page-report-demo-*.png` | Laporan PT Demo Nusantara |
+| `page-noc-3-*.png` | Layar NOC ketersediaan (`/noc?layar=3`) |
 
 Berkas lain di folder itu merekam langkah smoke test, termasuk tampilan
 pemantau pelanggan (`13-viewer-map-external.png`, `13c-viewer-noc-map.png`).
 
+## Ketersediaan dan SLA
+
+Halaman Laporan (`/reports`) menghitung ketersediaan per bulan; Ringkasan dan
+layar NOC menampilkan bulan berjalan.
+
+- **Yang dihitung:** waktu up dibagi waktu yang dipantau (up, down dan tak
+  terjangkau). Angka perangkat memakai waktunya sendiri; angka pelanggan adalah
+  jumlah waktu up semua perangkatnya dibagi jumlah waktu pantaunya. Status
+  peringatan dihitung up. Tak terjangkau dihitung tidak tersedia, tetapi
+  ditulis terpisah dari down.
+- **Lama gangguan** pelanggan adalah gabungan waktu ketika setidaknya satu
+  perangkat down atau tak terjangkau, bukan jumlah jam semua perangkat.
+- **Yang tidak dihitung:** waktu GNC NMS sendiri tidak memantau, yaitu jeda
+  lebih dari `max(3 menit, 3 × GNC_POLL_INTERVAL)`. Gangguan jaringan di sisi
+  GNC NMS tetap dihitung.
+- **Warna hari:** hijau tanpa gangguan, kuning ada gangguan tetapi hari itu
+  masih sesuai target, merah di bawah target, kosong tidak ada data.
+- **Target** bawaan 99,5% per pelanggan (90 sampai 100), diubah di halaman
+  Pelanggan oleh admin platform atau NOC.
+- **Zona waktu:** `GNC_TIMEZONE` (bawaan `Asia/Jakarta`) menentukan batas hari
+  dan bulan.
+- **Riwayat** disimpan 24 bulan. Perangkat yang dihapus tetap ada di laporan.
+- **Saat pertama kali dijalankan** pada instalasi lama, riwayat dibangun dari log
+  kejadian, bukan dari hasil polling, sehingga hanya perkiraan untuk perangkat
+  yang sempat flapping. Bulan yang datanya tidak penuh ditandai "Data mulai
+  {tanggal}".
+
+Tombol "Unduh CSV" (`/api/v1/availability.csv?month=2026-12&tenant=1`, tanpa
+`tenant` berarti semua pelanggan yang boleh dilihat) menghasilkan satu baris per
+perangkat per hari yang dipantau:
+
+```
+tanggal,pelanggan,perangkat,menit_up,menit_down,menit_tak_terjangkau,persen
+```
+
+Kolom menit berdesimal dua angka dan `persen` tiga angka, dengan titik sebagai
+pemisah desimal.
+
 ## Layar NOC
 
-`/noc` adalah tampilan gelap untuk layar dinding, tanpa menu aplikasi. Ada dua
-layar, ringkasan dan peta, yang berganti sendiri dan diperbarui langsung.
+`/noc` adalah tampilan gelap untuk layar dinding, tanpa menu aplikasi. Ada tiga
+layar, ringkasan, peta dan ketersediaan per pelanggan, yang berganti sendiri dan
+diperbarui otomatis.
 
 | Tombol | Fungsi |
 |---|---|
@@ -171,7 +218,7 @@ layar, ringkasan dan peta, yang berganti sendiri dan diperbarui langsung.
 
 | Parameter | Fungsi |
 |---|---|
-| `?layar=1` atau `?layar=2` | Kunci di satu layar |
+| `?layar=1`, `?layar=2` atau `?layar=3` | Kunci di satu layar |
 | `?putar=0` | Matikan pergantian otomatis |
 | `?pelanggan=<id>` | Tampilkan satu pelanggan saja (tim GNC; pengguna pelanggan selalu hanya melihat pelanggannya) |
 
@@ -194,6 +241,7 @@ dibiarkan menyala tetap masuk karena ia mengambil data secara berkala.
 | `GNC_LISTEN` | | `:8080` | Alamat HTTP |
 | `GNC_ADMIN_EMAIL`, `GNC_ADMIN_PASSWORD` | | | Admin platform pertama, dibuat hanya jika belum ada pengguna sama sekali |
 | `GNC_POLL_INTERVAL` | | `60s` | Interval polling |
+| `GNC_TIMEZONE` | | `Asia/Jakarta` | Zona waktu batas hari dan bulan laporan ketersediaan. Di Docker Compose, tambahkan variabel ini ke `environment` di `deploy/docker-compose.yml`. |
 | `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
 | `GNC_CUSTOM_WORKERS` | | `8` | Jumlah sesi SNMP paralel untuk poller buatan sendiri (minimal 1) |
 | `GNC_POLLER_MAX_SERIES` | | `2000` | Batas seri metrik poller buatan sendiri per perangkat; baris tabel di atas batas tidak digrafikkan dan ditandai "dibatasi" (minimal 100) |
@@ -290,7 +338,7 @@ diuji dari lingkungan build):
 | Peran | Bisa melihat | Bisa mengubah |
 |---|---|---|
 | Admin platform | Semua pelanggan | Semua, termasuk pelanggan dan pengguna |
-| NOC GNC | Pelanggan yang ditugaskan | Menangani (ack) alert, polling ulang, SNMP walk, dan poller SNMP untuk perangkat pelanggan yang ditugaskan; tidak mengubah konfigurasi lain |
+| NOC GNC | Pelanggan yang ditugaskan | Menangani (ack) alert, polling ulang, SNMP walk, dan poller SNMP untuk perangkat pelanggan yang ditugaskan, serta target SLA pelanggan itu; tidak mengubah konfigurasi lain |
 | Admin pelanggan | Pelanggannya sendiri | Perangkat, kredensial, aturan, kanal, dan pengguna pelanggannya |
 | Pemantau pelanggan | Pelanggannya sendiri | Tidak ada (hanya lihat) |
 

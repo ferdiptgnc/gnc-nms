@@ -5,8 +5,9 @@
 // clients read from the fake router (Kredensial, the Klien tab and its DHCP
 // pools, the pinned certificate, Cari klien, the pool alert), the network
 // map and the NOC wall screen, then saves
-// every page at 1920x1080 and 1366x768 (page-<name>-<size>.png), and checks
-// what a customer viewer must not see;
+// every page, the availability report and NOC screen 3 included, at 1920x1080
+// and 1366x768 (page-<name>-<size>.png), and checks what a customer viewer must
+// not see, another customer's availability included;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
 //
@@ -77,7 +78,10 @@ try {
   await page.getByRole("button", { name: "Masuk" }).click();
 
   await page.getByRole("heading", { name: "Ringkasan jaringan" }).waitFor();
-  // The strip's five segments, the map panel and the alerts to act on.
+  // The month's availability has its own segment and panel (stage 2b).
+  await page.locator(".strip-label", { hasText: /^Ketersediaan / }).waitFor();
+  await page.getByRole("region", { name: /^Ketersediaan per pelanggan/ }).locator(".avail-list li").first().waitFor();
+  // The strip's five other segments, the map panel and the alerts to act on.
   for (const label of ["Down", "Tak terjangkau", "Peringatan", "Up", "Alert aktif"]) {
     await page.locator(".strip-label", { hasText: label }).waitFor();
   }
@@ -353,10 +357,11 @@ try {
   await page.waitForTimeout(500);
   await shot("11-map");
 
-  // The NOC wall screen: the summary rotates, ?layar=2 pins the map.
+  // The NOC wall screen: the summary rotates, ?layar=2 pins the map and
+  // ?layar=3 the availability (checked with the pages below).
   await page.goto(`${base}/noc`);
   await page.getByRole("heading", { name: "GNC NOC" }).waitFor();
-  await page.getByText("Layar 1 dari 2").waitFor();
+  await page.getByText("Layar 1 dari 3").waitFor();
   await page.locator(".noc-tile", { hasText: "PT Demo Nusantara" }).waitFor();
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {
     await page.setViewportSize({ width, height });
@@ -364,11 +369,11 @@ try {
     await page.screenshot({ path: join(out, `noc-1-${width}x${height}.png`) });
   }
   await page.keyboard.press("ArrowRight");
-  await page.getByText("Layar 2 dari 2").waitFor();
+  await page.getByText("Layar 2 dari 3").waitFor();
   await page.keyboard.press("ArrowLeft");
-  await page.getByText("Layar 1 dari 2").waitFor();
+  await page.getByText("Layar 1 dari 3").waitFor();
   await page.goto(`${base}/noc?layar=2`);
-  await page.getByText("Layar 2 dari 2").waitFor();
+  await page.getByText("Layar 2 dari 3").waitFor();
   await page.locator(".noc-map .map-node", { hasText: "cisco-core-01" }).waitFor();
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {
     await page.setViewportSize({ width, height });
@@ -381,6 +386,9 @@ try {
   const inventory = await (await ctx.request.get(`${base}/api/v1/devices`)).json();
   const cisco = inventory.find((d) => d.hostname === "cisco-core-01");
   if (!cisco) throw new Error("the API lists no cisco-core-01");
+  const customers = await (await ctx.request.get(`${base}/api/v1/tenants`)).json();
+  const [demo, other] = ["demo", "contoh"].map((slug) => customers.find((c) => c.slug === slug));
+  if (!demo || !other) throw new Error("the demo customers are missing; run the dev seed");
   const title = (name) => page.getByRole("heading", { name, level: 1 });
   const PAGES = [
     ["ringkasan", "/", () => page.locator(".map-node", { hasText: "cisco-core-01" })],
@@ -398,6 +406,9 @@ try {
     ["users", "/users", () => page.getByRole("cell", { name: "viewer@contoh.local", exact: true })],
     ["profile", "/profile", () => title("Profil")],
     ["noc", "/noc", () => page.locator(".noc-tile")],
+    ["reports", "/reports", () => page.locator(".report-row", { hasText: "PT Demo Nusantara" }).locator(".daybar-ok")],
+    ["report-demo", `/reports?tab=availability&tenant=${demo.id}`, () => page.locator(".report-bars", { has: page.locator(".daybar-ok") })],
+    ["noc-3", "/noc?layar=3", () => page.locator(".noc-sla li", { hasText: "PT Demo Nusantara" }).locator(".daybar-ok")],
   ];
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {
     await page.setViewportSize({ width, height });
@@ -406,6 +417,11 @@ try {
       await ready().first().waitFor();
       await page.waitForTimeout(1500);
       await page.screenshot({ path: join(out, `page-${name}-${width}x${height}.png`), fullPage: true });
+      if (name === "report-demo") {
+        const report = await page.locator(".report").innerText();
+        const absent = SIMULATED.filter((h) => !report.includes(h));
+        if (absent.length) throw new Error(`the report of PT Demo Nusantara is missing ${absent.join(", ")}`);
+      }
       // The compact map is fitted small; its labels must not shrink with it.
       if (name === "ringkasan" && width === 1366) {
         for (const label of [".map-name", ".map-site text"]) {
@@ -438,6 +454,11 @@ try {
   await vp.getByRole("region", { name: "Peta jaringan", exact: true }).locator(".map-node", { hasText: "cisco-core-01" }).waitFor();
   if ((await vp.locator("main").innerText()).includes("router-cabang-bogor")) throw new Error("the viewer's overview shows another customer's device");
   await vp.screenshot({ path: join(out, "14-viewer-dashboard.png"), fullPage: true });
+  // A viewer reads their own customer's availability; another one does not exist.
+  for (const [id, want] of [[demo.id, 200], [other.id, 404]]) {
+    const got = (await viewer.request.get(`${base}/api/v1/availability/${id}`)).status();
+    if (got !== want) throw new Error(`the viewer got ${got} for the availability of customer ${id}, want ${want}`);
+  }
   if (await vp.getByRole("link", { name: "Poller SNMP" }).count()) throw new Error("a tenant viewer sees Poller SNMP in the menu");
   await vp.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Perangkat", exact: true }).click();
   await vp.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
