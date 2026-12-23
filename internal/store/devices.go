@@ -43,6 +43,15 @@ type Device struct {
 	APICredentialID  *int64          `json:"api_credential_id" db:"api_credential_id"`
 	// APICertSHA256 is the pinned API certificate; only SetAPIPin and ResetAPIPin write it.
 	APICertSHA256 string `json:"api_cert_sha256" db:"api_cert_sha256"`
+	// ParentTenantID is read-only, for masking a parent outside the caller's scope.
+	ParentTenantID *int64 `json:"-" db:"parent_tenant_id"`
+	// ParentOutsideScope is set by the API when it hides ParentID.
+	ParentOutsideScope bool `json:"parent_outside_scope" db:"-"`
+}
+
+// WriteOpts relaxes rules for callers that are allowed to.
+type WriteOpts struct {
+	CrossTenantParent bool // the parent may belong to another tenant
 }
 
 // DeviceFilter narrows Devices.List.
@@ -77,21 +86,39 @@ const deviceCols = `d.id, d.tenant_id, d.hostname, d.ip, d.snmp_credential_id, d
 	d.version, d.serial, d.sys_name, d.sys_descr, d.sys_object_id, d.location, d.status, d.status_reason,
 	d.status_state, d.last_polled_at, d.last_poll_ms, d.uptime_s, d.icmp_rtt_ms, d.icmp_loss, d.disabled, d.tags,
 	d.created_at, t.name AS tenant_name, t.down_after AS tenant_down_after,
-	d.api_credential_id, d.api_cert_sha256`
+	d.api_credential_id, d.api_cert_sha256,
+	(SELECT p.tenant_id FROM devices p WHERE p.id = d.parent_id) AS parent_tenant_id`
 
 const deviceFrom = " FROM devices d JOIN tenants t ON t.id = d.tenant_id "
 
-func (r *Devices) checkRefs(ctx context.Context, d Device) error {
-	if d.ParentID != nil {
-		var ok bool
-		if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE id=$1 AND tenant_id=$2 AND id <> $3)",
-			*d.ParentID, d.TenantID, d.ID).Scan(&ok); err != nil {
-			return err
-		}
-		if !ok {
-			return ErrInvalid
-		}
+// checkParent checks a parent link that is being set on d.
+func (r *Devices) checkParent(ctx context.Context, d Device, opt WriteOpts) error {
+	if d.ParentID == nil {
+		return nil
 	}
+	var ok bool
+	if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM devices WHERE id=$1 AND (tenant_id=$2 OR $3::bool) AND id <> $4)",
+		*d.ParentID, d.TenantID, opt.CrossTenantParent, d.ID).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrInvalid
+	}
+	// UNION ends the walk even on a loop that is already stored.
+	var cycle bool
+	if err := r.pool.QueryRow(ctx, `WITH RECURSIVE up(id, parent_id) AS (
+			SELECT id, parent_id FROM devices WHERE id = $1
+			UNION SELECT d.id, d.parent_id FROM devices d JOIN up ON d.id = up.parent_id)
+		SELECT EXISTS(SELECT 1 FROM up WHERE id = $2)`, *d.ParentID, d.ID).Scan(&cycle); err != nil {
+		return err
+	}
+	if cycle {
+		return ErrParentCycle
+	}
+	return nil
+}
+
+func (r *Devices) checkRefs(ctx context.Context, d Device) error {
 	if d.SNMPCredentialID != nil {
 		var ok bool
 		if err := r.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM snmp_credentials WHERE id=$1 AND tenant_id=$2)",
@@ -116,7 +143,7 @@ func (r *Devices) checkRefs(ctx context.Context, d Device) error {
 }
 
 // Create inserts a device into a tenant inside the scope.
-func (r *Devices) Create(ctx context.Context, sc Scope, d Device) (Device, error) {
+func (r *Devices) Create(ctx context.Context, sc Scope, d Device, opt WriteOpts) (Device, error) {
 	if !sc.Allows(d.TenantID) {
 		return Device{}, ErrNotFound
 	}
@@ -132,6 +159,9 @@ func (r *Devices) Create(ctx context.Context, sc Scope, d Device) (Device, error
 	}
 	if d.SNMPPort == 0 {
 		d.SNMPPort = 161
+	}
+	if err := r.checkParent(ctx, d, opt); err != nil {
+		return Device{}, err
 	}
 	if err := r.checkRefs(ctx, d); err != nil {
 		return Device{}, err
@@ -166,8 +196,9 @@ func (r *Devices) List(ctx context.Context, sc Scope, f DeviceFilter) ([]Device,
 		ORDER BY t.name, d.hostname`, all, ids, f.Status, f.TenantID, q))
 }
 
-// Update changes the editable fields of a device inside the scope.
-func (r *Devices) Update(ctx context.Context, sc Scope, d Device) (Device, error) {
+// Update changes the editable fields of a device inside the scope. A parent
+// that does not change is not checked again.
+func (r *Devices) Update(ctx context.Context, sc Scope, d Device, opt WriteOpts) (Device, error) {
 	cur, err := r.Get(ctx, sc, d.ID)
 	if err != nil {
 		return Device{}, err
@@ -179,6 +210,11 @@ func (r *Devices) Update(ctx context.Context, sc Scope, d Device) (Device, error
 	if d.SNMPPort == 0 {
 		d.SNMPPort = 161
 	}
+	if idChanged(cur.ParentID, d.ParentID) {
+		if err := r.checkParent(ctx, d, opt); err != nil {
+			return Device{}, err
+		}
+	}
 	if err := r.checkRefs(ctx, d); err != nil {
 		return Device{}, err
 	}
@@ -188,6 +224,10 @@ func (r *Devices) Update(ctx context.Context, sc Scope, d Device) (Device, error
 		return Device{}, conflict(err)
 	}
 	return r.Get(ctx, sc, d.ID)
+}
+
+func idChanged(a, b *int64) bool {
+	return (a == nil) != (b == nil) || (a != nil && *a != *b)
 }
 
 // Delete removes a device inside the scope.

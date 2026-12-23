@@ -108,24 +108,24 @@ func TestDeviceAPICredentialSameTenant(t *testing.T) {
 	foreign := apiCred(t, s, b.ID)
 	own := apiCred(t, s, a.ID)
 
-	_, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.1", APICredentialID: &foreign.ID})
+	_, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.1", APICredentialID: &foreign.ID}, store.WriteOpts{})
 	if !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("create with foreign credential: err=%v, want ErrInvalid", err)
 	}
-	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.1", APICredentialID: &own.ID})
+	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.1", APICredentialID: &own.ID}, store.WriteOpts{})
 	if err != nil || d.APICredentialID == nil || *d.APICredentialID != own.ID {
 		t.Fatalf("create with own credential: %+v %v", d, err)
 	}
 	d.APICredentialID = &foreign.ID
-	if _, err := s.Devices.Update(ctx, only(a.ID), d); !errors.Is(err, store.ErrInvalid) {
+	if _, err := s.Devices.Update(ctx, only(a.ID), d, store.WriteOpts{}); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("update with foreign credential: err=%v, want ErrInvalid", err)
 	}
 	d.APICredentialID = nil
-	if d, err = s.Devices.Update(ctx, only(a.ID), d); err != nil || d.APICredentialID != nil {
+	if d, err = s.Devices.Update(ctx, only(a.ID), d, store.WriteOpts{}); err != nil || d.APICredentialID != nil {
 		t.Fatalf("unassign: %+v %v", d, err)
 	}
 	d.APICredentialID = &own.ID
-	if d, err = s.Devices.Update(ctx, only(a.ID), d); err != nil || d.APICredentialID == nil || *d.APICredentialID != own.ID {
+	if d, err = s.Devices.Update(ctx, only(a.ID), d, store.WriteOpts{}); err != nil || d.APICredentialID == nil || *d.APICredentialID != own.ID {
 		t.Fatalf("assign by update: %+v %v", d, err)
 	}
 }
@@ -135,7 +135,7 @@ func TestDeviceAPIPin(t *testing.T) {
 	ctx := context.Background()
 	a, b := twoTenants(t, s)
 	c := apiCred(t, s, a.ID)
-	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.1", APICredentialID: &c.ID})
+	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.1", APICredentialID: &c.ID}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestDeviceAPIPin(t *testing.T) {
 	}
 	in := d
 	in.APICertSHA256 = pinC
-	if _, err := s.Devices.Update(ctx, only(a.ID), in); err != nil {
+	if _, err := s.Devices.Update(ctx, only(a.ID), in, store.WriteOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := pin(); got != pinA {

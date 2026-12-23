@@ -175,7 +175,7 @@ func (r *Runner) Execute(ctx context.Context, job store.DiscoveryJob) error {
 		d, err := r.Store.Devices.Create(ctx, sc, store.Device{
 			TenantID: job.TenantID, Hostname: name, IP: ip, SNMPCredentialID: &credID,
 			SysName: f.SysName, SysDescr: f.SysDescr, SysObjectID: f.SysObjectID,
-		})
+		}, store.WriteOpts{})
 		if err != nil {
 			if !errors.Is(err, store.ErrConflict) { // a concurrent job added it first
 				log.Warn("discovery: create device", "ip", ip, "err", err)

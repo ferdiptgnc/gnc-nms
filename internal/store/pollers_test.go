@@ -108,7 +108,7 @@ func pollerDevice(t *testing.T, s *store.Store) (store.Tenant, store.Tenant, sto
 	t.Helper()
 	ctx := context.Background()
 	a, b := twoTenants(t, s)
-	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "rb-a", IP: "10.0.0.1"})
+	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "rb-a", IP: "10.0.0.1"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

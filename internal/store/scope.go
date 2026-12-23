@@ -7,6 +7,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 )
 
@@ -15,6 +16,9 @@ var ErrNotFound = errors.New("not found")
 
 // ErrInvalid is returned for input that violates a store rule.
 var ErrInvalid = errors.New("invalid input")
+
+// ErrParentCycle is returned when a parent device would close a loop.
+var ErrParentCycle = fmt.Errorf("%w: parent cycle", ErrInvalid)
 
 // ErrConflict is returned when a unique rule is violated (e.g. duplicate device IP in a tenant).
 var ErrConflict = errors.New("conflict")

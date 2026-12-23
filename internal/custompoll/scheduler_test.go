@@ -125,7 +125,7 @@ func (e *env) device(ip string, edit func(d *store.Device)) store.Device {
 	if edit != nil {
 		edit(&d)
 	}
-	out, err := e.st.Devices.Create(context.Background(), store.Scope{All: true}, d)
+	out, err := e.st.Devices.Create(context.Background(), store.Scope{All: true}, d, store.WriteOpts{})
 	if err != nil {
 		e.t.Fatal(err)
 	}

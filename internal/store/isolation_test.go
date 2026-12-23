@@ -39,7 +39,7 @@ func TestDeviceIsolation(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	a, b := twoTenants(t, s)
-	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "core-a", IP: "10.0.0.1"})
+	d, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "core-a", IP: "10.0.0.1"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestDeviceIsolation(t *testing.T) {
 		t.Fatalf("scope all: %v %v", all, err)
 	}
 	// creating a device for tenant B while scoped to A is refused
-	if _, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: b.ID, Hostname: "x", IP: "10.0.0.2"}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: b.ID, Hostname: "x", IP: "10.0.0.2"}, store.WriteOpts{}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("create in foreign tenant: err=%v", err)
 	}
 }
@@ -70,8 +70,8 @@ func TestDeviceParentMustShareTenant(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	a, b := twoTenants(t, s)
-	pb, _ := s.Devices.Create(ctx, only(b.ID), store.Device{TenantID: b.ID, Hostname: "gw-b", IP: "10.9.0.1"})
-	_, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "sw-a", IP: "10.0.0.5", ParentID: &pb.ID})
+	pb, _ := s.Devices.Create(ctx, only(b.ID), store.Device{TenantID: b.ID, Hostname: "gw-b", IP: "10.9.0.1"}, store.WriteOpts{})
+	_, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "sw-a", IP: "10.0.0.5", ParentID: &pb.ID}, store.WriteOpts{})
 	if err == nil {
 		t.Fatal("parent from another tenant must be rejected")
 	}
@@ -109,7 +109,7 @@ func TestPortsUpsertReplaces(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	a, b := twoTenants(t, s)
-	d, _ := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "sw", IP: "10.0.0.3"})
+	d, _ := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "sw", IP: "10.0.0.3"}, store.WriteOpts{})
 	if err := s.Ports.Upsert(ctx, d.TenantID, d.ID, []store.Port{{IfIndex: 1, Name: "ge1"}, {IfIndex: 2, Name: "ge2"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestTenantDeleteCascades(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	a, _ := twoTenants(t, s)
-	_, _ = s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "sw", IP: "10.0.0.3"})
+	_, _ = s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "sw", IP: "10.0.0.3"}, store.WriteOpts{})
 	if err := s.Tenants.Delete(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -147,10 +147,10 @@ func TestDeviceDuplicateIPConflict(t *testing.T) {
 	a, _ := twoTenants(t, s)
 	ctx := context.Background()
 	sc := store.Scope{TenantIDs: []int64{a.ID}}
-	if _, err := s.Devices.Create(ctx, sc, store.Device{TenantID: a.ID, IP: "10.0.0.1"}); err != nil {
+	if _, err := s.Devices.Create(ctx, sc, store.Device{TenantID: a.ID, IP: "10.0.0.1"}, store.WriteOpts{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Devices.Create(ctx, sc, store.Device{TenantID: a.ID, IP: "10.0.0.1"}); !errors.Is(err, store.ErrConflict) {
+	if _, err := s.Devices.Create(ctx, sc, store.Device{TenantID: a.ID, IP: "10.0.0.1"}, store.WriteOpts{}); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate IP: %v, want ErrConflict", err)
 	}
 }
@@ -161,11 +161,11 @@ func TestSaveStatusAdoptsSysNameForUnnamedDevice(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	a, _ := twoTenants(t, s)
-	unnamed, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.1.0.1"})
+	unnamed, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.1.0.1"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	named, _ := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.1.0.2", Hostname: "core-bks"})
+	named, _ := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, IP: "10.1.0.2", Hostname: "core-bks"}, store.WriteOpts{})
 	id := &store.DeviceIdentity{Vendor: "mikrotik", SysName: "rtr-pop1"}
 	for _, d := range []store.Device{unnamed, named} {
 		if err := s.Devices.SaveStatus(ctx, d.ID, store.StatusUpdate{Status: "up", PolledAt: time.Now(), Identity: id}); err != nil {

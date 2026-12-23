@@ -67,6 +67,15 @@ func CanAck(p Principal, tenantID int64) bool {
 	return false
 }
 
+// SessionCookie builds the session cookie for r. A negative maxAge deletes it.
+func SessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name: CookieName, Value: value, Path: "/", HttpOnly: true,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		SameSite: http.SameSiteStrictMode, MaxAge: maxAge,
+	}
+}
+
 // UserLoader loads a user by id.
 type UserLoader interface {
 	ByID(ctx context.Context, id int64) (store.User, error)
@@ -84,8 +93,12 @@ func Require(s *Sessions, users UserLoader) func(http.Handler) http.Handler {
 					uid = id
 				}
 			} else if c, err := r.Cookie(CookieName); err == nil {
-				if u, err := s.Lookup(r.Context(), c.Value); err == nil {
+				if u, renewed, err := s.lookup(r.Context(), c.Value); err == nil {
 					uid = u.ID
+					// The browser keeps its own expiry; renew it too.
+					if renewed {
+						http.SetCookie(w, SessionCookie(r, c.Value, int(SessionTTL.Seconds())))
+					}
 				}
 			}
 			if uid == 0 {

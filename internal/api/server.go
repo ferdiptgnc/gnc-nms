@@ -221,6 +221,8 @@ func (s *Server) storeFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		fail(w, http.StatusNotFound, "tidak ditemukan")
+	case errors.Is(err, store.ErrParentCycle):
+		fail(w, http.StatusBadRequest, "perangkat induk membentuk lingkaran")
 	case errors.Is(err, store.ErrInvalid):
 		fail(w, http.StatusBadRequest, "data tidak valid")
 	case errors.Is(err, store.ErrConflict):

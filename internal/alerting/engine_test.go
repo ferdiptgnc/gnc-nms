@@ -59,7 +59,7 @@ func setup(t *testing.T, rules ...store.Rule) *fixture {
 		t.Fatal(err)
 	}
 	sc := store.Scope{TenantIDs: []int64{ten.ID}}
-	dev, err := st.Devices.Create(ctx, sc, store.Device{TenantID: ten.ID, Hostname: "core-01", IP: "10.0.0.1", Tags: []string{"core"}})
+	dev, err := st.Devices.Create(ctx, sc, store.Device{TenantID: ten.ID, Hostname: "core-01", IP: "10.0.0.1", Tags: []string{"core"}}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

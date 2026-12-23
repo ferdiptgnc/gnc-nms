@@ -68,10 +68,6 @@ func clientIP(r *http.Request) string {
 	return h
 }
 
-func secureRequest(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-}
-
 // dummyHash keeps login timing similar for unknown e-mails.
 var dummyHash, _ = auth.HashPassword("tidak-ada-pengguna")
 
@@ -108,10 +104,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: auth.CookieName, Value: tok, Path: "/", HttpOnly: true, Secure: secureRequest(r),
-		SameSite: http.SameSiteStrictMode, MaxAge: int(auth.SessionTTL.Seconds()),
-	})
+	http.SetCookie(w, auth.SessionCookie(r, tok, int(auth.SessionTTL.Seconds())))
 	writeJSON(w, http.StatusOK, s.meBody(r.Context(), u))
 }
 
@@ -119,8 +112,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(auth.CookieName); err == nil {
 		_ = s.Sessions.Delete(r.Context(), c.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Value: "", Path: "/", HttpOnly: true, Secure: secureRequest(r),
-		SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, auth.SessionCookie(r, "", -1))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

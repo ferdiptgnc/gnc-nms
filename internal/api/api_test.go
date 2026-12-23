@@ -109,7 +109,7 @@ func ptr(v int64) *int64 { return &v }
 
 func (e *env) device(tenant int64, ip string) store.Device {
 	e.t.Helper()
-	d, err := e.st.Devices.Create(context.Background(), store.Scope{All: true}, store.Device{TenantID: tenant, Hostname: "dev-" + ip, IP: ip})
+	d, err := e.st.Devices.Create(context.Background(), store.Scope{All: true}, store.Device{TenantID: tenant, Hostname: "dev-" + ip, IP: ip}, store.WriteOpts{})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -579,5 +579,84 @@ func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 	}
 	if code, _ := e.do(other, "GET", "/api/v1/me", nil); code != 200 {
 		t.Fatalf("name change must not end sessions, got %d", code)
+	}
+}
+
+func TestParentMasking(t *testing.T) {
+	e := newEnv(t)
+	_, root := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	_, admA := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+	d := e.device(e.tA.ID, "10.1.0.1")
+	other := e.device(e.tA.ID, "10.1.0.2")
+	core := e.device(e.tB.ID, "10.2.0.1")
+	core2 := e.device(e.tB.ID, "10.2.0.2")
+	path := fmt.Sprintf("/api/v1/devices/%d", d.ID)
+
+	get := func(c *http.Client) store.Device {
+		t.Helper()
+		code, body := e.do(c, "GET", path, nil)
+		var out store.Device
+		if err := json.Unmarshal(body, &out); code != 200 || err != nil {
+			t.Fatalf("get: %d %s", code, body)
+		}
+		return out
+	}
+	hidden := func(what string, code int, body []byte) {
+		t.Helper()
+		if code/100 != 2 || !strings.Contains(string(body), `"parent_id":null`) || !strings.Contains(string(body), `"parent_outside_scope":true`) {
+			t.Fatalf("%s: %d %s", what, code, body)
+		}
+	}
+	stored := func() {
+		t.Helper()
+		if got := get(root); got.ParentID == nil || *got.ParentID != core.ID || got.ParentOutsideScope {
+			t.Fatalf("stored parent: %+v", got)
+		}
+	}
+
+	if code, body := e.do(root, "PATCH", path, map[string]any{"parent_id": core.ID}); code != 200 {
+		t.Fatalf("staff sets parent: %d %s", code, body)
+	}
+	stored()
+	for _, c := range []*http.Client{va, admA} {
+		code, body := e.do(c, "GET", path, nil)
+		hidden("get", code, body)
+		code, body = e.do(c, "GET", "/api/v1/devices?q=10.1.0.1", nil)
+		hidden("list", code, body)
+	}
+
+	// keeping it: explicit null, or the field left out
+	for _, in := range []map[string]any{{"parent_id": nil, "location": "rack 1"}, {"location": "rack 2"}} {
+		code, body := e.do(admA, "PATCH", path, in)
+		hidden("patch", code, body)
+		stored()
+	}
+
+	// replacing it is refused, with another tenant's device or an own one
+	for _, id := range []int64{core2.ID, other.ID, core.ID} {
+		code, body := e.do(admA, "PATCH", path, map[string]any{"parent_id": id})
+		if code != 400 || !strings.Contains(string(body), "Perangkat induk dipasang oleh tim GNC dan tidak bisa diganti") {
+			t.Fatalf("replace with %d: %d %s", id, code, body)
+		}
+		stored()
+	}
+
+	// a tenant_admin cannot pick another tenant's device, on create or update
+	if code, body := e.do(admA, "PATCH", fmt.Sprintf("/api/v1/devices/%d", other.ID), map[string]any{"parent_id": core.ID}); code != 400 {
+		t.Fatalf("tenant cross-tenant update: %d %s", code, body)
+	}
+	if code, body := e.do(admA, "POST", "/api/v1/devices", map[string]any{"ip": "10.1.0.3", "parent_id": core.ID}); code != 400 {
+		t.Fatalf("tenant cross-tenant create: %d %s", code, body)
+	}
+	if code, body := e.do(root, "POST", "/api/v1/devices", map[string]any{"tenant_id": e.tA.ID, "ip": "10.1.0.4", "parent_id": core.ID}); code != 201 ||
+		!strings.Contains(string(body), fmt.Sprintf(`"parent_id":%d`, core.ID)) {
+		t.Fatalf("staff cross-tenant create: %d %s", code, body)
+	}
+
+	// a cycle gets its own message
+	code, body := e.do(root, "PATCH", fmt.Sprintf("/api/v1/devices/%d", core.ID), map[string]any{"parent_id": d.ID})
+	if code != 400 || !strings.Contains(string(body), "perangkat induk membentuk lingkaran") {
+		t.Fatalf("cycle: %d %s", code, body)
 	}
 }

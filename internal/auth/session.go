@@ -13,7 +13,7 @@ import (
 	"gncnms/internal/store"
 )
 
-// SessionTTL is how long a login lasts.
+// SessionTTL is how long a session lasts after its last use.
 const SessionTTL = 7 * 24 * time.Hour
 
 // ErrNoSession is returned for unknown, expired or deleted tokens.
@@ -50,14 +50,25 @@ func (s *Sessions) Create(ctx context.Context, userID int64) (string, error) {
 	return tok, err
 }
 
-// Lookup returns the user id of a valid session.
+// Lookup returns the user id of a valid session and slides its expiry.
 func (s *Sessions) Lookup(ctx context.Context, tok string) (store.User, error) {
+	u, _, err := s.lookup(ctx, tok)
+	return u, err
+}
+
+// lookup is Lookup that also reports whether the expiry was renewed, which
+// happens at most once per hour.
+func (s *Sessions) lookup(ctx context.Context, tok string) (store.User, bool, error) {
+	h := hashToken(tok)
 	var id int64
-	err := s.pool.QueryRow(ctx, "SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at > now()", hashToken(tok)).Scan(&id)
+	err := s.pool.QueryRow(ctx, "SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at > now()", h).Scan(&id)
 	if err != nil {
-		return store.User{}, ErrNoSession
+		return store.User{}, false, ErrNoSession
 	}
-	return store.User{ID: id}, nil
+	// A failed renewal must not end a session that is still valid.
+	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET expires_at = now() + make_interval(secs => $2)
+		WHERE token_hash=$1 AND expires_at < now() + make_interval(secs => $2) - interval '1 hour'`, h, SessionTTL.Seconds())
+	return store.User{ID: id}, err == nil && tag.RowsAffected() > 0, nil
 }
 
 // Delete ends a session.

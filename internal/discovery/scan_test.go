@@ -107,7 +107,7 @@ func TestDiscoveryDedup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Devices.Create(ctx, sc, store.Device{TenantID: ten.ID, Hostname: "existing", IP: "10.9.0.5"}); err != nil {
+	if _, err := st.Devices.Create(ctx, sc, store.Device{TenantID: ten.ID, Hostname: "existing", IP: "10.9.0.5"}, store.WriteOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	job, err := st.Discovery.Create(ctx, sc, store.DiscoveryJob{TenantID: ten.ID, CIDR: "10.9.0.0/29", CredentialIDs: []int64{cred.ID}})

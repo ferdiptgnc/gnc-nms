@@ -105,7 +105,7 @@ func TestSchedulerConcurrency(t *testing.T) {
 	ten, _ := st.Tenants.Create(ctx, store.Tenant{Name: "T", Slug: "t"})
 	for i := 0; i < 100; i++ {
 		ip := fmt.Sprintf("10.1.%d.%d", i/250, i%250+1)
-		if _, err := st.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: ten.ID, IP: ip}); err != nil {
+		if _, err := st.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: ten.ID, IP: ip}, store.WriteOpts{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestSchedulerPersists(t *testing.T) {
 	ctx := context.Background()
 	ten, _ := st.Tenants.Create(ctx, store.Tenant{Name: "T", Slug: "t"})
 	cred, _ := st.Credentials.Create(ctx, store.Scope{All: true}, store.Credential{TenantID: ten.ID, Name: "c", Auth: snmpx.Auth{Version: "2c", Community: "public"}})
-	d, _ := st.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: ten.ID, IP: "10.0.0.1", SNMPCredentialID: &cred.ID})
+	d, _ := st.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: ten.ID, IP: "10.0.0.1", SNMPCredentialID: &cred.ID}, store.WriteOpts{})
 	w := &memWriter{}
 	var got []Outcome
 	s := NewScheduler(Deps{Store: st, Writer: w, Dial: fakeDial(ciscoAgent()), Ping: fakePing{rtt: 2}}, time.Minute, 4)

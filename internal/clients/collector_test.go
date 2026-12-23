@@ -112,7 +112,7 @@ func (e *env) credential(t *testing.T, name, mode string) store.APICredential {
 func (e *env) device(t *testing.T, ip string, cred *int64, st string, disabled bool) store.Device {
 	t.Helper()
 	ctx := context.Background()
-	d, err := e.st.Devices.Create(ctx, e.scope(), store.Device{TenantID: e.tenant.ID, IP: ip, APICredentialID: cred, Disabled: disabled})
+	d, err := e.st.Devices.Create(ctx, e.scope(), store.Device{TenantID: e.tenant.ID, IP: ip, APICredentialID: cred, Disabled: disabled}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestCollectUsesCurrentDeviceRecord(t *testing.T) {
 	other := e.credential(t, "baru", store.TLSPinned)
 	d := old
 	d.IP, d.APICredentialID = "10.0.0.9", &other.ID
-	if _, err := e.st.Devices.Update(ctx, e.scope(), d); err != nil {
+	if _, err := e.st.Devices.Update(ctx, e.scope(), d, store.WriteOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	pin := strings.Repeat("b", 64)
@@ -341,7 +341,7 @@ func TestCollectSkipsDeviceNoLongerEligible(t *testing.T) {
 	disabled := e.device(t, "10.0.0.4", &e.cred.ID, status.Up, false)
 	d := disabled
 	d.Disabled = true
-	if _, err := e.st.Devices.Update(ctx, e.scope(), d); err != nil {
+	if _, err := e.st.Devices.Update(ctx, e.scope(), d, store.WriteOpts{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, old := range []store.Device{gone, down, disabled} {
@@ -595,7 +595,7 @@ func TestPassEligibleIsReadAfterThePass(t *testing.T) {
 	e.onDial = func() {
 		d := late
 		d.APICredentialID = &e.cred.ID
-		if _, err := e.st.Devices.Update(context.Background(), e.scope(), d); err != nil {
+		if _, err := e.st.Devices.Update(context.Background(), e.scope(), d, store.WriteOpts{}); err != nil {
 			t.Error(err)
 		}
 	}

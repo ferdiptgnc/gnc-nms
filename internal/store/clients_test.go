@@ -51,7 +51,7 @@ func clientDevice(t *testing.T) (*store.Store, store.Device) {
 	t.Helper()
 	s := newStore(t)
 	a, _ := twoTenants(t, s)
-	d, err := s.Devices.Create(context.Background(), only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.254"})
+	d, err := s.Devices.Create(context.Background(), only(a.ID), store.Device{TenantID: a.ID, IP: "10.0.0.254"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,11 +166,11 @@ func TestClientSearchTenantIsolation(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	a, b := twoTenants(t, s)
-	da, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "gw-a", IP: "10.0.0.254"})
+	da, err := s.Devices.Create(ctx, only(a.ID), store.Device{TenantID: a.ID, Hostname: "gw-a", IP: "10.0.0.254"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := s.Devices.Create(ctx, only(b.ID), store.Device{TenantID: b.ID, IP: "10.0.0.253"})
+	db, err := s.Devices.Create(ctx, only(b.ID), store.Device{TenantID: b.ID, IP: "10.0.0.253"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestClientSearchWildcardsLiteral(t *testing.T) {
 
 func TestClientSearchFilters(t *testing.T) {
 	s, d := clientDevice(t)
-	d2, err := s.Devices.Create(context.Background(), only(d.TenantID), store.Device{TenantID: d.TenantID, IP: "10.0.0.253"})
+	d2, err := s.Devices.Create(context.Background(), only(d.TenantID), store.Device{TenantID: d.TenantID, IP: "10.0.0.253"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestClientsPurge(t *testing.T) {
 func TestClientPoolsReplace(t *testing.T) {
 	s, d := clientDevice(t)
 	ctx := context.Background()
-	other, err := s.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: d.TenantID, IP: "10.0.0.253"})
+	other, err := s.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: d.TenantID, IP: "10.0.0.253"}, store.WriteOpts{})
 	if err != nil {
 		t.Fatal(err)
 	}

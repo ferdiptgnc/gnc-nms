@@ -149,7 +149,7 @@ func (e *env) pinnedDevice() store.Device {
 	ctx := context.Background()
 	d := e.device(e.tA.ID, "10.1.0.1")
 	d.APICredentialID = ptr(e.apiCred(e.tA.ID, "a").ID)
-	if _, err := e.st.Devices.Update(ctx, store.Scope{All: true}, d); err != nil {
+	if _, err := e.st.Devices.Update(ctx, store.Scope{All: true}, d, store.WriteOpts{}); err != nil {
 		e.t.Fatal(err)
 	}
 	if err := e.st.Devices.SetAPIPin(ctx, d.ID, strings.Repeat("a", 64)); err != nil {

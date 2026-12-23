@@ -21,7 +21,28 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	for i := range ds {
+		maskParent(principal(r), &ds[i])
+	}
 	writeJSON(w, http.StatusOK, nonNil(ds))
+}
+
+// parentHidden reports whether d's parent belongs to a tenant outside p's scope.
+func parentHidden(p auth.Principal, d store.Device) bool {
+	return d.ParentTenantID != nil && !p.Scope.Allows(*d.ParentTenantID)
+}
+
+// maskParent hides a parent the caller may not see. Every device that leaves
+// the API goes through it.
+func maskParent(p auth.Principal, d *store.Device) {
+	d.ParentOutsideScope = parentHidden(p, *d)
+	if d.ParentOutsideScope {
+		d.ParentID = nil
+	}
+}
+
+func writeOpts(p auth.Principal) store.WriteOpts {
+	return store.WriteOpts{CrossTenantParent: p.User.Role == auth.RolePlatformAdmin}
 }
 
 // validDevice normalises and checks user-editable device fields.
@@ -70,7 +91,7 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 	if !validDevice(w, &d) {
 		return
 	}
-	out, err := s.Store.Devices.Create(r.Context(), p.Scope, d)
+	out, err := s.Store.Devices.Create(r.Context(), p.Scope, d, writeOpts(p))
 	if err != nil {
 		s.storeFail(w, err)
 		return
@@ -80,6 +101,7 @@ func (s *Server) createDevice(w http.ResponseWriter, r *http.Request) {
 		go func() { _ = s.PollNow(context.Background(), out.ID) }()
 	}
 	s.collect(out)
+	maskParent(p, &out)
 	writeJSON(w, http.StatusCreated, out)
 }
 
@@ -99,6 +121,7 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) (store.Device, b
 
 func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) {
 	if d, ok := s.device(w, r); ok {
+		maskParent(principal(r), &d)
 		writeJSON(w, http.StatusOK, d)
 	}
 }
@@ -116,14 +139,30 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 	// decode writes through in's pointers, which cur shares.
 	oldIP, oldCred := cur.IP, idOf(cur.APICredentialID)
 	in := cur
+	// A hidden parent was set by staff: the caller may only leave it out or
+	// send null, and both keep it.
+	hidden := parentHidden(p, cur)
+	if hidden {
+		in.ParentID = nil
+	} else if cur.ParentID != nil {
+		id := *cur.ParentID
+		in.ParentID = &id
+	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if hidden {
+		if in.ParentID != nil {
+			fail(w, http.StatusBadRequest, "Perangkat induk dipasang oleh tim GNC dan tidak bisa diganti")
+			return
+		}
+		in.ParentID = cur.ParentID
 	}
 	in.ID, in.TenantID = cur.ID, cur.TenantID
 	if !validDevice(w, &in) {
 		return
 	}
-	out, err := s.Store.Devices.Update(r.Context(), p.Scope, in)
+	out, err := s.Store.Devices.Update(r.Context(), p.Scope, in, writeOpts(p))
 	if err != nil {
 		s.storeFail(w, err)
 		return
@@ -134,6 +173,7 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 	if out.IP != oldIP || idOf(out.APICredentialID) != oldCred {
 		s.collect(out)
 	}
+	maskParent(p, &out)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -175,6 +215,7 @@ func (s *Server) resetAPIPin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.collect(out)
+	maskParent(p, &out)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -221,6 +262,7 @@ func (s *Server) pollDevice(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	maskParent(p, &out)
 	writeJSON(w, http.StatusOK, out)
 }
 
