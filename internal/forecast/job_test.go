@@ -462,3 +462,72 @@ func TestJobTiedItemsKeepTheirOrder(t *testing.T) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 }
+
+// Today's maximum so far is often a night value: it counts only once it reaches
+// the last complete day's peak (of the busier direction, for a port).
+func TestJobTodayCountsOnceItReachesTheLastPeak(t *testing.T) {
+	last := rising(1)[28]
+	for _, c := range []struct {
+		name    string
+		in, out float64 // today so far, % of speed
+		lastGap bool    // yesterday has no data
+		want    float64 // slot 29; NaN when today is left out
+	}{
+		{name: "night value", in: 10, out: 5, want: math.NaN()},
+		{name: "just below", in: last - 0.1, out: 5, want: math.NaN()},
+		{name: "equal", in: last, out: 5, want: last},
+		{name: "above", in: 75, out: 5, want: 75},
+		{name: "other direction above", in: 10, out: 75, want: 75},
+		{name: "below the day before a gap", in: 10, out: 5, lastGap: true, want: math.NaN()},
+		{name: "above the day before a gap", in: 69, out: 5, lastGap: true, want: 69},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			d := e.device(e.a.ID, "10.0.0.1", false)
+			e.ports(d, up(1, 100e6))
+			in, out := rising(1e6), rising(0.5e6)
+			in[29], out[29] = c.in*1e6, c.out*1e6
+			current := last
+			if c.lastGap {
+				in[28], out[28] = math.NaN(), math.NaN()
+				current = rising(1)[27]
+			}
+			if !math.IsNaN(c.want) {
+				current = c.want
+			}
+			e.portSeries(d, 1, in, out)
+			e.run()
+			got := e.list()
+			if len(got) != 1 {
+				t.Fatalf("items %+v", got)
+			}
+			f := got[0]
+			if len(f.Points) != 30 || math.IsNaN(f.Points[29]) != math.IsNaN(c.want) || math.Abs(f.Points[29]-c.want) > 1e-9 {
+				t.Fatalf("today %v, want %v", f.Points, c.want)
+			}
+			if math.Abs(f.Current-current) > 1e-9 {
+				t.Fatalf("current %v, want %v", f.Current, current)
+			}
+		})
+	}
+}
+
+// The same rule holds for pools and memory.
+func TestJobLowTodayKeepsPoolAndMemory(t *testing.T) {
+	e := newEnv(t)
+	d := e.device(e.a.ID, "10.0.0.1", false)
+	ys := rising(1)
+	ys[29] = 10
+	e.vm.add(e.a.ID, "gnc_dhcp_pool_used_percent", ys, "device", id(d), "pool", "tamu")
+	e.vm.add(e.a.ID, "gnc_mem_used_percent", ys, "device", id(d))
+	e.run()
+	got := e.list()
+	if len(got) != 2 {
+		t.Fatalf("items %+v", got)
+	}
+	for _, f := range got {
+		if !math.IsNaN(f.Points[29]) || math.Abs(f.Current-rising(1)[28]) > 1e-9 {
+			t.Fatalf("%s: current %v, points %v", f.Kind, f.Current, f.Points)
+		}
+	}
+}

@@ -183,6 +183,20 @@ func (j *Job) daily(ctx context.Context, w window, expr, sel, sub string) (map[s
 	return out, nil
 }
 
+// dropLowToday leaves today out until it reaches the last complete day with
+// data. Traffic and leases follow the clock, so a maximum taken early in the
+// day would bend the trend down and read as the current value.
+func dropLowToday(ys []float64) {
+	for i := len(ys) - 2; i >= 0; i-- {
+		if !math.IsNaN(ys[i]) {
+			if ys[len(ys)-1] < ys[i] {
+				ys[len(ys)-1] = math.NaN()
+			}
+			return
+		}
+	}
+}
+
 // gaps returns 30 days without data.
 func gaps() []float64 {
 	ys := make([]float64, slots)
@@ -231,6 +245,7 @@ func (j *Job) tenant(ctx context.Context, w window, tenantID int64, devices map[
 	var items []store.Forecast
 	add := func(d store.Device, kind, subject string, ys []float64, threshold float64) {
 		// ys always has all 30 slots: Crossing takes the last one for today.
+		dropLowToday(ys)
 		f, ok := LinearFit(ys)
 		if !ok {
 			return
