@@ -30,7 +30,15 @@ export interface Alert {
   id: number; tenant_id: number; rule_id: number | null; device_id: number | null; port_id: number | null;
   subject: string; state: "firing" | "acknowledged" | "resolved"; severity: Severity; title: string; details: string;
   started_at: string; acked_at: string | null; resolved_at: string | null; device_name: string | null;
-  tenant_name: string; acked_by_email: string | null;
+  tenant_name: string; acked_by_email: string | null; acked_by_name: string | null;
+  /** Open device_down alerts: unreachable devices behind the down one, and how many of them the caller may not see. */
+  held_devices: { id: number; hostname: string }[]; held_hidden: number;
+}
+/** GET /search: at most 8 per group; tenants are filled for GNC staff only. */
+export interface SearchResult {
+  devices: { id: number; hostname: string; ip: string; status: Status; tenant_name: string; location: string }[];
+  clients: { id: number; device_id: number; mac: string; ip: string; name: string; device_name: string }[];
+  tenants: { id: number; name: string }[];
 }
 export type Severity = "info" | "warning" | "critical";
 export interface RuleParams {

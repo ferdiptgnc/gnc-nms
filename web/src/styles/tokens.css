@@ -14,7 +14,9 @@
   --r-ctl: 8px;
   --r-panel: 10px;
   --pad-page: 32px;
-  --rail-w: 216px;
+  --rail-w: 240px;
+  --rail-w-icons: 64px;
+  --topbar-h: 60px;
   --ease: 120ms ease-out;
   --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
   --focus-rack: 0 0 0 2px var(--rack), 0 0 0 4px var(--rackInk);

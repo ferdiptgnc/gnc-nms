@@ -77,6 +77,13 @@ try {
   await page.locator(".rack .port").first().waitFor();
   await page.waitForTimeout(800);
   await shot("02-dashboard");
+  // The shell at the two widths the design is checked at.
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(out, `shell-${width}x${height}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.getByRole("link", { name: "Perangkat", exact: true }).click();
   await page.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
@@ -140,7 +147,11 @@ try {
   await shot("06b-pollers");
 
   // The seed switched on the ready-made rule for the weak SFP of the demo tenant.
-  await page.locator(".tenant-pick select").selectOption({ label: "PT Demo Nusantara" });
+  const pickCustomer = async (name) => {
+    await page.getByRole("button", { name: /^Pelanggan: / }).click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await pickCustomer("PT Demo Nusantara");
   await page.getByRole("link", { name: "Aturan alert" }).click();
   await page.getByRole("heading", { name: "Aturan alert", level: 1 }).waitFor();
   const ready = page.locator(".ru-templates");
@@ -150,7 +161,7 @@ try {
   if (!(await weak.isChecked())) throw new Error("the ready-made rule Sinyal SFP lemah is not switched on");
   await page.waitForTimeout(300);
   await shot("06c-rules");
-  await page.locator(".tenant-pick select").selectOption({ value: "0" });
+  await pickCustomer("Semua pelanggan");
 
   // The seed gave the simulated MikroTik the fake router's API credential.
   await page.getByRole("link", { name: "Kredensial", exact: true }).click();
@@ -192,6 +203,24 @@ try {
   await page.getByRole("link", { name: /^Alert( \d+)?$/ }).click();
   await page.getByRole("heading", { name: "Alert", level: 1 }).waitFor();
   await waitReloading(page.getByRole("link", { name: /Pool DHCP penuh/ }), "the open Pool DHCP penuh alert");
+
+  // Ctrl K reaches the global search from any page; Enter opens a result.
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("mikrotik-edge");
+  await page.getByRole("option", { name: /mikrotik-edge-01/ }).first().waitFor();
+  await shot("09-global-search");
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+  // A client result opens the client search already filled in and run.
+  await page.keyboard.press("/");
+  await page.keyboard.type("laptop-keuangan");
+  await page.getByRole("option", { name: /laptop-keuangan/ }).first().click();
+  await rowWith("laptop-keuangan").first().waitFor();
+
+  await page.getByRole("button", { name: /^Alert terbaru/ }).click();
+  await page.getByRole("dialog", { name: "Alert terbaru" }).getByRole("link", { name: /Pool DHCP penuh/ }).waitFor();
+  await shot("10-bell");
+  await page.keyboard.press("Escape");
 
   // A customer viewer sees poller results but no poller admin or SNMP walk.
   const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "id-ID" });

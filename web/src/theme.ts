@@ -2,6 +2,7 @@
 // the product name and accent when GNC supplies its official identity;
 // nothing else in the UI hard-codes them.
 export const productName = "GNC NMS";
+export const productTagline = "Network monitoring";
 
 export const colors = {
   page: "#F3F5F8",
@@ -15,6 +16,10 @@ export const colors = {
   ink2: "#344054",
   muted: "#5E6B7D",
   nav: "#0B2545", // navigation rail (GNC navy)
+  navOn: "#173A63", // the current page on the rail
+  navInk: "#D5DEEA",
+  navMuted: "#8FA2BF",
+  navAccent: "#2CC5B5", // icon of the current page
   accent: "#0B7A72", // primary actions, focus (GNC teal)
   accentInk: "#0B7A72", // link text
   accentHover: "#09655F",

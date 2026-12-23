@@ -18,7 +18,7 @@ import "./styles/print.css";
 import { applyTheme } from "./theme";
 import { I18nProvider, useI18n } from "./i18n";
 import { SessionProvider, useSession } from "./session";
-import { api, qs, type Dashboard as Dash } from "./api";
+import { api, qs, type Alert } from "./api";
 import { useLive } from "./live";
 import { Empty, ToastProvider, Loading } from "./components/ui";
 import { Layout } from "./components/Layout";
@@ -39,15 +39,16 @@ import { Pollers } from "./pages/Pollers";
 
 applyTheme();
 
-function useOpenAlerts(): number {
+/** Alerts nobody has acknowledged yet, for the rail badge and the bell. */
+function useUnackedAlerts(): number {
   const { me, scope } = useSession();
   const [n, setN] = useState(0);
   const key = JSON.stringify(scope);
   const load = () => {
     if (!me) return;
     api
-      .get<Dash>(`/dashboard${qs(scope)}`)
-      .then((d) => setN(Object.values(d.alerts).reduce((a, b) => a + b, 0)))
+      .get<Alert[]>(`/alerts${qs({ ...scope, state: "firing", limit: 1000 })}`)
+      .then((a) => setN(a.length))
       .catch(() => {});
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -59,7 +60,7 @@ function useOpenAlerts(): number {
 function App() {
   const { me, loading } = useSession();
   const { t } = useI18n();
-  const openAlerts = useOpenAlerts();
+  const openAlerts = useUnackedAlerts();
   useEffect(() => {
     document.documentElement.lang = me?.user.locale === "en" ? "en" : "id";
   }, [me]);

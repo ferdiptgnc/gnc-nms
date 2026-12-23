@@ -111,6 +111,10 @@ pelanggan dulu untuk menyimpan."). Every string exists in `i18n/id.ts`
 Pages use the full width with 32px padding. Forms are a two-column grid
 inside a panel.
 
+The rail is 240px (64px as icons), the top bar 60px on white. On the rail:
+current page `#173A63` with its icon in `#2CC5B5`, text `#D5DEEA`, group
+names `#8FA2BF`. Ctrl K or `/` focuses the global search.
+
 | Width | Shell |
 |---|---|
 | 1280px and up | Full |

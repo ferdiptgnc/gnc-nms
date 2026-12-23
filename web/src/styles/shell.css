@@ -1,8 +1,520 @@
-/* Application frame. The rail and top bar still come from styles.css. */
+/* Application frame: the navy rail, the top bar and the page. */
+.shell {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  min-height: 100%;
+}
+.shell.rail-collapsed {
+  grid-template-columns: var(--rail-w-icons) minmax(0, 1fr);
+}
+
+/* ---------- rail ---------- */
+
+/* A grid column, so the navy runs the full height of the page however long it
+   is; its contents are sticky so the menu stays in view. */
+.rail {
+  background: var(--nav);
+  color: var(--navInk);
+  min-width: 0;
+  z-index: 30;
+}
+.rail-inner {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 17px 20px;
+}
+.rail-logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-ctl);
+  background: var(--accent);
+  color: #fff;
+}
+.rail-name {
+  display: grid;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.rail-name strong {
+  color: #fff;
+  font-size: var(--t-16);
+}
+.rail-name span {
+  color: var(--navMuted);
+  font-size: var(--t-12);
+}
+.rail nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 12px 12px;
+}
+.nav-group + .nav-group {
+  margin-top: 18px;
+}
+.nav-title {
+  padding: 0 10px 6px;
+  font-size: var(--t-12);
+  color: var(--navMuted);
+}
+.rail .tip-anchor {
+  display: flex;
+}
+.nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
+  color: var(--navInk);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-link:hover {
+  background: color-mix(in srgb, var(--navOn) 60%, transparent);
+  color: #fff;
+  text-decoration: none;
+}
+.nav-link.on {
+  background: var(--navOn);
+  color: #fff;
+  font-weight: 600;
+}
+.nav-link.on .tabler-icon {
+  color: var(--navAccent);
+}
+.rail :focus-visible {
+  box-shadow: inset 0 0 0 2px var(--navAccent);
+}
+.nav-label {
+  flex: 1;
+  white-space: nowrap;
+}
+.rail-foot {
+  margin: 0 12px;
+  padding: 8px 0 12px;
+  border-top: 1px solid var(--navOn);
+}
+.rail-foot .nav-link {
+  color: var(--navMuted);
+  font-size: var(--t-13);
+}
+
+/* Icons only. Labels stay in the page for screen readers. */
+.rail-collapsed .rail-name,
+.rail-collapsed .nav-label,
+.rail-collapsed .nav-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rail-collapsed .nav-group + .nav-group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--navOn);
+}
+.rail-collapsed .rail nav {
+  padding-inline: 10px;
+}
+.rail-collapsed .rail-foot {
+  margin-inline: 10px;
+}
+.rail-collapsed .nav-link {
+  position: relative;
+  justify-content: center;
+  padding: 0;
+}
+.rail-collapsed .nav-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+/* ---------- top bar ---------- */
+
+.main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--topbar-h);
+  padding: 0 var(--pad-page);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.menu-btn {
+  display: none;
+}
+.topbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.gsearch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 460px;
+  min-width: 0;
+  color: var(--muted);
+}
+.gsearch > .tabler-icon {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+.gsearch input {
+  width: 100%;
+  height: 38px;
+  padding: 0 62px 0 36px;
+  border: 1px solid var(--lineStrong);
+  border-radius: var(--r-ctl);
+  background: var(--sunken);
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.gsearch input::-webkit-search-cancel-button {
+  display: none;
+}
+.gsearch input:focus-visible {
+  background: var(--surface);
+}
+.gsearch kbd {
+  position: absolute;
+  right: 10px;
+  padding: 1px 6px;
+  border: 1px solid var(--lineStrong);
+  border-radius: var(--r-tag);
+  background: var(--surface);
+  font: inherit;
+  font-size: var(--t-12);
+  pointer-events: none;
+}
+.gsearch-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max(100%, min(520px, calc(100vw - 32px)));
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+}
+.gsearch-pop .option:hover {
+  text-decoration: none;
+}
+.gsearch-lead {
+  display: inline-flex;
+  justify-content: center;
+  width: 16px;
+  color: var(--muted);
+}
+.gsearch-meta {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  color: var(--muted);
+  font-size: var(--t-12);
+}
+
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-13);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.customer {
+  width: 220px;
+  min-width: 0;
+}
+.customer .option > .tabler-icon:first-child {
+  color: var(--muted);
+}
+.customer-fixed {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: auto;
+  max-width: 260px;
+  font-weight: 600;
+}
+.customer-fixed span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bell-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--lineStrong);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  color: var(--ink2);
+  cursor: pointer;
+}
+.bell-btn:hover {
+  background: var(--sunken);
+}
+.bell-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+.bell-panel {
+  width: min(400px, calc(100vw - 16px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+}
+.bell-panel header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.bell-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bell-list li + li {
+  border-top: 1px solid var(--lineSoft);
+}
+.bell-item {
+  display: grid;
+  gap: 2px;
+  padding: 10px 16px;
+  color: var(--ink);
+}
+.bell-item:hover {
+  background: var(--sunken);
+  text-decoration: none;
+}
+.bell-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.bell-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 500;
+}
+.bell-title > :nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bell-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: var(--t-12);
+}
+.bell-empty {
+  padding: 16px;
+  color: var(--muted);
+}
+
+.user-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 16px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  font-size: var(--t-12);
+  font-weight: 700;
+}
+.user-text {
+  display: grid;
+  max-width: 180px;
+  line-height: 1.3;
+}
+.user-name,
+.user-role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-name {
+  font-weight: 500;
+}
+.user-role {
+  color: var(--muted);
+  font-size: var(--t-12);
+}
+
+/* ---------- page ---------- */
+
 .content {
+  width: 100%;
+  max-width: none;
   padding: 24px var(--pad-page) 48px;
 }
+.scrim {
+  display: none;
+}
+
+/* The top bar runs out of room before the rail does. */
+@media (max-width: 1023px) {
+  .user-text,
+  .live-text,
+  .gsearch kbd {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .gsearch input {
+    padding-right: 10px;
+  }
+}
+
+/* On a phone the rail leaves the grid and slides in over the page. */
 @media (max-width: 767px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rail {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--rail-w);
+    transform: translateX(-100%);
+    /* Hidden, so a closed drawer is not in the tab order. */
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0.2s;
+  }
+  .rail-inner {
+    position: static;
+    height: 100%;
+  }
+  .nav-open .rail {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.2s ease;
+  }
+  .nav-open .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    border: 0;
+    background: rgba(16, 24, 40, 0.5);
+  }
+  .menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* Two rows: the controls, then search and customer. */
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .topbar-right {
+    display: contents;
+  }
+  .live {
+    margin-left: auto;
+    order: 1;
+  }
+  .bell {
+    order: 2;
+  }
+  .topbar .tip-anchor:has(.bell-btn) {
+    display: flex;
+  }
+  .user-btn {
+    order: 3;
+    padding-left: 8px;
+  }
+  .gsearch {
+    order: 4;
+    flex: 1 1 55%;
+  }
+  .customer {
+    order: 5;
+    width: 40%;
+  }
   .content {
     padding: 20px 16px;
   }

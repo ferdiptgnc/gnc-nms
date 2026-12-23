@@ -1,7 +1,8 @@
 // Cari klien: find a customer device across every router in view. Searches by
 // GNC staff are audited, so a request is sent only when the form is submitted
 // (or the user asks to retry it), never while typing.
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { api, type ClientSearch, type ClientSource } from "../api";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
@@ -14,7 +15,7 @@ type Search = { path: string; tenant: number | undefined; data?: ClientSearch; e
 
 export function Clients() {
   const { t } = useI18n();
-  const { scope, isStaff } = useSession();
+  const { scope, isStaff, setTenant } = useSession();
   const [q, setQ] = useState("");
   const [source, setSource] = useState<ClientSource | "">("");
   const [showGone, setShowGone] = useState(false);
@@ -32,6 +33,21 @@ export function Clients() {
     }
     if (my === seq.current) setSearch(out);
   };
+
+  // A client opened from the global search arrives as ?q=<mac> and is searched
+  // at once: that search covered every customer and offline clients too, so
+  // this one does the same.
+  const [params] = useSearchParams();
+  const { key } = useLocation();
+  useEffect(() => {
+    const found = params.get("q");
+    if (!found) return;
+    setQ(found);
+    setSource("");
+    setShowGone(true);
+    if (isStaff) setTenant(0);
+    void run(searchPath({ q: found, source: "", showGone: true, tenant: undefined }), undefined);
+  }, [key]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

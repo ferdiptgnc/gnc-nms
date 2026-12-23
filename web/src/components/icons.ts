@@ -10,21 +10,29 @@ import {
   IconCheck as Check,
   IconChevronDown as ChevronDown,
   IconChevronRight as ChevronRight,
+  IconDeviceDesktop as DeviceDesktop,
   IconDeviceTv as DeviceTv,
   IconDotsVertical as DotsVertical,
   IconFileReport as FileReport,
   IconKey as Key,
+  IconLanguage as Language,
   IconLayoutDashboard as LayoutDashboard,
   IconLayoutSidebarLeftCollapse as LayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand as LayoutSidebarLeftExpand,
   IconListSearch as ListSearch,
+  IconLogout as Logout,
   IconMap2 as Map2,
+  IconMenu2 as Menu2,
+  IconNetwork as Network,
   IconPlus as Plus,
   IconRadar2 as Radar2,
   IconRefresh as Refresh,
+  IconRouter as Router,
   IconSearch as Search,
   IconSend as Send,
   IconServer2 as Server2,
   IconTopologyStar3 as TopologyStar3,
+  IconUser as User,
   IconUsers as Users,
   IconX as X,
   type IconProps,
@@ -43,20 +51,28 @@ export const IconBuilding = icon(Building);
 export const IconCheck = icon(Check);
 export const IconChevronDown = icon(ChevronDown);
 export const IconChevronRight = icon(ChevronRight);
+export const IconDeviceDesktop = icon(DeviceDesktop);
 export const IconDeviceTv = icon(DeviceTv);
 export const IconDotsVertical = icon(DotsVertical);
 export const IconFileReport = icon(FileReport);
 export const IconKey = icon(Key);
+export const IconLanguage = icon(Language);
 export const IconLayoutDashboard = icon(LayoutDashboard);
 export const IconLayoutSidebarLeftCollapse = icon(LayoutSidebarLeftCollapse);
+export const IconLayoutSidebarLeftExpand = icon(LayoutSidebarLeftExpand);
 export const IconListSearch = icon(ListSearch);
+export const IconLogout = icon(Logout);
 export const IconMap2 = icon(Map2);
+export const IconMenu2 = icon(Menu2);
+export const IconNetwork = icon(Network);
 export const IconPlus = icon(Plus);
 export const IconRadar2 = icon(Radar2);
 export const IconRefresh = icon(Refresh);
+export const IconRouter = icon(Router);
 export const IconSearch = icon(Search);
 export const IconSend = icon(Send);
 export const IconServer2 = icon(Server2);
 export const IconTopologyStar3 = icon(TopologyStar3);
+export const IconUser = icon(User);
 export const IconUsers = icon(Users);
 export const IconX = icon(X);

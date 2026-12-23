@@ -1,25 +1,57 @@
 // Live updates from /api/v1/stream (Server-Sent Events). The server only
 // sends events of tenants the user may see.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 export type LiveEvent = { type: "device" | "alert"; tenant_id: number; data: Record<string, unknown> };
 type Listener = (e: LiveEvent) => void;
 
 const listeners = new Set<Listener>();
-const stateListeners = new Set<(on: boolean) => void>();
-let source: EventSource | null = null;
-let connected = false;
+/** "reconnecting" turns into "down" when the stream stays closed for DOWN_AFTER_MS. */
+export type LiveStatus = "live" | "reconnecting" | "down";
+const DOWN_AFTER_MS = 30_000;
+const RETRY_MS = 5_000;
 
-function setConnected(v: boolean) {
-  connected = v;
-  stateListeners.forEach((f) => f(v));
+const stateListeners = new Set<() => void>();
+let source: EventSource | null = null;
+let status: LiveStatus = "down";
+let downTimer: number | undefined;
+let retryTimer: number | undefined;
+
+function setStatus(v: LiveStatus) {
+  status = v;
+  stateListeners.forEach((f) => f());
+}
+
+function lost() {
+  if (status !== "down") setStatus("reconnecting");
+  downTimer ??= window.setTimeout(() => setStatus("down"), DOWN_AFTER_MS);
+}
+
+function found() {
+  window.clearTimeout(downTimer);
+  downTimer = undefined;
+  setStatus("live");
 }
 
 export function startLive() {
   if (source) return;
+  setStatus("reconnecting");
+  lost();
+  connect();
+}
+
+function connect() {
   source = new EventSource("/api/v1/stream");
-  source.onopen = () => setConnected(true);
-  source.onerror = () => setConnected(false);
+  source.onopen = found;
+  source.onerror = () => {
+    lost();
+    // The browser gives up on a refused stream (a proxy answering 502 while
+    // the server restarts), so open a new one.
+    if (source?.readyState === EventSource.CLOSED) {
+      window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(connect, RETRY_MS);
+    }
+  };
   const handle = (ev: MessageEvent) => {
     try {
       const e = JSON.parse(ev.data) as LiveEvent;
@@ -35,7 +67,10 @@ export function startLive() {
 export function stopLive() {
   source?.close();
   source = null;
-  setConnected(false);
+  window.clearTimeout(retryTimer);
+  window.clearTimeout(downTimer);
+  downTimer = undefined;
+  setStatus("down");
 }
 
 /** useLive calls fn (debounced) whenever a live event of the given types arrives. */
@@ -60,14 +95,17 @@ export function useLive(types: LiveEvent["type"][], fn: (e: LiveEvent) => void, 
   }, [key, debounceMs]);
 }
 
+function subscribeStatus(changed: () => void) {
+  stateListeners.add(changed);
+  return () => {
+    stateListeners.delete(changed);
+  };
+}
+
+export function useLiveStatus(): LiveStatus {
+  return useSyncExternalStore(subscribeStatus, () => status);
+}
+
 export function useLiveState(): boolean {
-  const [on, setOn] = useState(connected);
-  useEffect(() => {
-    stateListeners.add(setOn);
-    setOn(connected); // the stream may have opened between render and this effect
-    return () => {
-      stateListeners.delete(setOn);
-    };
-  }, []);
-  return on;
+  return useLiveStatus() === "live";
 }
