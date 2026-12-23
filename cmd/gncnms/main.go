@@ -168,14 +168,16 @@ func server(ctx context.Context, log *slog.Logger) error {
 	collector := &clients.Collector{Store: st, Writer: vm, Dial: clients.DialRouterOS, Log: log,
 		OnPools: func(o clients.PoolOutcome) { engine.HandlePools(ctx, o) },
 		OnPass:  func(eligible map[int64]bool) { engine.ReconcilePools(ctx, eligible, time.Now()) }}
-	forecaster := forecast.NewJob(st, vm, cfg.Timezone, log)
+	// Its 30-day queries over a big tenant's ports outlast a chart's timeout.
+	forecaster := forecast.NewJob(st, metrics.NewVMWithTimeout(cfg.VMURL, 2*time.Minute), cfg.Timezone, log)
 	runner := &discovery.Runner{Store: st, Probe: discovery.SNMPProbe(161, 2*time.Second), Log: log}
 
 	srv := &api.Server{
 		Timezone: cfg.Timezone,
 		Store:    st, Sessions: auth.NewSessions(pool), Graph: vm, Hub: hub, Static: web.Dist(), Log: log,
-		RunForecast: func(context.Context) error { forecaster.Kick(); return nil },
-		PollNow:     func(ctx context.Context, id int64) error { _, err := sched.PollNow(ctx, id); return err },
+		ForecastInterval: cfg.ForecastInterval,
+		RunForecast:      func(context.Context) error { forecaster.Kick(); return nil },
+		PollNow:          func(ctx context.Context, id int64) error { _, err := sched.PollNow(ctx, id); return err },
 		Discover: func(job store.DiscoveryJob) {
 			go func() {
 				if err := runner.Execute(context.Background(), job); err != nil {

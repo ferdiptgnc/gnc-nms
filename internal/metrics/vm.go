@@ -67,8 +67,12 @@ type VM struct {
 }
 
 // NewVM returns a client for baseURL (e.g. http://127.0.0.1:8428).
-func NewVM(baseURL string) *VM {
-	return &VM{base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: 15 * time.Second}}
+func NewVM(baseURL string) *VM { return NewVMWithTimeout(baseURL, 15*time.Second) }
+
+// NewVMWithTimeout is NewVM with another limit per request, for jobs whose
+// queries outlast what a chart may take.
+func NewVMWithTimeout(baseURL string, timeout time.Duration) *VM {
+	return &VM{base: strings.TrimRight(baseURL, "/"), hc: &http.Client{Timeout: timeout}}
 }
 
 func escape(v string) string {

@@ -16,8 +16,10 @@ import (
 )
 
 type forecastList struct {
-	Timezone string           `json:"timezone"`
-	Items    []map[string]any `json:"items"`
+	Timezone   string           `json:"timezone"`
+	ComputedAt *string          `json:"computed_at"`
+	Stale      bool             `json:"stale"`
+	Items      []map[string]any `json:"items"`
 }
 
 // item is a stored forecast crossing days after 1 March 2026. Its points are
@@ -73,7 +75,7 @@ func TestForecastsShape(t *testing.T) {
 	_, adm := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
 
 	if code, body := e.do(adm, "GET", "/api/v1/forecasts", nil); code != 200 ||
-		strings.TrimSpace(string(body)) != `{"items":[],"timezone":"UTC"}` {
+		strings.TrimSpace(string(body)) != `{"computed_at":null,"items":[],"stale":true,"timezone":"UTC"}` {
 		t.Fatalf("empty list: %d %s", code, body)
 	}
 	e.s.Timezone = wib
@@ -214,5 +216,63 @@ func TestForecastLabels(t *testing.T) {
 	want := []string{"sfp-sfpplus1 (uplink)", "ether2", "ether3", "ifindex:9", "dhcp-tamu", ""}
 	if fmt.Sprintf("%q", got) != fmt.Sprintf("%q", want) {
 		t.Fatalf("labels = %q, want %q", got, want)
+	}
+}
+
+func TestForecastsRunState(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	get := func() forecastList {
+		t.Helper()
+		return getJSON[forecastList](e, va, "/api/v1/forecasts")
+	}
+	age := func(d time.Duration) {
+		t.Helper()
+		if _, err := e.st.Pool().Exec(ctx, "UPDATE forecast_runs SET ok_at = now() - make_interval(secs => $2) WHERE tenant_id=$1",
+			e.tA.ID, d.Seconds()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fail := func(tenant int64) {
+		t.Helper()
+		if err := e.st.Forecasts.MarkFailed(ctx, tenant, "vm timeout"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if l := get(); l.ComputedAt != nil || !l.Stale {
+		t.Fatalf("never computed: %+v", l)
+	}
+	e.forecasts(e.tA.ID)
+	l := get()
+	if l.ComputedAt == nil || l.Stale {
+		t.Fatalf("fresh: %+v", l)
+	}
+	if at, err := time.Parse(time.RFC3339, *l.ComputedAt); err != nil || time.Since(at).Abs() > time.Minute {
+		t.Fatalf("computed_at %q %v", *l.ComputedAt, err)
+	}
+	// Tenant B failing, or never run, does not touch A's viewer.
+	fail(e.tB.ID)
+	if l := get(); l.ComputedAt == nil || l.Stale {
+		t.Fatalf("B failed: %+v", l)
+	}
+	// Without a configured interval 3 hours is the limit.
+	age(2*time.Hour + 50*time.Minute)
+	if l := get(); l.Stale {
+		t.Fatalf("2h50m at 1h: %+v", l)
+	}
+	age(3*time.Hour + 10*time.Minute)
+	if l := get(); l.ComputedAt == nil || !l.Stale {
+		t.Fatalf("3h10m at 1h: %+v", l)
+	}
+	e.s.ForecastInterval = 2 * time.Hour
+	if l := get(); l.Stale {
+		t.Fatalf("3h10m at 2h: %+v", l)
+	}
+	e.forecasts(e.tA.ID)
+	fail(e.tA.ID)
+	if l := get(); l.ComputedAt == nil || !l.Stale {
+		t.Fatalf("failed after a success: %+v", l)
 	}
 }

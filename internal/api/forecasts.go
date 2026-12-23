@@ -66,11 +66,27 @@ func (s *Server) listForecasts(w http.ResponseWriter, r *http.Request) {
 	for i, f := range list {
 		items[i] = newForecastItem(f)
 	}
+	run, err := s.Store.Forecasts.RunStatus(r.Context(), viewScope(r))
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
 	loc := s.Timezone
 	if loc == nil {
 		loc = time.UTC
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"timezone": loc.String(), "items": items})
+	interval := s.ForecastInterval
+	if interval == 0 {
+		interval = time.Hour
+	}
+	var computedAt *string
+	stale := true
+	if run.OKAt != nil {
+		at := run.OKAt.In(loc).Format(time.RFC3339)
+		computedAt = &at
+		stale = run.Failed || time.Since(*run.OKAt) > 3*interval
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"timezone": loc.String(), "computed_at": computedAt, "stale": stale, "items": items})
 }
 
 // runForecasts answers POST /forecasts/run: the job covers every tenant, so

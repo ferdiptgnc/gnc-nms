@@ -67,6 +67,9 @@ type Server struct {
 	SNMP func(ctx context.Context, d store.Device) (snmpx.Client, error)
 	// MIB is the shared OID name index.
 	MIB *mib.Holder
+	// ForecastInterval is how often the forecasts are recomputed; a result
+	// older than 3 of them is stale. Zero means 1h.
+	ForecastInterval time.Duration
 	// RunForecast asks for a recomputation of the capacity forecasts; it
 	// does not wait for it.
 	RunForecast func(ctx context.Context) error
