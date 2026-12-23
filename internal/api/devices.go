@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -351,11 +352,79 @@ func (s *Server) deviceGraph(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nonNil(series))
 }
 
+const maxSparklines = 100 // devices of one sparklines request
+
+// sparklines returns one chart kind for many devices in a single metrics
+// query. Ids outside the caller's scope are left out without saying so.
+func (s *Server) sparklines(w http.ResponseWriter, r *http.Request) {
+	qv := r.URL.Query()
+	var asked []string
+	if v := qv.Get("ids"); v != "" {
+		asked = strings.Split(v, ",")
+	}
+	if len(asked) > maxSparklines {
+		fail(w, http.StatusBadRequest, "terlalu banyak perangkat")
+		return
+	}
+	want := map[int64]bool{}
+	for _, a := range asked {
+		id, err := strconv.ParseInt(a, 10, 64)
+		if err != nil || id <= 0 {
+			fail(w, http.StatusBadRequest, "daftar perangkat tidak valid")
+			return
+		}
+		want[id] = true
+	}
+	kind := qv.Get("kind")
+	if !slices.Contains(metrics.SparklineKinds, kind) {
+		fail(w, http.StatusBadRequest, "jenis grafik tidak dikenal")
+		return
+	}
+	preset := qv.Get("range")
+	if preset == "" {
+		preset = "24h"
+	}
+	start, end, step, err := metrics.RangeFor(preset, time.Now())
+	if err != nil {
+		fail(w, http.StatusBadRequest, "rentang waktu tidak dikenal")
+		return
+	}
+	ds, err := s.Store.Devices.List(r.Context(), principal(r).Scope, store.DeviceFilter{})
+	if err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	var ids []int64
+	for _, d := range ds {
+		if want[d.ID] {
+			ids = append(ids, d.ID)
+		}
+	}
+	if len(ids) == 0 {
+		writeJSON(w, http.StatusOK, map[int64][][2]float64{})
+		return
+	}
+	slices.Sort(ids)
+	if s.Graph == nil {
+		fail(w, http.StatusServiceUnavailable, "penyimpanan metrik tidak aktif")
+		return
+	}
+	out, err := s.Graph.Sparklines(r.Context(), ids, kind, start, end, step)
+	if err != nil {
+		s.log().Warn("sparklines", "kind", kind, "err", err)
+		fail(w, http.StatusBadGateway, "gagal mengambil data grafik")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 type dashboardResponse struct {
 	Devices  map[string]int `json:"devices"`
 	Alerts   map[string]int `json:"alerts"`
 	TopPorts []store.Port   `json:"top_ports"`
-	Events   []store.Event  `json:"events"`
+	// BusiestPorts ranks by share of port speed, TopPorts by bits per second.
+	BusiestPorts []store.Port  `json:"busiest_ports"`
+	Events       []store.Event `json:"events"`
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -374,10 +443,14 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	if out.BusiestPorts, err = s.Store.Ports.Busiest(ctx, sc, 5); err != nil {
+		s.storeFail(w, err)
+		return
+	}
 	if out.Events, err = s.Store.Events.List(ctx, sc, 0, 15); err != nil {
 		s.storeFail(w, err)
 		return
 	}
-	out.TopPorts, out.Events = nonNil(out.TopPorts), nonNil(out.Events)
+	out.TopPorts, out.BusiestPorts, out.Events = nonNil(out.TopPorts), nonNil(out.BusiestPorts), nonNil(out.Events)
 	writeJSON(w, http.StatusOK, out)
 }

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -192,5 +193,46 @@ func TestRangePollerLabels(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Label != "sfp1" || got[1].Label != "8" {
 		t.Fatalf("labels %+v", got)
+	}
+}
+
+func TestBuildSparklineQuery(t *testing.T) {
+	for kind, want := range map[string]string{
+		"rtt":    `gnc_icmp_rtt_ms{device=~"3|7"}`,
+		"cpu":    `avg by (device)(gnc_cpu_percent{device=~"3|7"})`,
+		"memory": `gnc_mem_used_percent{device=~"3|7"}`,
+	} {
+		if got, err := BuildSparklineQuery(kind, []int64{3, 7}); err != nil || got != want {
+			t.Errorf("%s: %q %v, want %q", kind, got, err, want)
+		}
+	}
+	for _, c := range []struct {
+		kind string
+		ids  []int64
+	}{{"traffic", []int64{1}}, {"", []int64{1}}, {"rtt", nil}, {"rtt", []int64{0}}} {
+		if got, err := BuildSparklineQuery(c.kind, c.ids); err == nil {
+			t.Errorf("%q %v: %q, want error", c.kind, c.ids, got)
+		}
+	}
+}
+
+func TestSparklinesGroupsByDevice(t *testing.T) {
+	var query, step string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query, step = r.URL.Query().Get("query"), r.URL.Query().Get("step")
+		// device 3 has two memory pools: one line, the fuller pool wins
+		io.WriteString(w, `{"status":"success","data":{"result":[
+			{"metric":{"device":"3","sensor":"1"},"values":[[20,"10"],[30,"80"]]},
+			{"metric":{"device":"3","sensor":"2"},"values":[[10,"50"],[20,"40"],[30,"NaN"]]},
+			{"metric":{"device":"7"},"values":[[10,"5"]]}]}}`)
+	}))
+	defer srv.Close()
+	got, err := NewVM(srv.URL).Sparklines(context.Background(), []int64{3, 7}, "memory", time.Unix(0, 0), time.Unix(60, 0), 5*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int64][][2]float64{3: {{10, 50}, {20, 40}, {30, 80}}, 7: {{10, 5}}}
+	if !reflect.DeepEqual(got, want) || query != `gnc_mem_used_percent{device=~"3|7"}` || step != "300" {
+		t.Fatalf("got %v (query %s step %s)", got, query, step)
 	}
 }

@@ -1,7 +1,8 @@
 // Package metrics writes and reads time series in VictoriaMetrics.
 //
 // Clients never send PromQL: BuildPromQL turns a typed Query into expressions
-// that always carry the tenant and device label filters.
+// that always carry the tenant and device label filters. The one exception is
+// BuildSparklineQuery, which filters on device ids the caller has checked.
 package metrics
 
 import (
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -196,6 +198,116 @@ type rangeResp struct {
 	} `json:"data"`
 }
 
+// SparklineKinds lists the kinds Sparklines accepts.
+var SparklineKinds = []string{"rtt", "cpu", "memory"}
+
+// BuildSparklineQuery returns the one expression that covers all the devices.
+// It has no tenant filter: the caller must pass only ids the user may see.
+func BuildSparklineQuery(kind string, deviceIDs []int64) (string, error) {
+	if len(deviceIDs) == 0 {
+		return "", errors.New("devices are required")
+	}
+	ids := make([]string, len(deviceIDs))
+	for i, id := range deviceIDs {
+		if id <= 0 {
+			return "", fmt.Errorf("invalid device id %d", id)
+		}
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	sel := fmt.Sprintf(`device=~"%s"`, strings.Join(ids, "|"))
+	switch kind {
+	case "rtt":
+		return fmt.Sprintf(`gnc_icmp_rtt_ms{%s}`, sel), nil
+	case "cpu":
+		return fmt.Sprintf(`avg by (device)(gnc_cpu_percent{%s})`, sel), nil
+	case "memory":
+		return fmt.Sprintf(`gnc_mem_used_percent{%s}`, sel), nil
+	}
+	return "", fmt.Errorf("unknown sparkline kind %q", kind)
+}
+
+// Sparklines returns one line of points per device that has data. A device
+// with several series (memory pools) gets the highest value at each time.
+func (v *VM) Sparklines(ctx context.Context, deviceIDs []int64, kind string, start, end time.Time, step time.Duration) (map[int64][][2]float64, error) {
+	expr, err := BuildSparklineQuery(kind, deviceIDs)
+	if err != nil {
+		return nil, err
+	}
+	rr, err := v.queryRange(ctx, expr, start, end, step)
+	if err != nil {
+		return nil, err
+	}
+	high := map[int64]map[float64]float64{} // device → time → value
+	for _, r := range rr.Data.Result {
+		id, err := strconv.ParseInt(r.Metric["device"], 10, 64)
+		if err != nil {
+			continue
+		}
+		if high[id] == nil {
+			high[id] = map[float64]float64{}
+		}
+		for _, p := range points(r.Values) {
+			if old, ok := high[id][p[0]]; !ok || p[1] > old {
+				high[id][p[0]] = p[1]
+			}
+		}
+	}
+	out := map[int64][][2]float64{}
+	for id, at := range high {
+		out[id] = [][2]float64{}
+		for _, ts := range slices.Sorted(maps.Keys(at)) {
+			out[id] = append(out[id], [2]float64{ts, at[ts]})
+		}
+	}
+	return out, nil
+}
+
+// queryRange runs one expression over [start, end] with step.
+func (v *VM) queryRange(ctx context.Context, expr string, start, end time.Time, step time.Duration) (rangeResp, error) {
+	var rr rangeResp
+	u := fmt.Sprintf("%s/api/v1/query_range?%s", v.base, url.Values{
+		"query": {expr},
+		"start": {strconv.FormatInt(start.Unix(), 10)},
+		"end":   {strconv.FormatInt(end.Unix(), 10)},
+		"step":  {strconv.Itoa(int(step.Seconds()))},
+		// Without this VictoriaMetrics aligns start and end to step for
+		// its rollup cache and drops the newest partial step, so a chart
+		// lags by up to one step (2 hours on the 30-day range).
+		"nocache": {"1"},
+	}.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return rr, err
+	}
+	resp, err := v.hc.Do(req)
+	if err != nil {
+		return rr, err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(&rr); err != nil {
+		return rr, err
+	}
+	if rr.Status != "success" {
+		return rr, fmt.Errorf("victoriametrics query: %s", rr.Error)
+	}
+	return rr, nil
+}
+
+// points parses the values of one result series, leaving out NaN and Inf.
+func points(values [][2]any) [][2]float64 {
+	out := [][2]float64{}
+	for _, p := range values {
+		ts, _ := p[0].(float64)
+		vs, _ := p[1].(string)
+		f, err := strconv.ParseFloat(vs, 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			continue
+		}
+		out = append(out, [2]float64{ts, f})
+	}
+	return out
+}
+
 // Range runs the chart's expressions over [Start, End] with Step.
 func (v *VM) Range(ctx context.Context, q Query) ([]Series, error) {
 	exprs, err := BuildPromQL(q)
@@ -204,50 +316,18 @@ func (v *VM) Range(ctx context.Context, q Query) ([]Series, error) {
 	}
 	out := []Series{}
 	for _, e := range exprs {
-		u := fmt.Sprintf("%s/api/v1/query_range?%s", v.base, url.Values{
-			"query": {e.PromQL},
-			"start": {strconv.FormatInt(q.Start.Unix(), 10)},
-			"end":   {strconv.FormatInt(q.End.Unix(), 10)},
-			"step":  {strconv.Itoa(int(q.Step.Seconds()))},
-			// Without this VictoriaMetrics aligns start and end to step for
-			// its rollup cache and drops the newest partial step, so a chart
-			// lags by up to one step (2 hours on the 30-day range).
-			"nocache": {"1"},
-		}.Encode())
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		rr, err := v.queryRange(ctx, e.PromQL, q.Start, q.End, q.Step)
 		if err != nil {
 			return nil, err
-		}
-		resp, err := v.hc.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		var rr rangeResp
-		err = json.NewDecoder(resp.Body).Decode(&rr)
-		resp.Body.Close()
-		if err != nil {
-			return nil, err
-		}
-		if rr.Status != "success" {
-			return nil, fmt.Errorf("victoriametrics query: %s", rr.Error)
 		}
 		for _, r := range rr.Data.Result {
-			s := Series{Label: e.Label, Points: [][2]float64{}}
+			s := Series{Label: e.Label, Points: points(r.Values)}
 			if s.Label == "" {
 				for _, k := range []string{"descr", "sensor", "label", "row"} {
 					if s.Label = r.Metric[k]; s.Label != "" {
 						break
 					}
 				}
-			}
-			for _, p := range r.Values {
-				ts, _ := p[0].(float64)
-				vs, _ := p[1].(string)
-				f, err := strconv.ParseFloat(vs, 64)
-				if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
-					continue
-				}
-				s.Points = append(s.Points, [2]float64{ts, f})
 			}
 			out = append(out, s)
 		}

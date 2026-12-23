@@ -203,6 +203,17 @@ func (r *Devices) List(ctx context.Context, sc Scope, f DeviceFilter) ([]Device,
 		ORDER BY t.name, d.hostname`, all, ids, f.Status, f.TenantID, q))
 }
 
+// Search returns at most limit devices inside the scope whose hostname, IP or
+// sysName contains q.
+func (r *Devices) Search(ctx context.Context, sc Scope, q string, limit int) ([]Device, error) {
+	all, ids := sc.args()
+	return many[Device](r.pool.Query(ctx, "SELECT "+deviceCols+deviceFrom+`
+		WHERE ($1::bool OR d.tenant_id = ANY($2))
+		  AND (d.hostname ILIKE '%' || $3 || '%' ESCAPE '\' OR d.ip ILIKE '%' || $3 || '%' ESCAPE '\'
+		    OR d.sys_name ILIKE '%' || $3 || '%' ESCAPE '\')
+		ORDER BY d.hostname, d.id LIMIT $4`, all, ids, likeEscaper.Replace(q), limit))
+}
+
 // Update changes the editable fields of a device inside the scope. A parent
 // that does not change is not checked again.
 func (r *Devices) Update(ctx context.Context, sc Scope, d Device, opt WriteOpts) (Device, error) {

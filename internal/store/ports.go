@@ -77,3 +77,12 @@ func (r *Ports) Top(ctx context.Context, sc Scope, limit int) ([]Port, error) {
 	return many[Port](r.pool.Query(ctx, "SELECT "+portCols+` FROM ports p JOIN devices d ON d.id=p.device_id
 		WHERE ($1::bool OR p.tenant_id = ANY($2)) ORDER BY GREATEST(p.in_bps, p.out_bps) DESC LIMIT $3`, all, ids, limit))
 }
+
+// Busiest returns the up ports in the scope that use the largest share of
+// their speed. Ports of unknown speed are left out.
+func (r *Ports) Busiest(ctx context.Context, sc Scope, limit int) ([]Port, error) {
+	all, ids := sc.args()
+	return many[Port](r.pool.Query(ctx, "SELECT "+portCols+` FROM ports p JOIN devices d ON d.id=p.device_id
+		WHERE ($1::bool OR p.tenant_id = ANY($2)) AND p.speed_bps > 0 AND p.oper_status = 1
+		ORDER BY GREATEST(p.in_bps, p.out_bps) / p.speed_bps DESC, p.id LIMIT $3`, all, ids, limit))
+}

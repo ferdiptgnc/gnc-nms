@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -30,6 +31,9 @@ import (
 // Grapher answers chart queries (metrics.VM in production).
 type Grapher interface {
 	Range(ctx context.Context, q metrics.Query) ([]metrics.Series, error)
+	// Sparklines takes no tenant: the caller must pass only device ids it has
+	// checked against the user's scope.
+	Sparklines(ctx context.Context, deviceIDs []int64, kind string, start, end time.Time, step time.Duration) (map[int64][][2]float64, error)
 }
 
 // Server holds the API dependencies. Optional hooks may be nil.
@@ -112,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 
 			r.Get("/devices", s.listDevices)
 			r.Post("/devices", s.createDevice)
+			r.Get("/devices/sparklines", s.sparklines)
 			r.Get("/devices/{id}", s.getDevice)
 			r.Patch("/devices/{id}", s.updateDevice)
 			r.Delete("/devices/{id}", s.deleteDevice)
@@ -127,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/devices/{id}/snmp/walk", s.snmpWalk)
 			r.Get("/devices/{id}/clients", s.deviceClients)
 			r.Get("/clients", s.searchClients)
+			r.Get("/search", s.search)
 
 			r.Get("/pollers", s.listPollers)
 			r.Post("/pollers", s.createPoller)

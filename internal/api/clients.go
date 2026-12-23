@@ -32,17 +32,25 @@ func (s *Server) foundClients(w http.ResponseWriter, r *http.Request, sc store.S
 	return nonNil(out), false, true
 }
 
+// validSearchText answers 400 to search text that cannot be searched for.
+func validSearchText(w http.ResponseWriter, q string) bool {
+	if !utf8.ValidString(q) || strings.ContainsRune(q, 0) { // PostgreSQL text cannot hold them
+		fail(w, http.StatusBadRequest, "teks pencarian tidak valid")
+		return false
+	}
+	if utf8.RuneCountInString(q) > maxClientQuery {
+		fail(w, http.StatusBadRequest, "teks pencarian terlalu panjang")
+		return false
+	}
+	return true
+}
+
 // searchClients searches clients across the devices in the caller's view.
 // Searches by GNC staff are audited, because they cross customer data.
 func (s *Server) searchClients(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
 	q := store.ClientQuery{Q: strings.TrimSpace(v.Get("q")), Source: v.Get("source")}
-	if !utf8.ValidString(q.Q) || strings.ContainsRune(q.Q, 0) { // PostgreSQL text cannot hold them
-		fail(w, http.StatusBadRequest, "teks pencarian tidak valid")
-		return
-	}
-	if utf8.RuneCountInString(q.Q) > maxClientQuery {
-		fail(w, http.StatusBadRequest, "teks pencarian terlalu panjang")
+	if !validSearchText(w, q.Q) {
 		return
 	}
 	switch q.Source {

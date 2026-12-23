@@ -29,6 +29,21 @@ import (
 type fakeGraph struct {
 	mu   sync.Mutex
 	last metrics.Query
+
+	sparkIDs  []int64
+	sparkKind string
+	sparkStep time.Duration
+}
+
+func (g *fakeGraph) Sparklines(_ context.Context, ids []int64, kind string, _, _ time.Time, step time.Duration) (map[int64][][2]float64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.sparkIDs, g.sparkKind, g.sparkStep = ids, kind, step
+	out := map[int64][][2]float64{}
+	for _, id := range ids {
+		out[id] = [][2]float64{{1, 2}}
+	}
+	return out, nil
 }
 
 func (g *fakeGraph) Range(_ context.Context, q metrics.Query) ([]metrics.Series, error) {

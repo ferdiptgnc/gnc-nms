@@ -49,6 +49,14 @@ func (r *Tenants) List(ctx context.Context, sc Scope) ([]Tenant, error) {
 		"SELECT "+tenantCols+" FROM tenants WHERE ($1::bool OR id = ANY($2)) ORDER BY name", all, ids))
 }
 
+// Search returns at most limit tenants inside the scope whose name contains q.
+func (r *Tenants) Search(ctx context.Context, sc Scope, q string, limit int) ([]Tenant, error) {
+	all, ids := sc.args()
+	return many[Tenant](r.pool.Query(ctx, "SELECT "+tenantCols+` FROM tenants
+		WHERE ($1::bool OR id = ANY($2)) AND name ILIKE '%' || $3 || '%' ESCAPE '\'
+		ORDER BY name, id LIMIT $4`, all, ids, likeEscaper.Replace(q), limit))
+}
+
 // Update changes name and down_after.
 func (r *Tenants) Update(ctx context.Context, t Tenant) (Tenant, error) {
 	out, err := one[Tenant](r.pool.Query(ctx,
