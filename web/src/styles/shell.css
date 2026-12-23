@@ -1,0 +1,9 @@
+/* Application frame. The rail and top bar still come from styles.css. */
+.content {
+  padding: 24px var(--pad-page) 48px;
+}
+@media (max-width: 767px) {
+  .content {
+    padding: 20px 16px;
+  }
+}

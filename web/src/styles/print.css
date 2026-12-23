@@ -1,0 +1,30 @@
+/* Printing keeps the content and drops the frame and floating layers. */
+@media print {
+  .rail,
+  .topbar,
+  .scrim,
+  .toasts,
+  .page-actions,
+  .pnl-actions,
+  .float {
+    display: none !important;
+  }
+  .shell {
+    display: block;
+  }
+  body {
+    background: #fff;
+  }
+  .content {
+    padding: 0;
+    max-width: none;
+  }
+  .pnl,
+  .panel,
+  .table-wrap {
+    break-inside: avoid;
+  }
+  * {
+    print-color-adjust: exact;
+  }
+}

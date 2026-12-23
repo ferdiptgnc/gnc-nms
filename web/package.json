@@ -11,8 +11,10 @@
     "test": "node --experimental-strip-types --no-warnings --test 'src/**/*.test.mjs'"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@fontsource/barlow": "^5.3.1",
+    "@dagrejs/dagre": "^3.1.5",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@tabler/icons-react": "^3.61.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",

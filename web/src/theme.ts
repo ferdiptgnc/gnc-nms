@@ -4,56 +4,88 @@
 export const productName = "GNC NMS";
 
 export const colors = {
-  page: "#EAEEF1", // app background (aluminium)
-  surface: "#FBFDFE", // tables, forms
-  line: "#CED3D7", // 1px rules and edges
-  lineSoft: "#E3E7EA", // rules between table rows
-  lineStrong: "#B4BABF", // input borders, hovered outlines
-  sunken: "#F3F5F7", // table heads, disabled fields, row hover
-  hover: "#DFE4E8", // hover fill of quiet controls
-  ink: "#1A1F24",
-  muted: "#5E646A",
-  rack: "#202327", // faceplates and the navigation rail
-  jack: "#0D1012", // port openings
+  page: "#F3F5F8",
+  surface: "#FFFFFF", // panels, controls, tables
+  line: "#E3E8EE", // panel border and rules
+  lineSoft: "#EEF1F5", // rules between table rows
+  lineStrong: "#CBD2DC", // control borders
+  sunken: "#F9FAFB", // table heads, disabled fields, row hover
+  hover: "#EEF1F5", // hover fill of quiet controls
+  ink: "#101828",
+  ink2: "#344054",
+  muted: "#5E6B7D",
+  nav: "#0B2545", // navigation rail (GNC navy)
+  accent: "#0B7A72", // primary actions, focus (GNC teal)
+  accentInk: "#0B7A72", // link text
+  accentHover: "#09655F",
+  // Dark faceplate of the current shell and dashboard; goes when they are redrawn.
+  rack: "#202327",
+  jack: "#0D1012",
   rackInk: "#CCD2D7",
   rackMuted: "#94999E",
-  label: "#FAFAFA", // label-maker strips
-  accent: "#007E73", // primary actions, focus (GNC teal)
-  accentInk: "#006B62", // link text and accent hover
+  label: "#FAFAFA",
 };
 
-/** Bright LED tones, drawn on the dark rack. */
+/** Bright status tones for dots, rings and bars. Never for text. */
 export const ledColors: Record<string, string> = {
-  up: "#4BC957",
-  warning: "#FAB72A",
-  down: "#F54842",
-  flapping: "#E652A3",
-  unreachable: "#36383B",
-  unknown: "#82878C",
+  up: "#17B26A",
+  warning: "#F79009",
+  down: "#D92D20",
+  flapping: "#DD2590",
+  unreachable: "#98A2B3",
+  unknown: "#98A2B3",
 };
 
-/** Darker text tones of the same states, for light surfaces (≥ 4.5:1 on page). */
+/** Text tones of the same states, for light surfaces (≥ 4.5:1 on page). */
 export const statusColors: Record<string, string> = {
-  up: "#27762F",
-  warning: "#8C5D00",
-  down: "#BE2323",
-  flapping: "#A42C71",
-  unreachable: "#5E646A",
-  unknown: "#5E646A",
+  up: "#067647",
+  warning: "#B54708",
+  down: "#B42318",
+  flapping: "#C11574",
+  unreachable: "#475467",
+  unknown: "#475467",
+};
+
+/** Tinted row and badge backgrounds behind statusColors text. */
+export const statusBgColors: Record<string, string> = {
+  down: "#FEF3F2",
+  warning: "#FFFAEB",
 };
 
 export const severityColors: Record<string, string> = {
   critical: statusColors.down,
   warning: statusColors.warning,
-  info: "#006C9D",
+  info: "#175CD3",
 };
 
-/** Push tokens into CSS custom properties so styles.css stays brand-free. */
+/** Chart series, in this order (another order fails the palette check). */
+export const seriesColors = ["#257de0", "#f47230", "#00b894", "#6a4ce2", "#ee7fac"];
+
+/** The dark NOC screen. */
+export const nocColors = {
+  page: "#07111F",
+  surface: "#0F1E33",
+  line: "#1C2F4B",
+  ink: "#E6EDF7",
+  muted: "#8EA3BF",
+  // Light text tones of the same status colours.
+  up: "#75E0A7",
+  warning: "#FEC84B",
+  down: "#FDA29B",
+  unreachable: "#98A2B3",
+  series1: "#338ced",
+  series2: "#e76624",
+};
+
+/** Push tokens into CSS custom properties so the CSS stays brand-free. */
 export function applyTheme(): void {
   const root = document.documentElement.style;
   for (const [k, v] of Object.entries(colors)) root.setProperty(`--${k}`, v);
   for (const [k, v] of Object.entries(ledColors)) root.setProperty(`--led-${k}`, v);
   for (const [k, v] of Object.entries(statusColors)) root.setProperty(`--st-${k}`, v);
   for (const [k, v] of Object.entries(severityColors)) root.setProperty(`--sev-${k}`, v);
+  for (const [k, v] of Object.entries(statusBgColors)) root.setProperty(`--st-bg-${k}`, v);
+  for (const [k, v] of Object.entries(nocColors)) root.setProperty(`--noc-${k}`, v);
+  seriesColors.forEach((v, i) => root.setProperty(`--series-${i + 1}`, v));
   document.title = productName;
 }

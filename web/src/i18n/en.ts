@@ -41,6 +41,10 @@ export const en = {
   "common.saved": "Saved",
   "common.deleted": "Deleted",
   "common.pickTenant": "Choose a customer",
+  "common.more": "More",
+  "common.search": "Search",
+  "common.noMatch": "No match",
+  "common.breadcrumb": "Breadcrumb",
 
   "err.network": "Cannot reach the server. Check the connection and try again.",
   "err.session": "Your session ended. Please sign in again.",

@@ -1,0 +1,37 @@
+/* Type and focus defaults on top of styles.css. */
+body {
+  font-size: var(--t-14);
+}
+h1 {
+  font-size: var(--t-24);
+}
+h2 {
+  font-size: var(--t-16);
+}
+.mono {
+  font-size: 0.93em;
+}
+.led {
+  width: 8px;
+  height: 8px;
+  box-shadow: none;
+  vertical-align: 0;
+}
+.led-unreachable {
+  box-shadow: none;
+}
+.led-unknown {
+  box-shadow: inset 0 0 0 1.5px var(--led-unknown);
+}
+.tabler-icon {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

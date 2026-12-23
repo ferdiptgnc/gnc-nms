@@ -1,11 +1,20 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, type Severity, type Status } from "../api";
 import { useI18n, type Key } from "../i18n";
+import { IconCheck, IconChevronDown, IconX } from "./icons";
+import { Led } from "./ui/Led";
+import { Menu } from "./ui/Menu";
+import { fitTabs } from "./ui/tabsFit";
+import { Tooltip } from "./ui/Tooltip";
 
-/** The status LED. Pass `label` when no status word is shown next to it. */
-export function Led({ status, label }: { status: Status | string; label?: string }) {
-  return label ? <span className={`led led-${status}`} role="img" aria-label={label} /> : <span className={`led led-${status}`} aria-hidden="true" />;
-}
+export { Led, Menu, Tooltip };
+export { Breadcrumb } from "./ui/Breadcrumb";
+export { Panel } from "./ui/Panel";
+export { Segmented } from "./ui/Segmented";
+export { Select, type SelectOption } from "./ui/Select";
+export { Sparkline } from "./ui/Sparkline";
+export { StatusStrip, type StatusItem } from "./ui/StatusStrip";
+export type { MenuItem } from "./ui/Menu";
 
 /** reasonText returns the translated status reason, or "" when there is none. */
 export function reasonText(reason: string | undefined, t: (k: Key) => string): string {
@@ -107,9 +116,11 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
     >
       <header>
         <h2>{title}</h2>
-        <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={onClose}>
-          ×
-        </button>
+        <Tooltip label={t("common.close")}>
+          <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={onClose}>
+            <IconX size={18} />
+          </button>
+        </Tooltip>
       </header>
       <div className="modal-body">{children}</div>
       {footer && <footer>{footer}</footer>}
@@ -157,22 +168,65 @@ export function ConfirmDelete({ name, onConfirm, onClose }: { name: string; onCo
   );
 }
 
+/** Tabs never scroll: those that do not fit move into a "More" menu. */
 export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; count?: number }[] }) {
+  const { t } = useI18n();
+  const bar = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(items.length);
+
+  // Overflowing tabs stay in the DOM, hidden, so their widths remain known.
+  const measure = useCallback(() => {
+    if (!bar.current || !list.current || !more.current) return;
+    const widths = Array.from(list.current.children, (el) => el.getBoundingClientRect().width);
+    setVisible(fitTabs(widths, bar.current.clientWidth, more.current.getBoundingClientRect().width).visible);
+  }, []);
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const size = new ResizeObserver(measure);
+    size.observe(bar.current!);
+    // Tab widths change once the web font has loaded.
+    void document.fonts.ready.then(measure);
+    return () => size.disconnect();
+  }, [measure]);
+
+  const rest = items.slice(visible);
+  const current = rest.find((it) => it.id === value);
   return (
-    <div className="tabs" role="tablist">
-      {items.map((it) => (
-        <button
-          key={it.id}
-          type="button"
-          role="tab"
-          aria-selected={value === it.id}
-          className={value === it.id ? "tab on" : "tab"}
-          onClick={() => onChange(it.id)}
-        >
-          {it.label}
-          {it.count !== undefined && <span className="tab-count">{it.count}</span>}
-        </button>
-      ))}
+    <div ref={bar} className="tabs">
+      <div ref={list} className="tab-list" role="tablist">
+        {items.map((it, i) => (
+          <button
+            key={it.id}
+            type="button"
+            role="tab"
+            aria-selected={value === it.id}
+            className={`tab${value === it.id ? " on" : ""}${i >= visible ? " tab-hidden" : ""}`}
+            onClick={() => onChange(it.id)}
+          >
+            {it.label}
+            {it.count !== undefined && <span className="tab-count">{it.count}</span>}
+          </button>
+        ))}
+      </div>
+      <div ref={more} className={rest.length ? "tab-more" : "tab-more tab-hidden"}>
+        <Menu
+          className={current ? "tab on" : "tab"}
+          // When the selected tab is in the menu, the button names it.
+          trigger={
+            <>
+              {current ? current.label : t("common.more")}
+              <IconChevronDown />
+            </>
+          }
+          items={rest.map((it) => ({
+            label: it.count === undefined ? it.label : `${it.label} (${it.count})`,
+            icon: it.id === value ? <IconCheck /> : undefined,
+            onSelect: () => onChange(it.id),
+          }))}
+        />
+      </div>
     </div>
   );
 }

@@ -1,0 +1,168 @@
+/* Panels, status strip, tables, empty states and badges. */
+.panel {
+  padding: 20px;
+}
+
+.pnl {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  min-width: 0;
+}
+.pnl + .pnl {
+  margin-top: 16px;
+}
+.pnl-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 56px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.pnl-sub {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.pnl-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.pnl-body {
+  padding: 18px;
+}
+.pnl-flush {
+  padding: 0;
+  overflow-x: auto;
+}
+
+.strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  overflow: hidden;
+}
+.strip li {
+  display: grid;
+  background: var(--surface);
+}
+.strip li.alarm {
+  background: var(--st-bg-down);
+}
+.strip-item {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 14px 18px;
+  color: var(--ink);
+}
+a.strip-item:hover {
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  text-decoration: none;
+}
+a.strip-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.strip-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-13);
+  color: var(--muted);
+}
+.strip-figure {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.strip-value {
+  font-size: var(--t-24);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.strip li.alarm .strip-value {
+  color: var(--st-down);
+}
+.strip-note {
+  font-size: var(--t-13);
+  color: var(--muted);
+}
+
+.sparkline {
+  display: block;
+  flex: none;
+}
+
+.table th {
+  background: var(--sunken);
+}
+/* Rows with a problem carry their status tint; the status word is in a cell. */
+.table tbody tr.row-down,
+.table tbody tr.row-down:hover {
+  background: var(--st-bg-down);
+}
+.table tbody tr.row-warning,
+.table tbody tr.row-warning:hover {
+  background: var(--st-bg-warning);
+}
+
+.sev {
+  background: color-mix(in srgb, var(--c) 8%, var(--surface));
+}
+
+/* A count next to a heading or a nav item. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--ink2);
+  font-size: var(--t-12);
+  font-weight: 600;
+}
+.badge-down {
+  background: var(--led-down);
+  color: #fff;
+}
+
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-13);
+  color: var(--muted);
+}
+.crumbs li {
+  display: inline-flex;
+  align-items: center;
+}
+.crumbs .tabler-icon {
+  margin: 0 6px;
+}
+
+.toast {
+  background: var(--ink);
+}
+.toast-err {
+  background: var(--st-down);
+}
+.modal::backdrop {
+  background: rgba(16, 24, 40, 0.5);
+}

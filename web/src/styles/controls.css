@@ -1,0 +1,232 @@
+/* Buttons, fields, segmented controls, tabs, selects, menus and tooltips. */
+.btn {
+  height: 36px;
+  border-color: var(--lineStrong);
+  color: var(--ink2);
+}
+.btn:hover {
+  background: var(--sunken);
+  border-color: var(--lineStrong);
+}
+.btn-primary,
+.btn-primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--accentHover);
+}
+.btn-danger,
+.btn-danger:hover {
+  background: var(--st-down);
+  border-color: var(--st-down);
+  color: #fff;
+}
+.btn-quiet,
+.btn-quiet:hover {
+  border-color: transparent;
+}
+.btn-quiet:hover {
+  background: var(--hover);
+}
+.btn-small {
+  height: 32px;
+}
+/* Not on every .icon-btn: the shell hides its menu button on wide screens. */
+.modal .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+input:disabled,
+select:disabled,
+.select:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+.seg {
+  gap: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--lineStrong);
+}
+.seg button {
+  height: 32px;
+  border-radius: calc(var(--r-ctl) - 1px);
+}
+.seg button:hover {
+  background: var(--sunken);
+}
+.seg button.on {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--accent);
+  outline: 0;
+}
+.seg button:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.seg .count {
+  font-size: var(--t-12);
+  color: var(--muted);
+}
+
+.tabs {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+.tab-list {
+  display: flex;
+  gap: 4px;
+}
+.tab-list > .tab,
+.tab-more {
+  flex: none;
+}
+.tab-more {
+  display: flex;
+  margin-left: 4px;
+}
+/* Out of flow and unreachable, but still measurable. */
+.tabs .tab-hidden {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+.tabs .tab:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.tab-count {
+  border-radius: 999px;
+}
+
+.select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--lineStrong);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.select:disabled {
+  cursor: default;
+}
+.filters .select {
+  width: auto;
+}
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-placeholder {
+  color: var(--muted);
+}
+
+/* Floating layers: popovers in the top layer, placed by useFloating. */
+.float {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: auto;
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+}
+.listbox,
+.menu {
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  padding: 4px;
+  max-width: min(420px, calc(100vw - 16px));
+}
+.listbox:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
+}
+.listbox-list {
+  overflow: auto;
+  min-height: 0;
+  max-height: 320px;
+  outline: none;
+}
+.listbox-list:focus-visible {
+  box-shadow: none;
+}
+.listbox-group {
+  padding: 8px 8px 4px;
+  font-size: var(--t-12);
+  color: var(--muted);
+}
+.option,
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-tag);
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.option-label {
+  flex: 1;
+}
+.option[aria-selected="true"] {
+  font-weight: 600;
+}
+.option.active,
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--hover);
+}
+/* The keyboard position must be clearer than a tint. */
+.option.active,
+.menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.menu:popover-open {
+  display: grid;
+  min-width: 180px;
+}
+.menu-item.danger {
+  color: var(--st-down);
+}
+.listbox-empty {
+  padding: 8px;
+  color: var(--muted);
+}
+
+.tip-anchor {
+  display: inline-flex;
+}
+.tip {
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: var(--ink);
+  color: #fff;
+  padding: 6px 10px;
+  font-size: var(--t-12);
+  font-weight: 500;
+  max-width: 280px;
+}

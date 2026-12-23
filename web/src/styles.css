@@ -1,18 +1,5 @@
 /* GNC NMS. The contract is DESIGN.md; colours come from theme.ts as CSS
-   custom properties, type, spacing and radius live here. */
-
-:root {
-  --font: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
-  --r-tag: 2px;
-  --r-ctl: 4px;
-  --r-panel: 4px;
-  --rail-w: 216px;
-  --ease: 120ms ease-out;
-  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
-  --focus-rack: 0 0 0 2px var(--rack), 0 0 0 4px var(--rackInk);
-  color-scheme: light;
-}
+   custom properties, type, spacing and radius from styles/tokens.css. */
 
 *,
 *::before,

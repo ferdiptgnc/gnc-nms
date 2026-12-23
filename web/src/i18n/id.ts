@@ -41,6 +41,10 @@ export const id = {
   "common.saved": "Tersimpan",
   "common.deleted": "Terhapus",
   "common.pickTenant": "Pilih pelanggan",
+  "common.more": "Lainnya",
+  "common.search": "Cari",
+  "common.noMatch": "Tidak ada yang cocok",
+  "common.breadcrumb": "Jejak halaman",
 
   "err.network": "Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.",
   "err.session": "Sesi berakhir. Silakan masuk lagi.",
