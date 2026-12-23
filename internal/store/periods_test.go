@@ -382,3 +382,27 @@ func TestTransitionAfterCloseDoesNotOverlap(t *testing.T) {
 	wantPeriod(t, got[0], "up", pt0, &t2)
 	wantPeriod(t, got[1], "down", t2, nil)
 }
+
+func TestDeleteDeviceClosesOpenPeriod(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, b := twoTenants(t, s)
+	d := periodDevice(t, s, a.ID, "core-a", "10.0.0.1")
+	transition(t, s, d, "down", pt0)
+
+	// Another tenant can neither delete the device nor end its period.
+	if err := s.Devices.Delete(ctx, store.Scope{TenantIDs: []int64{b.ID}}, d.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("cross-tenant delete = %v, want ErrNotFound", err)
+	}
+	if _, open, err := s.Periods.OpenStatus(ctx, d.ID); err != nil || !open {
+		t.Fatalf("period after refused delete: open=%v err=%v", open, err)
+	}
+
+	if err := s.Devices.Delete(ctx, store.Scope{TenantIDs: []int64{a.ID}}, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	got := periods(t, s, pt0, time.Now().Add(time.Hour), a.ID)
+	if len(got) != 1 || got[0].Hostname != "core-a" || got[0].DeviceID != nil || got[0].EndedAt == nil {
+		t.Fatalf("history after delete = %+v, want one closed period", got)
+	}
+}

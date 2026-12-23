@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -248,17 +249,26 @@ func idChanged(a, b *int64) bool {
 	return (a == nil) != (b == nil) || (a != nil && *a != *b)
 }
 
-// Delete removes a device inside the scope.
+// Delete removes a device inside the scope and closes its open status period in
+// the same transaction: once device_id is nulled, nothing could close it.
 func (r *Devices) Delete(ctx context.Context, sc Scope, id int64) error {
 	all, ids := sc.args()
-	tag, err := r.pool.Exec(ctx, "DELETE FROM devices WHERE id=$1 AND ($2::bool OR tenant_id = ANY($3))", id, all, ids)
-	if err != nil {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		// The row lock keeps Periods.Transition from opening a period between
+		// the close and the delete.
+		tag, err := tx.Exec(ctx, "SELECT 1 FROM devices WHERE id=$1 AND ($2::bool OR tenant_id = ANY($3)) FOR UPDATE", id, all, ids)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, "UPDATE device_status_periods SET ended_at=GREATEST(now(), started_at) WHERE device_id=$1 AND ended_at IS NULL", id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM devices WHERE id=$1", id)
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	})
 }
 
 // SetAPIPin records the API certificate hash of a device that has none yet. It

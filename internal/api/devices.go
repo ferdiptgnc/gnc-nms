@@ -240,8 +240,8 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
-	// Before the delete: it nulls the period's device_id, after which the open
-	// period can no longer be found.
+	// The store closes the period with the delete; the hook closes it early and
+	// drops the recorder's cached status.
 	s.removed(r, cur.ID)
 	if err := s.Store.Devices.Delete(r.Context(), p.Scope, cur.ID); err != nil {
 		s.storeFail(w, err)
