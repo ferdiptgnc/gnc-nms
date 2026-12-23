@@ -134,6 +134,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/clients", s.searchClients)
 			r.Get("/search", s.search)
 
+			r.Get("/topology", s.topology)
+			r.Put("/topology/layout", s.saveTopologyLayout)
+
 			r.Get("/pollers", s.listPollers)
 			r.Post("/pollers", s.createPoller)
 			r.Get("/pollers/available", s.availablePollers)
