@@ -471,3 +471,33 @@ func TestPeriodIndexes(t *testing.T) {
 		}
 	}
 }
+
+// No event is logged while a device flaps, so that spell is not monitored.
+func TestBackfillExcludesFlapping(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, _ := twoTenants(t, s)
+	d := periodDevice(t, s, a.ID, "core-a", "10.0.0.1")
+	t1, t2 := pt0.Add(time.Hour), pt0.Add(2*time.Hour)
+	for _, e := range []struct {
+		kind string
+		at   time.Time
+	}{{"became_up", pt0}, {"flapping_start", t1}, {"flapping_end", t2}, {"became_down", t2}} {
+		if _, err := s.Pool().Exec(ctx, "INSERT INTO events(tenant_id, device_id, kind, message, created_at) VALUES($1,$2,$3,'m',$4)",
+			a.ID, d.ID, e.kind, e.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.Periods.Backfill(ctx); err != nil || n != 2 {
+		t.Fatalf("Backfill = %d %v, want 2", n, err)
+	}
+	got := periods(t, s, pt0, t2.Add(time.Hour), a.ID)
+	if len(got) != 2 {
+		t.Fatalf("periods = %+v, want 2", got)
+	}
+	wantPeriod(t, got[0], "up", pt0, &t1)
+	wantPeriod(t, got[1], "down", t2, nil)
+	if spell := periods(t, s, t1, t2, a.ID); len(spell) != 0 {
+		t.Fatalf("flapping spell is covered by %+v", spell)
+	}
+}

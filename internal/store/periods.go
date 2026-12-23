@@ -99,18 +99,23 @@ func (r *Periods) Empty(ctx context.Context) (bool, error) {
 // Backfill builds periods from the status events of an empty table and returns
 // how many it wrote. Each event ends the device's previous period; the last one
 // stays open, except for a disabled device, which is never polled again: it ends
-// at the last poll. Events carry no status reason, so it stays empty.
+// at the last poll. No status event is logged while a device flaps, so
+// flapping_start ends the period and opens none: that spell stays unmonitored.
+// Events carry no status reason, so it stays empty.
 func (r *Periods) Backfill(ctx context.Context) (int, error) {
 	tag, err := r.pool.Exec(ctx, `INSERT INTO device_status_periods(tenant_id, device_id, hostname, status, started_at, ended_at)
-		SELECT e.tenant_id, e.device_id, d.hostname,
-			CASE e.kind WHEN 'became_up' THEN 'up' WHEN 'became_down' THEN 'down' ELSE 'unreachable' END,
-			e.created_at,
-			COALESCE(lead(e.created_at) OVER (PARTITION BY e.device_id ORDER BY e.created_at, e.id),
+		SELECT tenant_id, device_id, hostname,
+			CASE kind WHEN 'became_up' THEN 'up' WHEN 'became_down' THEN 'down' ELSE 'unreachable' END,
+			created_at,
+			COALESCE(next_at,
 				-- GREATEST skips NULL: never polled ends at its own start
-				CASE WHEN d.disabled THEN GREATEST(d.last_polled_at, e.created_at) END)
-		FROM events e JOIN devices d ON d.id = e.device_id
-		WHERE e.kind IN ('became_up','became_down','unreachable')
-		ORDER BY e.device_id, e.created_at, e.id`)
+				CASE WHEN disabled THEN GREATEST(last_polled_at, created_at) END)
+		FROM (SELECT e.id, e.tenant_id, e.device_id, e.kind, e.created_at, d.hostname, d.disabled, d.last_polled_at,
+				lead(e.created_at) OVER (PARTITION BY e.device_id ORDER BY e.created_at, e.id) AS next_at
+			FROM events e JOIN devices d ON d.id = e.device_id
+			WHERE e.kind IN ('became_up','became_down','unreachable','flapping_start')) x
+		WHERE kind <> 'flapping_start'
+		ORDER BY device_id, created_at, id`)
 	return int(tag.RowsAffected()), err
 }
 
