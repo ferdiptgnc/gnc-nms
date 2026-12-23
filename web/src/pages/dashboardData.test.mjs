@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
 import { en } from "../i18n/en.ts";
-import { ackThen, alertDescription, eventLed, eventText, filterAlerts, groupEvents, mergeAlerts, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
+import { ackThen, alertDescription, eventLed, eventText, filterAlerts, groupEvents, mergeAlerts, needsAction, plainTitle, stripItems, worstDevices, worstTenants } from "./dashboardData.ts";
 
 const translate = (dict) => (k, vars = {}) => (dict[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m));
 const t = translate(id);
@@ -210,4 +210,44 @@ test("eventLed shows the state an event moved the device into", () => {
   assert.equal(eventLed("notify_failed"), "warning");
   assert.equal(eventLed("rebooted"), "unknown");
   assert.equal(eventLed("something_new"), "unknown");
+});
+
+const availability = (over) => ({ ...dashboard({ up: 1 }), availability: { month: "2026-12", achieved: 99.96, target: 99.5, below: 0, ...over } });
+const note = (item) => item.note && t(item.note.key, item.note.vars);
+
+test("stripItems adds the month's availability with the single customer's target", () => {
+  const items = stripItems(availability(), []);
+  assert.equal(items.length, 6);
+  const last = items[5];
+  assert.equal(t(last.label, last.labelVars), "Ketersediaan Desember");
+  assert.equal(last.value, "99,96%");
+  assert.equal(note(last), "target 99,5%");
+  assert.equal(last.href, "/reports?tab=availability");
+  assert.equal(translate(en)(last.label, stripItems(availability(), [], "en")[5].labelVars), "Availability December");
+});
+
+test("stripItems counts the customers below target when there are several", () => {
+  assert.equal(note(stripItems(availability({ target: null, below: 2 }), [])[5]), "2 pelanggan di bawah target");
+});
+
+test("stripItems never shows a figure for a month without data, nor rounds up to the target", () => {
+  const none = stripItems(availability({ achieved: null, target: null }), [])[5];
+  assert.equal(none.value, "—");
+  assert.equal(none.note, undefined);
+  assert.equal(stripItems(availability({ achieved: 99.499999 }), [])[5].value, "99,49%");
+});
+
+const month = (name, achieved) => ({ name, achieved });
+
+test("worstTenants lists the lowest first, no data last, ties in input order, four by default", () => {
+  const list = [month("a", null), month("b", 100), month("c", 98), month("d", 99), month("e", 98), month("f", null)];
+  assert.deepEqual(worstTenants(list).map((x) => x.name), ["c", "e", "d", "b"]);
+  assert.deepEqual(worstTenants(list, list.length).map((x) => x.name), ["c", "e", "d", "b", "a", "f"]);
+  assert.equal(list[0].name, "a");
+});
+
+test("worstDevices orders devices the same way", () => {
+  const list = [month("a", null), month("b", 100), month("c", 0), month("d", 0), month("e", 50)];
+  assert.deepEqual(worstDevices(list).map((x) => x.name), ["c", "d", "e", "b"]);
+  assert.deepEqual(worstDevices(list, 2).map((x) => x.name), ["c", "d"]);
 });

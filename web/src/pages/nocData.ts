@@ -8,8 +8,8 @@ export const ROTATE_MS = 30_000;
 export type Rotation = { screen: number; paused: boolean; total: number };
 export type NocQuery = { pinned?: number; rotate: boolean; tenant?: number };
 
-/** The screens of this stage: the summary and the map. */
-export const SCREENS = 2;
+/** The screens of this stage: the summary, the map and availability per customer. */
+export const SCREENS = 3;
 
 /** parseNocQuery reads ?layar= (pin a screen), ?putar=0 and ?pelanggan=; anything else is ignored. */
 export function parseNocQuery(q: string): NocQuery {

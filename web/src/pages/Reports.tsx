@@ -2,15 +2,16 @@
 // holds the view: ?tab=availability&month=YYYY-MM&tenant=ID.
 import { useEffect, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, qs, type Availability, type Day, type TenantAvailability, type TenantMonth } from "../api";
+import { api, qs, type Availability, type TenantAvailability, type TenantMonth } from "../api";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { fmtDuration } from "../format";
+import { Achieved, DayLegend } from "../components/Availability";
 import { DayBars } from "../components/DayBars";
-import { IconAlertTriangle, IconDownload, IconPrinter } from "../components/icons";
+import { IconDownload, IconPrinter } from "../components/icons";
 import { Breadcrumb, Empty, ErrorNote, Led, Loading, PageHead, Panel, Select, Tabs, Tooltip } from "../components/ui";
-import { fmtDate, fmtInstant, fmtPct, fmtTarget, monthOptions, reasonLabel } from "./reportData";
+import { fmtDate, fmtInstant, fmtTarget, monthOptions, reasonLabel } from "./reportData";
 
 export function Reports() {
   const { t, locale } = useI18n();
@@ -95,18 +96,6 @@ export function Reports() {
 
 type Answer = { error: unknown; reload: () => void };
 
-function Achieved({ value, target }: { value: number | null; target: number }) {
-  const { t } = useI18n();
-  if (value === null || value >= target) return <>{fmtPct(value, target)}</>;
-  return (
-    <span className="report-below">
-      <IconAlertTriangle />
-      {fmtPct(value, target)}
-      <span className="sr-only">{t("rep.belowTarget")}</span>
-    </span>
-  );
-}
-
 function OutageLabel() {
   const { t } = useI18n();
   return (
@@ -123,22 +112,6 @@ function outage(x: TenantMonth, t: ReturnType<typeof useI18n>["t"]): string {
   return x.achieved === null ? "—" : fmtDuration(x.outage_s, t);
 }
 
-function Legend() {
-  const { t } = useI18n();
-  return (
-    <ul className="report-legend">
-      {(["ok", "minor", "breach", "none"] satisfies Day["state"][]).map((s) => (
-        <li key={s}>
-          <span className="daybar-slot" aria-hidden="true">
-            <span className={`daybar daybar-${s}`} />
-          </span>
-          {t(`rep.legend.${s}`)}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Customers({ list, error, reload, link }: Answer & { list?: Availability; link: (id: number) => string }) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -147,7 +120,7 @@ function Customers({ list, error, reload, link }: Answer & { list?: Availability
   return (
     <>
       <ErrorNote error={error} onRetry={reload} />
-      <Legend />
+      <DayLegend />
       <div className="table-wrap">
         <table className="table">
           <thead>
@@ -230,7 +203,7 @@ function Detail({ report, error, reload, back }: Answer & { report?: TenantAvail
             <dd>{outage(x, t)}</dd>
           </div>
         </dl>
-        <Legend />
+        <DayLegend />
         <DayBars days={x.days} label={t("rep.days", { name: x.name })} />
         {!monitored && <p className="report-note">{t("rep.noData")}</p>}
       </Panel>

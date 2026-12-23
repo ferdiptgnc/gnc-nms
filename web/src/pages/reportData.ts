@@ -18,6 +18,11 @@ export function monthOptions(now: Date, tz = "Asia/Jakarta", n = 24, locale = "i
   });
 }
 
+/** The month's name alone, from "YYYY-MM". */
+export function monthName(month: string, locale: string): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", month: "long" }).format(new Date(`${month}-01`));
+}
+
 /** fmtDate writes a report's "YYYY-MM-DD", already a date in the report's timezone. */
 export function fmtDate(date: string, locale: string): string {
   return new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }).format(new Date(date));

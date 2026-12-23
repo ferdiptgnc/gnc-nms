@@ -1,7 +1,8 @@
 // Pure data shaping for the dashboard, kept free of React and the DOM so it
 // can be tested with node --test.
-import type { Alert, Dashboard, Event, Severity, Status } from "../api";
+import type { Alert, Dashboard, DeviceMonth, Event, Severity, Status, TenantMonth } from "../api";
 import type { Key } from "../i18n";
+import { fmtPct, fmtTarget, monthName } from "./reportData.ts";
 
 /** Alert titles carry a leading emoji for Telegram/WhatsApp; the UI uses LEDs instead. */
 export function plainTitle(s: string): string {
@@ -136,16 +137,17 @@ export function filterAlerts(alerts: Alert[], tab: AlertTab, q: string, t?: T): 
 }
 
 export interface StripItem {
-  key: "down" | "unreachable" | "warning" | "up" | "alerts";
+  key: "down" | "unreachable" | "warning" | "up" | "alerts" | "availability";
   label: Key;
-  value: number;
-  note?: { key: Key; vars?: Record<string, number> };
+  labelVars?: Record<string, string>;
+  value: number | string;
+  note?: { key: Key; vars?: Record<string, string | number> };
   status?: Status;
   href: string;
 }
 
 /** stripItems is the overview's status strip; each segment links to the list it counts. */
-export function stripItems(d: Dashboard, alerts: Alert[] | undefined): StripItem[] {
+export function stripItems(d: Dashboard, alerts: Alert[] | undefined, locale = "id"): StripItem[] {
   const devices = (status: "down" | "unreachable" | "warning" | "up", note?: Key): StripItem => ({
     key: status,
     label: `status.${status}`,
@@ -155,7 +157,7 @@ export function stripItems(d: Dashboard, alerts: Alert[] | undefined): StripItem
     href: `/devices?status=${status}`,
   });
   const open = Object.values(d.alerts).reduce((n, v) => n + v, 0);
-  return [
+  const items: StripItem[] = [
     devices("down", "dash.strip.devices"),
     devices("unreachable", d.devices.unreachable ? "dash.strip.heldNote" : "dash.strip.devices"),
     devices("warning", "dash.strip.devices"),
@@ -169,6 +171,38 @@ export function stripItems(d: Dashboard, alerts: Alert[] | undefined): StripItem
       href: "/alerts",
     },
   ];
+  const a = d.availability;
+  if (a) {
+    items.push({
+      key: "availability",
+      label: "dash.strip.availability",
+      labelVars: { month: monthName(a.month, locale) },
+      value: fmtPct(a.achieved, a.target ?? 100),
+      // One customer has a target; several are counted against their own.
+      note:
+        a.target !== null
+          ? { key: "dash.strip.target", vars: { target: fmtTarget(a.target) } }
+          : a.achieved !== null
+            ? { key: "dash.strip.below", vars: { n: a.below } }
+            : undefined,
+      href: "/reports?tab=availability",
+    });
+  }
+  return items;
+}
+
+/** The n lowest availabilities of the month, worst first; no data goes last, ties keep their order. */
+function worst<T extends { achieved: number | null }>(list: T[], n: number): T[] {
+  const rank = (x: T) => x.achieved ?? Number.MAX_VALUE;
+  return [...list].sort((a, b) => rank(a) - rank(b)).slice(0, n);
+}
+
+export function worstTenants(list: TenantMonth[], n = 4): TenantMonth[] {
+  return worst(list, n);
+}
+
+export function worstDevices(list: DeviceMonth[], n = 4): DeviceMonth[] {
+  return worst(list, n);
 }
 
 export interface EventGroup {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fmtTimer, nextScreen, orderTiles, parseNocQuery, startRotation, tileMode, wallOrder, ROTATE_MS } from "./nocData.ts";
+import { fmtTimer, nextScreen, orderTiles, parseNocQuery, SCREENS, startRotation, tileMode, wallOrder, ROTATE_MS } from "./nocData.ts";
 import { id } from "../i18n/id.ts";
 
 const two = { screen: 1, paused: false, total: 2 };
@@ -11,6 +11,15 @@ test("the screen advances every 30 s and wraps", () => {
   const second = nextScreen(two, 30_000);
   assert.equal(second.screen, 2);
   assert.equal(nextScreen(second, 30_000).screen, 1);
+});
+
+test("the rotation runs over the three screens and layar=3 pins the last", () => {
+  assert.equal(SCREENS, 3);
+  let r = startRotation(parseNocQuery(""), SCREENS);
+  const seen = [r.screen];
+  for (let i = 0; i < 3; i++) seen.push((r = nextScreen(r, ROTATE_MS)).screen);
+  assert.deepEqual(seen, [1, 2, 3, 1]);
+  assert.deepEqual(startRotation(parseNocQuery("?layar=3"), SCREENS), { screen: 3, paused: true, total: 3 });
 });
 
 test("a paused rotation holds", () => {

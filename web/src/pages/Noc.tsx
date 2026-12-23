@@ -1,19 +1,22 @@
 // /noc: the wall screen of the NOC (spec 9.5). Dark, outside the app frame,
-// and useful without being touched: it rotates between the summary and the
-// map, and refetches on live events. One interval drives the clock, the alert
+// and useful without being touched: it rotates between the summary, the
+// map and availability, and refetches on live events. One interval drives the clock, the alert
 // timers, the rotation and the periodic refetch.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { api, qs, type Alert, type Dashboard, type Device, type Port, type Topology } from "../api";
+import { api, qs, type Alert, type Availability, type Dashboard, type Device, type Port, type Topology } from "../api";
 import { useAsync } from "../hooks";
 import { useLive, useLiveStatus } from "../live";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { fmtBps, fmtClock } from "../format";
-import { IconActivity, IconAlertTriangle, IconBuilding, IconHistory, IconNetwork, IconUser } from "../components/icons";
+import { IconActivity, IconAlertTriangle, IconBuilding, IconFileReport, IconHistory, IconNetwork, IconUser } from "../components/icons";
 import { NetworkMap } from "../components/map/NetworkMap";
+import { Achieved, DayLegend } from "../components/Availability";
+import { DayBars } from "../components/DayBars";
 import { Empty, ErrorNote, Led, Loading, SevBadge } from "../components/ui";
-import { eventText, groupEvents, toRow, type ActionRow } from "./dashboardData";
+import { eventText, groupEvents, toRow, worstTenants, type ActionRow } from "./dashboardData";
+import { fmtPct, fmtTarget, monthName } from "./reportData";
 import { fmtTimer, nextScreen, orderTiles, parseNocQuery, SCREENS, startRotation, STATUS_ORDER, tileMode, wallOrder, type NocQuery, type Tile } from "./nocData";
 
 /** Ports and traffic change without an event, so the screen also polls. */
@@ -39,6 +42,8 @@ function Screen({ query }: { query: NocQuery }) {
   const alerts = useAsync(() => api.get<Alert[]>(`/alerts${qs({ tenant, state: "open", limit: 1000 })}`), [tenant]);
   const devices = useAsync(() => api.get<Device[]>(`/devices${scope}`), [tenant]);
   const topo = useAsync(() => api.get<Topology>(`/topology${scope}`), [tenant]);
+  // Not on live events: the month's figures move slowly, the poll is enough.
+  const avail = useAsync(() => api.get<Availability>(`/availability${scope}`), [tenant]);
   const reload = useCallback(() => {
     dash.reload();
     alerts.reload();
@@ -61,10 +66,11 @@ function Screen({ query }: { query: NocQuery }) {
       if (at - polled.current >= REFRESH_MS) {
         polled.current = at;
         reload();
+        avail.reload();
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [reload]);
+  }, [reload, avail.reload]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -102,6 +108,7 @@ function Screen({ query }: { query: NocQuery }) {
 
   const live = useLiveStatus();
   const error = dash.error ?? alerts.error ?? devices.error ?? topo.error;
+  const stale = error ?? avail.error;
   const total = dash.data ? Object.values(dash.data.devices).reduce((n, v) => n + v, 0) : 0;
   const scopeName = tenant ? tenantName(tenant) : t("noc.allTenants");
   const date = new Date(now);
@@ -119,6 +126,14 @@ function Screen({ query }: { query: NocQuery }) {
       <section className="noc-panel noc-map" aria-label={t("map.title")}>
         {map}
       </section>
+    );
+  } else if (shown.rot.screen === 3) {
+    body = avail.data ? (
+      <AvailabilityBoard report={avail.data} />
+    ) : avail.error ? (
+      <ErrorNote error={avail.error} onRetry={avail.reload} />
+    ) : (
+      <Loading />
     );
   } else {
     body = (
@@ -145,10 +160,10 @@ function Screen({ query }: { query: NocQuery }) {
           <h1>{t("noc.title")}</h1>
           <p>{dash.data && topo.data ? t("noc.scope", { scope: scopeName, n: total, m: topo.data.sites.length }) : scopeName}</p>
         </div>
-        {(error || live === "down") && (
+        {(stale || live === "down") && (
           <p className="noc-stale" role="status">
             <IconAlertTriangle />
-            {t(error ? "noc.stale" : "noc.offline")}
+            {t(stale ? "noc.stale" : "noc.offline")}
           </p>
         )}
         <p className="noc-screens">
@@ -237,6 +252,8 @@ function Summary({
             <strong>{dash.devices[s] ?? 0}</strong>
           </li>
         ))}
+        {/* The month's availability stands right after Up. */}
+        {dash.availability && <AvailabilityCount availability={dash.availability} />}
       </ul>
       <div className="noc-cols">
         <div className="noc-left">
@@ -303,6 +320,62 @@ function Summary({
         </ul>
       </footer>
     </>
+  );
+}
+
+function AvailabilityCount({ availability: a }: { availability: NonNullable<Dashboard["availability"]> }) {
+  const { t, locale } = useI18n();
+  const note = a.target !== null ? t("dash.strip.target", { target: fmtTarget(a.target) }) : a.achieved !== null && t("dash.strip.below", { n: a.below });
+  const below = a.achieved !== null && a.target !== null && a.achieved < a.target;
+  return (
+    <li className="noc-panel noc-avail">
+      <span>
+        <IconFileReport />
+        {t("dash.strip.availability", { month: monthName(a.month, locale) })}
+      </span>
+      <p>
+        {below ? (
+          <strong>
+            <Achieved value={a.achieved} target={a.target!} />
+          </strong>
+        ) : (
+          <strong>{fmtPct(a.achieved, a.target ?? 100)}</strong>
+        )}
+        <small>{note}</small>
+      </p>
+    </li>
+  );
+}
+
+/** Screen 3: every customer of the scope, the worst first; those that do not fit are counted. */
+function AvailabilityBoard({ report }: { report: Availability }) {
+  const { t, locale } = useI18n();
+  const rows = worstTenants(report.tenants, report.tenants.length);
+  const [list, more] = useClipped<HTMLUListElement>();
+  return (
+    <section className="noc-panel noc-sla">
+      <header>
+        <IconFileReport />
+        <h2>{t("dash.strip.availability", { month: monthName(report.month, locale) })}</h2>
+        <DayLegend />
+        <p>{t("noc.availNote")}</p>
+      </header>
+      <ul ref={list}>
+        {rows.map((x) => (
+          <li key={x.tenant_id}>
+            <div>
+              <h3>{x.name}</h3>
+              <p className="noc-sub">{t("dash.strip.target", { target: fmtTarget(x.target) })}</p>
+            </div>
+            <DayBars compact days={x.days} label={t("rep.days", { name: x.name })} />
+            <strong>
+              <Achieved value={x.achieved} target={x.target} />
+            </strong>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="noc-sla-more">{t("noc.moreTenants", { n: more })}</p>}
+    </section>
   );
 }
 

@@ -119,6 +119,7 @@
 }
 .noc-counts li {
   display: grid;
+  align-content: start;
   gap: 2px;
   padding: 12px 20px;
 }
@@ -417,6 +418,70 @@
   min-height: 0;
 }
 
+/* The availability number beside Up, with its target as a note. */
+.noc-avail p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
+.noc-avail strong {
+  white-space: nowrap;
+}
+.noc-avail small {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.noc-counts .report-below {
+  gap: 10px;
+}
+.noc .report-below .tabler-icon {
+  width: 0.8em;
+  height: 0.8em;
+}
+
+/* Screen 3: availability per customer, read from across the room. */
+.noc-sla {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.noc-sla > header .report-legend {
+  margin: 0 0 0 24px;
+  font-size: var(--t-13);
+}
+.noc-sla > ul {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.noc-sla > ul > li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 4fr) 240px;
+  align-items: center;
+  gap: 32px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.noc-sla h3 {
+  font-size: var(--t-24);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.noc-sla .daybars-compact .daybar-slot {
+  height: 36px;
+}
+.noc-sla > ul > li > strong {
+  font-size: var(--t-40);
+  text-align: right;
+  white-space: nowrap;
+}
+.noc-sla-more {
+  padding: 12px 24px;
+  color: var(--muted);
+  font-size: var(--t-20);
+}
+
 /* Short screens (1366x768) give the alerts more of the left column. */
 @media (max-height: 860px) {
   .noc {
@@ -458,6 +523,14 @@
   }
   .noc-map .map-canvas {
     min-height: 420px;
+  }
+  .noc-sla > ul > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .noc-sla .daybars {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
   }
 }
 

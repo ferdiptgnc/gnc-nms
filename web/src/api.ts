@@ -7,7 +7,7 @@ export interface User {
   id: number; email: string; name: string; role: Role; tenant_id: number | null;
   locale: "id" | "en"; created_at: string; assigned_tenants: number[];
 }
-export interface Tenant { id: number; name: string; slug: string; down_after: number; created_at: string }
+export interface Tenant { id: number; name: string; slug: string; down_after: number; created_at: string; sla_target: number }
 export interface Me { user: User; tenants: Tenant[]; can_edit: boolean; can_ack: boolean }
 
 export interface Device {
@@ -118,7 +118,10 @@ export interface WalkRow { oid: string; name: string; type: string; value: strin
 export interface WalkResult { rows: WalkRow[]; truncated: boolean; duration_ms: number }
 export interface TestResult { rows: PollerRow[]; truncated: boolean; errors: Record<string, string>; duration_ms: number }
 export interface Mib { id: number; module: string; filename: string; size: number; uploaded_by: number | null; uploaded_at: string }
-export interface Dashboard { devices: Record<string, number>; alerts: Record<string, number>; top_ports: Port[]; busiest_ports: Port[]; events: Event[] }
+export interface Dashboard { devices: Record<string, number>; alerts: Record<string, number>; top_ports: Port[]; busiest_ports: Port[]; events: Event[];
+  /** The current month over the scope; absent for an empty scope. target is set only for exactly one customer. */
+  availability?: { month: string; achieved: number | null; target: number | null; below: number };
+}
 
 // Availability reports (GET /availability). Durations are in seconds.
 export interface Day {
