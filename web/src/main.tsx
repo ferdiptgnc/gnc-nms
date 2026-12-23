@@ -18,6 +18,7 @@ import "./styles/dashboard.css";
 import "./styles/devices.css";
 import "./styles/faceplate.css";
 import "./styles/pollers.css";
+import "./styles/noc.css";
 import "./styles/login.css";
 import "./styles/print.css";
 import { applyTheme } from "./theme";
@@ -42,6 +43,7 @@ import { Users } from "./pages/Users";
 import { Profile } from "./pages/Profile";
 import { Pollers } from "./pages/Pollers";
 import { NetworkMapPage } from "./pages/NetworkMap";
+import { Noc } from "./pages/Noc";
 
 applyTheme();
 
@@ -75,6 +77,7 @@ function App() {
   const role = me.user.role;
   return (
     <Routes>
+      <Route path="noc" element={<Noc />} />
       <Route element={<Layout openAlerts={openAlerts} />}>
         <Route index element={<Dashboard />} />
         <Route path="devices" element={<Devices />} />

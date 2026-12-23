@@ -4,7 +4,7 @@
 // Alerts, SNMP pollers and the ready-made rules of the demo tenant, the
 // clients read from the fake router (Kredensial, the Klien tab and its DHCP
 // pools, the pinned certificate, Cari klien, the pool alert), the network
-// map, then checks
+// map and the NOC wall screen, then checks
 // what a customer viewer must not see;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
@@ -351,6 +351,30 @@ try {
   for (const host of SIMULATED) await page.locator(".map-node", { hasText: host }).waitFor();
   await page.waitForTimeout(500);
   await shot("11-map");
+
+  // The NOC wall screen: the summary rotates, ?layar=2 pins the map.
+  await page.goto(`${base}/noc`);
+  await page.getByRole("heading", { name: "GNC NOC" }).waitFor();
+  await page.getByText("Layar 1 dari 2").waitFor();
+  await page.locator(".noc-tile", { hasText: "PT Demo Nusantara" }).waitFor();
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: join(out, `noc-1-${width}x${height}.png`) });
+  }
+  await page.keyboard.press("ArrowRight");
+  await page.getByText("Layar 2 dari 2").waitFor();
+  await page.keyboard.press("ArrowLeft");
+  await page.getByText("Layar 1 dari 2").waitFor();
+  await page.goto(`${base}/noc?layar=2`);
+  await page.getByText("Layar 2 dari 2").waitFor();
+  await page.locator(".noc-map .map-node", { hasText: "cisco-core-01" }).waitFor();
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: join(out, `noc-2-${width}x${height}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // A customer viewer sees poller results but no poller admin or SNMP walk.
   const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "id-ID" });

@@ -4,6 +4,7 @@
 import { createElement, type ComponentType } from "react";
 import {
   IconAccessPoint as AccessPoint,
+  IconActivity as Activity,
   IconAdjustmentsHorizontal as AdjustmentsHorizontal,
   IconAlertTriangle as AlertTriangle,
   IconArrowLeft as ArrowLeft,
@@ -18,6 +19,7 @@ import {
   IconDeviceTv as DeviceTv,
   IconDotsVertical as DotsVertical,
   IconFileReport as FileReport,
+  IconHistory as History,
   IconKey as Key,
   IconLanguage as Language,
   IconLayoutDashboard as LayoutDashboard,
@@ -55,6 +57,7 @@ function icon(Glyph: ComponentType<IconProps>) {
 }
 
 export const IconAccessPoint = icon(AccessPoint);
+export const IconActivity = icon(Activity);
 export const IconAdjustmentsHorizontal = icon(AdjustmentsHorizontal);
 export const IconAlertTriangle = icon(AlertTriangle);
 export const IconArrowLeft = icon(ArrowLeft);
@@ -69,6 +72,7 @@ export const IconDeviceDesktop = icon(DeviceDesktop);
 export const IconDeviceTv = icon(DeviceTv);
 export const IconDotsVertical = icon(DotsVertical);
 export const IconFileReport = icon(FileReport);
+export const IconHistory = icon(History);
 export const IconKey = icon(Key);
 export const IconLanguage = icon(Language);
 export const IconLayoutDashboard = icon(LayoutDashboard);

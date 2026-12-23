@@ -1,0 +1,462 @@
+/* The NOC wall screen (DESIGN.md "NOC screen (dark)"), 1920x1080, readable at
+   1366x768. The dark palette replaces the light tokens inside .noc only, so the
+   shared LED and map styles follow it. */
+.noc {
+  --surface: var(--noc-surface);
+  --sunken: color-mix(in srgb, var(--noc-surface) 60%, var(--noc-page));
+  --line: var(--noc-line);
+  --lineSoft: var(--noc-line);
+  --ink: var(--noc-ink);
+  --ink2: var(--noc-ink);
+  --muted: var(--noc-muted);
+  --navMuted: var(--noc-muted);
+  --accentInk: var(--noc-ink);
+  --st-up: var(--noc-up);
+  --st-warning: var(--noc-warning);
+  --st-down: var(--noc-down);
+  --st-unreachable: var(--noc-unreachable);
+  --st-unknown: var(--noc-unreachable);
+  --st-bg-down: color-mix(in srgb, var(--led-down) 20%, var(--noc-surface));
+  --st-bg-warning: color-mix(in srgb, var(--led-warning) 12%, var(--noc-surface));
+  color-scheme: dark;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100vh;
+  overflow: hidden;
+  padding: 20px 32px 12px;
+  background: var(--noc-page);
+  color: var(--ink);
+}
+.noc ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.noc .map-legend {
+  padding: 10px 18px;
+}
+.noc-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  min-width: 0;
+  min-height: 0;
+}
+
+.noc-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.noc-logo {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-ctl);
+  background: var(--accent);
+  color: #fff;
+}
+.noc-name {
+  flex: 1;
+  min-width: 0;
+}
+.noc-name h1 {
+  font-size: var(--t-20);
+}
+.noc-name p,
+.noc-clock p {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.noc-stale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--st-warning);
+  font-weight: 600;
+}
+.noc-screens {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.noc-screens span {
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.noc-screens span.on {
+  background: var(--accent);
+}
+.noc-clock {
+  min-width: 220px;
+  text-align: right;
+}
+.noc-clock time {
+  font-size: var(--t-40);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.noc-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.noc ul.noc-counts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.noc-counts li {
+  display: grid;
+  gap: 2px;
+  padding: 12px 20px;
+}
+.noc-counts li > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--t-16);
+}
+.noc-counts .led {
+  width: 12px;
+  height: 12px;
+}
+.noc-counts strong {
+  font-size: var(--t-40);
+  line-height: 1.2;
+}
+.noc-counts .is-down {
+  background: var(--st-bg-down);
+  border-color: color-mix(in srgb, var(--led-down) 50%, var(--line));
+}
+.noc-counts .is-down strong {
+  color: var(--st-down);
+}
+
+.noc-cols {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(380px, 2fr) minmax(0, 3fr);
+  gap: 20px;
+  min-height: 0;
+}
+.noc-left {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+.noc-panel > header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.noc-panel > header p {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.noc-none {
+  padding: 16px;
+  color: var(--muted);
+}
+.noc-sub {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+
+.noc-alerts {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.noc-alerts ul {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.noc-alerts li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.noc-alerts li > .led {
+  width: 12px;
+  height: 12px;
+  margin-top: 6px;
+}
+.noc-alerts h3 {
+  font-size: var(--t-20);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.noc-acked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--st-up);
+  font-size: var(--t-13);
+}
+.noc-timer {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  color: var(--ink);
+}
+.noc-timer .mono {
+  font-size: var(--t-24);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.noc-timer small {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.noc-alerts .sev-critical .noc-timer {
+  color: var(--st-down);
+}
+.noc-alerts li.is-new {
+  animation: noc-flash 1.6s ease-out 1;
+}
+@keyframes noc-flash {
+  0%,
+  35% {
+    background: color-mix(in srgb, var(--led-warning) 45%, var(--noc-surface));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .noc-alerts li.is-new {
+    animation: none;
+  }
+}
+
+.noc-links ul {
+  padding: 6px 16px 10px;
+}
+.noc-links li {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) 44px 108px;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+}
+.noc-links li > :last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+.noc-port {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.noc-meter {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+.noc-meter span {
+  display: block;
+  height: 100%;
+  background: var(--noc-series1);
+}
+.noc-meter.is-out span {
+  background: var(--noc-series2);
+}
+.noc-links li > strong {
+  text-align: right;
+}
+
+.noc-tenants {
+  display: flex;
+  flex-direction: column;
+}
+.noc .noc-tenants ul {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  margin: 16px;
+  overflow: hidden;
+}
+.noc-tile {
+  padding: 12px 16px;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+}
+.noc-tile.is-down {
+  background: var(--st-bg-down);
+  border-color: var(--led-down);
+}
+.noc-tile.is-warn {
+  background: var(--st-bg-warning);
+  border-color: color-mix(in srgb, var(--led-warning) 60%, var(--line));
+}
+.noc-tile h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--t-16);
+}
+.noc-tile h3 span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.noc-words {
+  font-size: var(--t-13);
+  font-weight: 600;
+}
+.noc-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 8px;
+}
+.noc-cells span {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.noc-share {
+  display: flex;
+  height: 10px;
+  margin-top: 8px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+/* Cells and shares: the fill is the status; unknown is a hollow cell. */
+.noc-cells span,
+.noc-share span {
+  background: var(--led-unreachable);
+}
+.noc-cells .st-up,
+.noc-share .st-up {
+  background: var(--led-up);
+}
+.noc-cells .st-warning,
+.noc-share .st-warning {
+  background: var(--led-warning);
+}
+.noc-cells .st-down,
+.noc-share .st-down {
+  background: var(--led-down);
+}
+.noc-cells .st-flapping,
+.noc-share .st-flapping {
+  background: var(--led-flapping);
+}
+.noc-cells .st-unknown,
+.noc-share .st-unknown {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--led-unknown);
+}
+
+.noc-ticker {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+/* One line: an event that does not fit wraps out of sight instead of being cut. */
+.noc .noc-ticker ul {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: 28px;
+  min-width: 0;
+  height: 1.5em;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.noc-ticker li {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.noc-ticker strong {
+  color: var(--ink);
+}
+
+/* Screen 2: the map takes the whole body. */
+.noc-map {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.noc-map .map {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.noc-map .map-canvas {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+/* Short screens (1366x768) give the alerts more of the left column. */
+@media (max-height: 860px) {
+  .noc {
+    gap: 12px;
+    padding: 12px 24px 8px;
+  }
+  .noc-body {
+    gap: 12px;
+  }
+  .noc-counts li {
+    padding: 6px 16px;
+  }
+  .noc-panel > header {
+    padding: 8px 16px;
+  }
+  .noc-alerts li {
+    padding: 8px 16px;
+  }
+  .noc-links li {
+    height: 24px;
+  }
+}
+/* Not a wall screen: one column, scrolling like any page. */
+@media (max-width: 1023px) {
+  .noc {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .noc-head {
+    flex-wrap: wrap;
+  }
+  .noc ul.noc-counts {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .noc-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .noc-map .map-canvas {
+    min-height: 420px;
+  }
+}
