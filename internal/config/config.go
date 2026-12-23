@@ -30,6 +30,8 @@ type Config struct {
 	NotifyAllowNets []netip.Prefix
 	// ClientRetention is how long a client row is kept after it was last seen.
 	ClientRetention time.Duration
+	// Timezone is where availability reports cut their days.
+	Timezone *time.Location
 }
 
 func env(k, def string) string {
@@ -73,6 +75,10 @@ func Load() (Config, error) {
 	}
 	if c.ClientRetention, err = time.ParseDuration(env("GNC_CLIENT_RETENTION", "720h")); err != nil || c.ClientRetention < time.Hour {
 		return c, fmt.Errorf("invalid GNC_CLIENT_RETENTION (minimum 1h)")
+	}
+	tz := env("GNC_TIMEZONE", "Asia/Jakarta")
+	if c.Timezone, err = time.LoadLocation(tz); err != nil {
+		return c, fmt.Errorf("invalid GNC_TIMEZONE %q: %w", tz, err)
 	}
 	if c.NotifyAllowNets, err = notifyAllowNets(); err != nil {
 		return c, err

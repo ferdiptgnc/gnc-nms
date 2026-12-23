@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // GNC_TIMEZONE must work on hosts without zoneinfo
 
 	"gncnms/internal/alerting"
 	"gncnms/internal/api"

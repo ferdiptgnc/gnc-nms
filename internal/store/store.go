@@ -31,6 +31,8 @@ type Store struct {
 	APICredentials *APICredentials
 	Clients        *Clients
 	MapLayouts     *MapLayouts
+	Periods        *Periods
+	Monitor        *Monitor
 }
 
 // New builds a Store. box encrypts secrets at rest.
@@ -53,6 +55,8 @@ func New(pool *pgxpool.Pool, box *secret.Box) *Store {
 	s.APICredentials = &APICredentials{pool: pool, box: box}
 	s.Clients = &Clients{pool: pool}
 	s.MapLayouts = &MapLayouts{pool: pool}
+	s.Periods = &Periods{pool: pool}
+	s.Monitor = &Monitor{pool: pool}
 	return s
 }
 

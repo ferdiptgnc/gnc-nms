@@ -125,3 +125,20 @@ func TestClientRetentionConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadTimezone(t *testing.T) {
+	t.Setenv("GNC_DATABASE_URL", "postgres://x")
+	t.Setenv("GNC_SECRET_KEY", key(32))
+	t.Setenv("GNC_TIMEZONE", "")
+	if c, err := Load(); err != nil || c.Timezone.String() != "Asia/Jakarta" {
+		t.Fatalf("default: %v %v", c.Timezone, err)
+	}
+	t.Setenv("GNC_TIMEZONE", "Europe/Berlin")
+	if c, err := Load(); err != nil || c.Timezone.String() != "Europe/Berlin" {
+		t.Fatalf("Europe/Berlin: %v %v", c.Timezone, err)
+	}
+	t.Setenv("GNC_TIMEZONE", "Nope/Zone")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GNC_TIMEZONE") {
+		t.Fatalf("want GNC_TIMEZONE error, got %v", err)
+	}
+}
