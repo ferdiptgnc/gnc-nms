@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
-import { eventLed, filterAlerts, groupEvents, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
+import { eventLed, filterAlerts, groupEvents, mergeAlerts, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
 
 const alert = (id, over = {}) => ({
   id, device_id: id, severity: "warning", state: "firing", title: `Alert ${id}`, started_at: "2026-12-18T00:00:00Z",
@@ -72,6 +72,19 @@ test("filterAlerts searches title, device and customer, ignoring case and outer 
   assert.deepEqual(ids("  core  "), [1]);
   assert.deepEqual(ids("   "), [1, 2, 3]);
   assert.deepEqual(ids("tidak ada"), []);
+});
+
+test("mergeAlerts keeps one copy per id, the resolved one, newest first", () => {
+  const at = (day) => `2026-12-${day}T00:00:00Z`;
+  const open = [alert(3, { started_at: at("03") }), alert(2, { started_at: at("02") }), alert(1, { started_at: at("01") })];
+  // 2 resolved between the two requests
+  const resolved = [alert(4, { state: "resolved", started_at: at("04") }), alert(2, { state: "resolved", started_at: at("02") })];
+  assert.deepEqual(mergeAlerts(open, resolved).map((a) => [a.id, a.state]), [
+    [4, "resolved"],
+    [3, "firing"],
+    [2, "resolved"],
+    [1, "firing"],
+  ]);
 });
 
 test("stripItems gives the five 2a segments, each linking to its filtered list", () => {

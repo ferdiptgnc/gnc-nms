@@ -44,6 +44,15 @@ export function toRow(a: Alert): ActionRow {
   };
 }
 
+/**
+ * mergeAlerts joins the open and the resolved answers, newest first. An alert
+ * that resolved between the two requests is in both: the resolved copy wins.
+ */
+export function mergeAlerts(open: Alert[], resolved: Alert[]): Alert[] {
+  const byId = new Map([...open, ...resolved].map((a) => [a.id, a]));
+  return [...byId.values()].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || b.id - a.id);
+}
+
 export type AlertTab = "active" | "acked" | "resolved";
 
 const TAB_STATE: Record<AlertTab, Alert["state"]> = { active: "firing", acked: "acknowledged", resolved: "resolved" };

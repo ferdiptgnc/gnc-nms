@@ -25,7 +25,7 @@ export function useAck(done: () => void) {
 }
 
 /** The age is computed on render: the list re-renders to keep it running. */
-export function AlertRow({ row, location, canAck, onAck }: { row: ActionRow; location?: string; canAck: boolean; onAck: (a: Alert) => void }) {
+export function AlertRow({ row, location, canAck, onAck, showDetails }: { row: ActionRow; location?: string; canAck: boolean; onAck: (a: Alert) => void; showDetails?: boolean }) {
   const { t, locale } = useI18n();
   const a = row.alert;
   const cause = row.rootCause;
@@ -44,6 +44,8 @@ export function AlertRow({ row, location, canAck, onAck }: { row: ActionRow; loc
         {location ? `${a.tenant_name}, ${location}` : a.tenant_name}.{" "}
         {resolved && a.resolved_at ? t("al.resolvedSpan", { at, end: fmtClock(a.resolved_at, locale), age }) : t("dash.sinceAge", { at, age })}
       </p>
+      {/* The body's later lines repeat the customer and the time. */}
+      {showDetails && a.details && <p className="act-scope">{a.details.split("\n", 1)[0]}</p>}
       {cause && (
         <div className="act-cause">
           <IconTopologyStar3 />

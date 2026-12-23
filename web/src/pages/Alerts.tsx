@@ -8,7 +8,7 @@ import { useI18n, type Key } from "../i18n";
 import { AlertRow, useAck } from "../components/AlertRow";
 import { IconSearch } from "../components/icons";
 import { ErrorNote, Loading, PageHead, Tabs } from "../components/ui";
-import { filterAlerts, needsAction, toRow, type AlertTab } from "./dashboardData";
+import { filterAlerts, mergeAlerts, needsAction, toRow, type AlertTab } from "./dashboardData";
 
 const TABS: { id: AlertTab; label: Key; empty: Key }[] = [
   { id: "active", label: "al.active", empty: "al.empty" },
@@ -21,7 +21,13 @@ export function Alerts() {
   const { scope, me } = useSession();
   const [tab, setTab] = useState<AlertTab>("active");
   const [q, setQ] = useState("");
-  const list = useAsync(() => api.get<Alert[]>(`/alerts${qs({ ...scope, state: "all", limit: 500 })}`), [scope]);
+  // Two requests, so that a long history never pushes an open alert off the
+  // list. 1000 is the API's maximum.
+  const list = useAsync(async () => {
+    const get = (state: string, limit: number) => api.get<Alert[]>(`/alerts${qs({ ...scope, state, limit })}`);
+    const [open, resolved] = await Promise.all([get("open", 1000), get("resolved", 500)]);
+    return mergeAlerts(open, resolved);
+  }, [scope]);
   useLive(["alert"], list.reload);
   // Running durations are computed on render.
   const [, setNow] = useState(0);
@@ -41,7 +47,7 @@ export function Alerts() {
   const found = (id: AlertTab) => filterAlerts(list.data!, id, q);
   const shown = found(tab);
   // Open alerts are listed in the order to work on them; resolved ones keep the
-  // API's order, newest first.
+  // merged order, newest first.
   const rows = tab === "resolved" ? shown.map(toRow) : needsAction(shown);
 
   return (
@@ -59,7 +65,7 @@ export function Alerts() {
         {rows.length > 0 ? (
           <ul className="act-list">
             {rows.map((r) => (
-              <AlertRow key={r.key} row={r} canAck={!!me?.can_ack} onAck={ack} />
+              <AlertRow key={r.key} row={r} canAck={!!me?.can_ack} onAck={ack} showDetails />
             ))}
           </ul>
         ) : q.trim() ? (
