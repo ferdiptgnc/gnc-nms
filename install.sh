@@ -188,7 +188,11 @@ if [ -n "$new_admin_password" ]; then
   Password : $new_admin_password   (ganti setelah masuk pertama kali)
 EOF
 else
-	echo "  Admin    : akun yang sudah ada (tidak diubah)"
+	cat <<EOF
+  Admin    : $(env_get GNC_ADMIN_EMAIL "$ENV_FILE")
+  Password : kata sandi awal ada di GNC_ADMIN_PASSWORD dalam $ENV_FILE
+             (berlaku sampai diganti di aplikasi)
+EOF
 fi
 cat <<EOF
   Pengaturan: $ENV_FILE
