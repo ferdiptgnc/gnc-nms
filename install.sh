@@ -145,6 +145,8 @@ GNC_ADMIN_EMAIL=$GNC_ADMIN_EMAIL
 GNC_ADMIN_PASSWORD=$new_admin_password
 GNC_HTTP_PORT=$GNC_HTTP_PORT
 GNC_POLL_INTERVAL=60s
+# Jarak antar perhitungan prediksi kapasitas (minimal 15m).
+GNC_FORECAST_INTERVAL=1h
 GNC_POLL_WORKERS=64
 # Zona waktu batas hari dan bulan laporan ketersediaan.
 GNC_TIMEZONE=Asia/Jakarta

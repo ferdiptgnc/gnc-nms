@@ -282,7 +282,7 @@ dibiarkan menyala tetap masuk karena ia mengambil data secara berkala.
 | `GNC_ADMIN_EMAIL`, `GNC_ADMIN_PASSWORD` | | | Admin platform pertama, dibuat hanya jika belum ada pengguna sama sekali |
 | `GNC_POLL_INTERVAL` | | `60s` | Interval polling |
 | `GNC_TIMEZONE` | | `Asia/Jakarta` | Zona waktu batas hari dan bulan laporan ketersediaan. Dengan Docker Compose, isi di `deploy/.env`. |
-| `GNC_FORECAST_INTERVAL` | | `1h` | Jarak antar perhitungan [Prediksi kapasitas](#prediksi-kapasitas) (minimal 15m) |
+| `GNC_FORECAST_INTERVAL` | | `1h` | Jarak antar perhitungan [Prediksi kapasitas](#prediksi-kapasitas) (minimal 15m). Dengan Docker Compose, isi di `deploy/.env`. |
 | `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
 | `GNC_CUSTOM_WORKERS` | | `8` | Jumlah sesi SNMP paralel untuk poller buatan sendiri (minimal 1) |
 | `GNC_POLLER_MAX_SERIES` | | `2000` | Batas seri metrik poller buatan sendiri per perangkat; baris tabel di atas batas tidak digrafikkan dan ditandai "dibatasi" (minimal 100) |
