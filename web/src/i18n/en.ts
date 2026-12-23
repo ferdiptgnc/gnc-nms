@@ -544,7 +544,7 @@ export const en = {
   "cl.src.hotspot": "Hotspot",
   "cl.src.wireless": "Wireless",
   "cl.src.capsman": "CAPsMAN",
-  "cl.showGone": "show disconnected",
+  "cl.showGone": "Show disconnected",
   "cl.col.status": "Status",
   "cl.col.name": "Name / user",
   "cl.col.ip": "IP",

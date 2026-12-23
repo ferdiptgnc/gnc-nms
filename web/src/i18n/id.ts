@@ -544,7 +544,7 @@ export const id = {
   "cl.src.hotspot": "Hotspot",
   "cl.src.wireless": "Wireless",
   "cl.src.capsman": "CAPsMAN",
-  "cl.showGone": "tampilkan yang sudah putus",
+  "cl.showGone": "Tampilkan yang sudah putus",
   "cl.col.status": "Status",
   "cl.col.name": "Nama / user",
   "cl.col.ip": "IP",

@@ -91,8 +91,9 @@
 .linkish:hover {
   text-decoration: underline;
 }
-/* `font: inherit` above would undo the smaller size of an identifier. */
+/* `font: inherit` above would undo the mono face and the smaller size of an identifier. */
 .linkish.mono {
+  font-family: var(--mono);
   font-size: 0.93em;
 }
 
