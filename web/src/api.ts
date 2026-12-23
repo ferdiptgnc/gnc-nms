@@ -114,6 +114,23 @@ export interface TestResult { rows: PollerRow[]; truncated: boolean; errors: Rec
 export interface Mib { id: number; module: string; filename: string; size: number; uploaded_by: number | null; uploaded_at: string }
 export interface Dashboard { devices: Record<string, number>; alerts: Record<string, number>; top_ports: Port[]; events: Event[] }
 
+/** GET /topology: the map of the caller's view and its saved positions. */
+export interface TopologyNode {
+  /** "d:<deviceId>", or "ext:gnc" for every parent outside the caller's scope. */
+  id: string; device_id?: number; name: string; ip: string; status: string; reason: string; vendor: string;
+  model: string; tenant_id: number; tenant_name: string; site: string; rtt_ms: number; external: boolean;
+}
+export interface TopologySite { key: string; label: string; tenant_id: number }
+export interface TopologyEdge {
+  /** from is the parent. */
+  id: string; from: string; to: string; kind: "parent"; from_port: string; to_port: string;
+  status: "up" | "down" | "stale"; util: number | null; speed_bps: number; in_bps: number; out_bps: number;
+}
+export interface Topology {
+  nodes: TopologyNode[]; edges: TopologyEdge[]; sites: TopologySite[];
+  positions: Record<string, [number, number]>; layout_key: string; can_edit_layout: boolean;
+}
+
 export class ApiError extends Error {
   /** fields maps a form path ("definition.fields[1].oid") to its error, when the server sent them. */
   constructor(public status: number, message: string, public fields?: Record<string, string>) {

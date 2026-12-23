@@ -2,7 +2,8 @@
 // logs in, visits Dashboard, Devices, DeviceDetail (graphs, Tabel, ports),
 // Alerts, SNMP pollers and the ready-made rules of the demo tenant, the
 // clients read from the fake router (Kredensial, the Klien tab and its DHCP
-// pools, the pinned certificate, Cari klien, the pool alert), then checks
+// pools, the pinned certificate, Cari klien, the pool alert), the network
+// map, then checks
 // what a customer viewer must not see;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
@@ -225,6 +226,12 @@ try {
   await shot("10-bell");
   await page.keyboard.press("Escape");
 
+  await page.getByRole("link", { name: "Peta jaringan", exact: true }).click();
+  await page.getByRole("heading", { name: "Peta jaringan", level: 1 }).waitFor();
+  for (const host of SIMULATED) await page.locator(".map-node", { hasText: host }).waitFor();
+  await page.waitForTimeout(500);
+  await shot("11-map");
+
   // A customer viewer sees poller results but no poller admin or SNMP walk.
   const viewer = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: "id-ID" });
   const vp = await viewer.newPage();
@@ -244,6 +251,34 @@ try {
   await vp.locator(".chart").first().waitFor();
   if (await vp.getByRole("button", { name: "SNMP walk" }).count()) throw new Error("a tenant viewer sees the SNMP walk button");
   await vp.screenshot({ path: join(out, "08-viewer-device.png"), fullPage: true });
+
+  // The viewer's map draws their own devices and nobody else's.
+  await vp.getByRole("link", { name: "Peta jaringan", exact: true }).click();
+  await vp.locator(".map-node", { hasText: "cisco-core-01" }).waitFor();
+  if ((await vp.locator(".map-canvas").innerText()).includes("router-cabang-bogor")) throw new Error("the viewer's map shows another customer's device");
+  await vp.screenshot({ path: join(out, "12-viewer-map.png"), fullPage: true });
+
+  // Where CV Contoh Jaya's router hangs under a device of another customer,
+  // that customer's viewer sees only "Jaringan GNC" in its place. The parent
+  // and the viewer come from the dev seed; without them there is nothing to see.
+  const devices = await (await ctx.request.get(`${base}/api/v1/devices`)).json();
+  const branch = devices.find((d) => d.hostname === "router-cabang-bogor");
+  const core = devices.find((d) => d.id === branch?.parent_id);
+  if (core && core.tenant_id !== branch.tenant_id) {
+    const other = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "id-ID" });
+    const login = await other.request.post(`${base}/api/v1/auth/login`, {
+      data: { email: process.env.GNC_CONTOH_VIEWER_EMAIL ?? "viewer@contoh.local", password: process.env.GNC_CONTOH_VIEWER_PASSWORD ?? "gnc-viewer-123" },
+    });
+    if (login.ok()) {
+      const op = await other.newPage();
+      op.on("console", (m) => m.type() === "error" && !expected(m) && errors.push(`console(contoh): ${m.text()}`));
+      op.on("pageerror", (e) => errors.push(`pageerror(contoh): ${e.message}`));
+      await op.goto(`${base}/map`);
+      await op.locator(".map-node", { hasText: "Jaringan GNC" }).waitFor();
+      if ((await op.locator("main").innerText()).includes(core.hostname)) throw new Error(`the map names ${core.hostname} to a customer who may not see it`);
+      await op.screenshot({ path: join(out, "13-viewer-map-external.png"), fullPage: true });
+    } else console.log("skipped: no CV Contoh Jaya viewer to check the map's external node");
+  } else console.log("skipped: no cross-customer parent to check the map's external node");
 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, storageState: await ctx.storageState() });
   const mp = await phone.newPage();

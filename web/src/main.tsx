@@ -14,6 +14,7 @@ import "./styles/base.css";
 import "./styles/controls.css";
 import "./styles/panels.css";
 import "./styles/shell.css";
+import "./styles/map.css";
 import "./styles/print.css";
 import { applyTheme } from "./theme";
 import { I18nProvider, useI18n } from "./i18n";
@@ -36,6 +37,7 @@ import { Tenants } from "./pages/Tenants";
 import { Users } from "./pages/Users";
 import { Profile } from "./pages/Profile";
 import { Pollers } from "./pages/Pollers";
+import { NetworkMapPage } from "./pages/NetworkMap";
 
 applyTheme();
 
@@ -74,6 +76,7 @@ function App() {
         <Route path="devices" element={<Devices />} />
         <Route path="devices/new" element={me.can_edit ? <AddDevice /> : <Navigate to="/devices" replace />} />
         <Route path="devices/:id" element={<DeviceDetail />} />
+        <Route path="map" element={<NetworkMapPage />} />
         <Route path="alerts" element={<Alerts />} />
         <Route path="clients" element={<Clients />} />
         <Route path="rules" element={<Rules />} />
