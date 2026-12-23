@@ -348,8 +348,9 @@
   flex: 0 1 88px;
   min-width: 0;
 }
-.stile-row .strip-note {
-  text-align: right;
+/* Under the value, on one line: beside it a narrow tile wraps it. */
+.stile .strip-note {
+  white-space: nowrap;
 }
 
 .dd-tabs {

@@ -46,7 +46,7 @@ export function since(iso: string, until?: string | null): number {
 
 /** Bits per second with SI units. */
 export function fmtBps(v: number): string {
-  if (!isFinite(v) || v <= 0) return "0";
+  if (!isFinite(v) || v <= 0) return "0 bps";
   const units = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
   let i = 0;
   while (v >= 1000 && i < units.length - 1) {

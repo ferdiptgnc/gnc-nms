@@ -1,7 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { align, legendLabel, peakSeries, sparkPath } from "./chartData.ts";
+import { align, legendLabel, peakSeries, sparkDots, sparkPath } from "./chartData.ts";
 import { id } from "../i18n/id.ts";
 
 const every = (start, step, n, value = 1) => Array.from({ length: n }, (_, i) => [start + i * step, value]);
@@ -83,4 +83,13 @@ test("a series whose own label means nothing takes the name it is given", () => 
   const tr = (k) => id[k] ?? k;
   assert.equal(legendLabel("poller", "0", "leases", tr), "leases");
   assert.equal(legendLabel("poller_rows", "", "jumlah baris", tr), "jumlah baris");
+});
+
+test("sparkDots marks the samples that no line reaches", () => {
+  // one sample alone in the window
+  assert.equal(sparkDots([[750, 3]], 100, 22, [0, 1000]), "M75,11h0");
+  // samples on both sides of gaps: only the lone one in the middle gets a dot
+  assert.equal(sparkDots([[0, 0], [60, 0], [500, 10], [940, 0], [1000, 0]], 100, 22, [0, 1000]), "M50,1h0");
+  assert.equal(sparkDots([[0, 1], [60, 2]], 100, 22), "");
+  assert.equal(sparkDots([], 100, 22), "");
 });

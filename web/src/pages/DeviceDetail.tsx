@@ -22,7 +22,7 @@ import { SensorStrip } from "../components/SensorStrip";
 import { sensorTiles, type TileId } from "../components/sensorStrip";
 import { reasonText, statusSeconds } from "../components/deviceStatus";
 import { metricItems } from "../components/pollerData";
-import { eventLed, groupEvents, plainTitle, type EventGroup } from "./dashboardData";
+import { eventLed, eventText, groupEvents, type EventGroup } from "./dashboardData";
 import { DeviceForm, fromDevice } from "../components/DeviceForm";
 import { systemName, vendorName } from "../components/deviceNames";
 import { IconDotsVertical, IconLayoutDashboard, IconListSearch, IconPencil, IconRefresh, IconShieldLock, IconTrash } from "../components/icons";
@@ -60,16 +60,21 @@ export function DeviceDetail() {
   const tables = useAsync(() => api.get<PollerRowsView[]>(`/devices/${id}/poller-rows`), [id]);
   const clients = useAsync(() => api.get<DeviceClients>(`/devices/${id}/clients`), [id]);
   // Two subscriptions, as each keeps only the newest event of its debounce:
-  // together an alert would swallow this device's own update.
-  useLive(["device"], (e) => {
-    if (e.data.id !== id && e.data.device_id !== id) return;
-    dev.reload();
-    ports.reload();
-    sensors.reload();
-    events.reload();
-    tables.reload();
-    clients.reload();
-  });
+  // together an alert would swallow this device's own update. Other devices'
+  // events are refused before the debounce for the same reason.
+  useLive(
+    ["device"],
+    () => {
+      dev.reload();
+      ports.reload();
+      sensors.reload();
+      events.reload();
+      tables.reload();
+      clients.reload();
+    },
+    800,
+    (e) => e.data.id === id || e.data.device_id === id,
+  );
   // A fired or resolved alert does not say which device it is about.
   useLive(["alert"], () => {
     alerts.reload();
@@ -377,7 +382,7 @@ export function DeviceDetail() {
 }
 
 function EventList({ groups }: { groups: EventGroup[] }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <ol className="ev-list">
       {groups.map((g) => (
@@ -386,7 +391,7 @@ function EventList({ groups }: { groups: EventGroup[] }) {
             {fmtClock(g.at, locale)}
           </time>
           <Led status={eventLed(g.kind)} />
-          <span>{plainTitle(g.message)}</span>
+          <span>{eventText(g, t)}</span>
         </li>
       ))}
     </ol>

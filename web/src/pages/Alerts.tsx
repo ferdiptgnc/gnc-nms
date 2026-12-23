@@ -44,11 +44,11 @@ export function Alerts() {
     );
   }
 
-  const found = (id: AlertTab) => filterAlerts(list.data!, id, q);
+  const found = (id: AlertTab) => filterAlerts(list.data!, id, q, t);
   const shown = found(tab);
   // Open alerts are listed in the order to work on them; resolved ones keep the
   // merged order, newest first.
-  const rows = tab === "resolved" ? shown.map(toRow) : needsAction(shown);
+  const rows = tab === "resolved" ? shown.map((a) => toRow(a, t)) : needsAction(shown, t);
 
   return (
     <>

@@ -4,12 +4,21 @@ import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
 import { reasonText, statusSeconds } from "./deviceStatus.ts";
 
-const t = (k) => id[k] ?? k;
+const t = (k, v = {}) => (id[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => v[n] ?? m);
 
 test("a parent outside the viewer's scope is never named", () => {
   const d = { status_reason: "parent_down", parent_outside_scope: true };
   assert.equal(reasonText(d, t), "Induk di luar cakupan Anda sedang down");
   assert.equal(reasonText({ ...d, parent_outside_scope: false }, t), "Perangkat induk down");
+});
+
+test("staff, who may see the other customer, are not told it is outside their scope", () => {
+  const d = { status_reason: "parent_down", parent_outside_scope: true };
+  assert.equal(reasonText(d, t, { parent: "core-01" }), "Induk core-01 di pelanggan lain sedang down");
+  assert.equal(reasonText(d, t, {}), "Induk di pelanggan lain sedang down");
+  // a parent of the same customer, or another reason, reads as for anyone
+  assert.equal(reasonText({ ...d, parent_outside_scope: false }, t, {}), "Perangkat induk down");
+  assert.equal(reasonText({ status_reason: "icmp_failed", parent_outside_scope: true }, t, {}), "Ping gagal, SNMP menjawab");
 });
 
 test("other reasons read the same either way, and an unknown or missing one reads empty", () => {

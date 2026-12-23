@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fmtTimer, nextScreen, orderTiles, parseNocQuery, startRotation, tileMode, wallOrder, ROTATE_MS } from "./nocData.ts";
+import { id } from "../i18n/id.ts";
 
 const two = { screen: 1, paused: false, total: 2 };
 
@@ -58,11 +59,14 @@ test("tileMode switches to a bar above 200 devices", () => {
   assert.equal(tileMode(201), "bar");
 });
 
-test("fmtTimer", () => {
-  assert.equal(fmtTimer(18968), "5:16:08");
-  assert.equal(fmtTimer(252), "0:04:12");
-  assert.equal(fmtTimer(-3), "0:00:00");
-  assert.equal(fmtTimer(100 * 3600 + 1.9), "100:00:01");
+test("fmtTimer counts h:mm:ss below a day, days and hours from then on", () => {
+  const t = (k, v) => id[k].replace(/\{(\w+)\}/g, (_, n) => String(v[n]));
+  assert.equal(fmtTimer(18968, t), "5:16:08");
+  assert.equal(fmtTimer(252, t), "0:04:12");
+  assert.equal(fmtTimer(-3, t), "0:00:00");
+  assert.equal(fmtTimer(24 * 3600 - 0.5, t), "23:59:59");
+  assert.equal(fmtTimer(24 * 3600, t), "1 h 0 j");
+  assert.equal(fmtTimer(142 * 3600 + 61, t), "5 h 22 j");
 });
 
 test("wallOrder: severity, then unacknowledged, then newest; resolved left out", () => {

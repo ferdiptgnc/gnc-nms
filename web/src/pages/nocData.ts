@@ -1,6 +1,7 @@
 // Pure data shaping for the NOC screen, kept free of React and the DOM so it
 // can be tested with node --test.
 import type { Alert, Device, Tenant } from "../api";
+import { fmtDuration } from "../format.ts";
 
 export const ROTATE_MS = 30_000;
 
@@ -93,9 +94,10 @@ export function tileMode(deviceCount: number): "cells" | "bar" {
   return deviceCount > 200 ? "bar" : "cells";
 }
 
-/** fmtTimer writes a running age as h:mm:ss; hours are not folded into days. */
-export function fmtTimer(seconds: number): string {
+/** fmtTimer writes a running age as h:mm:ss, and in days and hours from 24 h on. */
+export function fmtTimer(seconds: number, t: Parameters<typeof fmtDuration>[1]): string {
   const s = Math.max(0, Math.floor(seconds));
+  if (s >= 86_400) return fmtDuration(s, t);
   const two = (n: number) => String(n).padStart(2, "0");
   return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }

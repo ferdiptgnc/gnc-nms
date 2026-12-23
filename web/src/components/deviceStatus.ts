@@ -4,11 +4,20 @@ import type { Key } from "../i18n";
 
 /**
  * reasonText is the translated status reason, or "" when there is none. A
- * parent outside the viewer's scope is described, never named.
+ * parent outside the viewer's scope is described, never named. Pass staff
+ * when the viewer is GNC staff, for whom such a parent is only another
+ * customer's, with its name if they may see it.
  */
-export function reasonText(device: { status_reason?: string; parent_outside_scope?: boolean }, t: (k: Key) => string): string {
+export function reasonText(
+  device: { status_reason?: string; parent_outside_scope?: boolean },
+  t: (k: Key, vars?: Record<string, string>) => string,
+  staff?: { parent?: string },
+): string {
   const reason = device.status_reason;
   if (!reason) return "";
+  if (staff && reason === "parent_down" && device.parent_outside_scope) {
+    return staff.parent ? t("reason.parent_other_named", { name: staff.parent }) : t("reason.parent_other");
+  }
   const key = reason === "parent_down" && device.parent_outside_scope ? "reason.parent_outside" : `reason.${reason}`;
   const why = t(key as Key);
   return why.startsWith("reason.") ? "" : why;

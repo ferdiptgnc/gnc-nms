@@ -8,7 +8,7 @@ import { useLive } from "../../live";
 import { useSession } from "../../session";
 import { useI18n } from "../../i18n";
 import { fmtTime } from "../../format";
-import { plainTitle } from "../../pages/dashboardData";
+import { alertDescription } from "../../pages/dashboardData";
 import { ErrorNote, Led, Loading, SevBadge, Tooltip } from "../ui";
 import { useFloating } from "../ui/floating";
 import { IconBell } from "../icons";
@@ -33,9 +33,10 @@ function Recent() {
             <Link to={a.device_id ? `/devices/${a.device_id}` : "/alerts"} className="bell-item">
               <span className="bell-title">
                 <Led status={SEVERITY_LED[a.severity]} />
-                <span>{plainTitle(a.title)}</span>
+                <span>{a.device_name ?? a.tenant_name}</span>
                 <SevBadge sev={a.severity} />
               </span>
+              <span>{alertDescription(a, t)}</span>
               <span className="bell-meta">
                 {isStaff && !tenant && <span>{a.tenant_name}</span>}
                 <span>{fmtTime(a.started_at, locale)}</span>

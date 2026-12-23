@@ -79,7 +79,7 @@ export function Dashboard() {
       scope: isStaff && !tenant ? t("dash.allTenants") : tenantName(tenant),
       time: fmtClock(updated, locale),
     });
-  const strip = stripItems(d, alerts.data ?? []).map((i) => ({
+  const strip = stripItems(d, alerts.error ? undefined : alerts.data).map((i) => ({
     ...i,
     label: t(i.label),
     note: i.note && t(i.note.key, i.note.vars),
@@ -132,7 +132,7 @@ function MapPanel({ topology, error, onRetry }: { topology?: Topology; error: Ap
 
 function ActionPanel({ alerts, topology, canAck, onAcked }: { alerts: Alert[]; topology?: Topology; canAck: boolean; onAcked: () => void }) {
   const { t } = useI18n();
-  const rows = needsAction(alerts);
+  const rows = needsAction(alerts, t);
   const ack = useAck(onAcked);
   // The alert does not carry the location; the map's site key does
   // ("tenantId|location"). Its site label would repeat the customer name.

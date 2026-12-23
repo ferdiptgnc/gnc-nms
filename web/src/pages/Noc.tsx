@@ -8,12 +8,12 @@ import { api, qs, type Alert, type Dashboard, type Device, type Port, type Topol
 import { useAsync } from "../hooks";
 import { useLive, useLiveStatus } from "../live";
 import { useSession } from "../session";
-import { useI18n, type Key } from "../i18n";
+import { useI18n } from "../i18n";
 import { fmtBps, fmtClock } from "../format";
 import { IconActivity, IconAlertTriangle, IconBuilding, IconHistory, IconNetwork, IconUser } from "../components/icons";
 import { NetworkMap } from "../components/map/NetworkMap";
-import { Empty, ErrorNote, Led, Loading } from "../components/ui";
-import { groupEvents, plainTitle, toRow, type ActionRow } from "./dashboardData";
+import { Empty, ErrorNote, Led, Loading, SevBadge } from "../components/ui";
+import { eventText, groupEvents, toRow, type ActionRow } from "./dashboardData";
 import { fmtTimer, nextScreen, orderTiles, parseNocQuery, SCREENS, startRotation, STATUS_ORDER, tileMode, wallOrder, type NocQuery, type Tile } from "./nocData";
 
 /** Ports and traffic change without an event, so the screen also polls. */
@@ -177,23 +177,27 @@ function Screen({ query }: { query: NocQuery }) {
 function useClipped<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [hidden, setHidden] = useState(0);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = ref.current;
-      if (!el) return setHidden(0);
-      const bottom = el.getBoundingClientRect().bottom + 1;
-      let n = 0;
-      for (const child of el.children as HTMLCollectionOf<HTMLElement>) {
-        const cut = child.getBoundingClientRect().bottom > bottom;
-        child.style.visibility = cut ? "hidden" : "";
-        if (cut) n++;
-      }
-      setHidden(n);
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return setHidden(0);
+    const bottom = el.getBoundingClientRect().bottom + 1;
+    let n = 0;
+    for (const child of el.children as HTMLCollectionOf<HTMLElement>) {
+      const cut = child.getBoundingClientRect().bottom > bottom;
+      child.style.visibility = cut ? "hidden" : "";
+      if (cut) n++;
+    }
+    setHidden(n);
+  }, []);
+  useLayoutEffect(measure);
+  // A web font that arrives late changes the row heights without a render.
+  useEffect(() => {
+    let mounted = true;
+    void document.fonts.ready.then(() => mounted && measure());
+    return () => {
+      mounted = false;
     };
-    measure();
-    // A web font that arrives late changes the row heights without a render.
-    void document.fonts.ready.then(measure);
-  });
+  }, [measure]);
   return [ref, hidden] as const;
 }
 
@@ -215,7 +219,7 @@ function Summary({
   onFlashed: (id: number) => void;
 }) {
   const { t, locale } = useI18n();
-  const rows = wallOrder(alerts).map(toRow);
+  const rows = wallOrder(alerts).map((a) => toRow(a, t));
   const [list, moreAlerts] = useClipped<HTMLUListElement>();
   const [grid, moreTiles] = useClipped<HTMLUListElement>();
   const counts = (["down", "unreachable", "warning", "flapping", "up"] as const).filter((s) => s !== "flapping" || dash.devices.flapping);
@@ -285,7 +289,7 @@ function Summary({
         <IconHistory />
         <ul aria-label={t("noc.events")}>
           {events.map((e) => {
-            const message = plainTitle(e.message);
+            const message = eventText(e, t);
             const names = e.devices.map((d) => d.name).filter((n) => !message.includes(n));
             // A reboot of the whole rack is one event: count it, do not list it.
             const who = names.length > 3 ? t("map.devices", { n: names.length }) : names.join(", ");
@@ -312,10 +316,10 @@ function NocAlert({ row, topology, now, fresh, onFlashed }: { row: ActionRow; to
     <li className={`sev-${a.severity}${fresh ? " is-new" : ""}`} onAnimationEnd={() => onFlashed(a.id)}>
       <Led status={SEVERITY_LED[a.severity]} />
       <div>
-        <h3>{a.device_name ?? a.tenant_name}</h3>
-        <p>
-          {t(`sev.${a.severity}` as Key)}: {row.title}
-        </p>
+        <h3>
+          {a.device_name ?? a.tenant_name} <SevBadge sev={a.severity} />
+        </h3>
+        <p>{row.description}</p>
         <p className="noc-sub">
           {location ? `${a.tenant_name}, ${location}` : a.tenant_name}
           {held > 0 && `. ${t("noc.held", { n: held })}`}
@@ -328,7 +332,7 @@ function NocAlert({ row, topology, now, fresh, onFlashed }: { row: ActionRow; to
         )}
       </div>
       <div className="noc-timer">
-        <span className="mono">{fmtTimer((now - Date.parse(a.started_at)) / 1000)}</span>
+        <span className="mono">{fmtTimer((now - Date.parse(a.started_at)) / 1000, t)}</span>
         <small>{t("noc.since", { at: fmtClock(a.started_at, locale) })}</small>
       </div>
     </li>

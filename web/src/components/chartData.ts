@@ -69,13 +69,9 @@ export function peakSeries(series: Series[]): [number, number][] {
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/**
- * sparkPath draws time-ordered points as an SVG path in a w×h box, highest
- * value at the top with a 1px inset so the stroke is not clipped. Like the
- * full chart, it breaks the line where samples stop for a while.
- */
-export function sparkPath(points: [number, number][], w: number, h: number, window?: [number, number]): string {
-  if (points.length === 0) return "";
+/** plotSpark places time-ordered points in a w×h box; jump marks one that no line reaches from the left. */
+function plotSpark(points: [number, number][], w: number, h: number, window?: [number, number]) {
+  if (points.length === 0) return [];
   // With a window the x axis matches the chart's time range, so a device
   // with only recent data draws a short line at the right end.
   const [t0, t1] = window ?? [points[0][0], points[points.length - 1][0]];
@@ -89,10 +85,24 @@ export function sparkPath(points: [number, number][], w: number, h: number, wind
   });
   const x = (t: number) => (t1 === t0 ? 0 : round1(((t - t0) / (t1 - t0)) * w));
   const y = (v: number) => (hi === lo ? round1(h / 2) : round1(h - 1 - ((v - lo) / (hi - lo)) * (h - 2)));
-  return points
-    .map(([t, v], i) => {
-      const jump = i === 0 || t - points[i - 1][0] > GAP_STEPS * step;
-      return `${jump ? "M" : "L"}${x(t)},${y(v)}`;
-    })
+  return points.map(([t, v], i) => ({ x: x(t), y: y(v), jump: i === 0 || t - points[i - 1][0] > GAP_STEPS * step }));
+}
+
+/**
+ * sparkPath draws time-ordered points as an SVG path in a w×h box, highest
+ * value at the top with a 1px inset so the stroke is not clipped. Like the
+ * full chart, it breaks the line where samples stop for a while.
+ */
+export function sparkPath(points: [number, number][], w: number, h: number, window?: [number, number]): string {
+  return plotSpark(points, w, h, window)
+    .map((p) => `${p.jump ? "M" : "L"}${p.x},${p.y}`)
+    .join("");
+}
+
+/** sparkDots is a zero-length stroke, drawn round as a dot, for every sample with no line on either side. */
+export function sparkDots(points: [number, number][], w: number, h: number, window?: [number, number]): string {
+  return plotSpark(points, w, h, window)
+    .filter((p, i, all) => p.jump && (all[i + 1]?.jump ?? true))
+    .map((p) => `M${p.x},${p.y}h0`)
     .join("");
 }

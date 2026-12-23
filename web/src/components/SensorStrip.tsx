@@ -17,8 +17,9 @@ export function SensorStrip({ deviceId, tiles, onPick }: { deviceId: number; til
             <span className="strip-label">{t(`tile.${tile.id}` as Key)}</span>
             <span className="stile-row">
               <span className="strip-value num">{tile.value}</span>
-              {tile.id === "ports" ? tile.note && <span className="strip-note">{tile.note}</span> : <TileSpark deviceId={deviceId} kind={tile.id} />}
+              {tile.id !== "ports" && <TileSpark deviceId={deviceId} kind={tile.id} />}
             </span>
+            {tile.note && <span className="strip-note">{tile.note}</span>}
           </button>
         </li>
       ))}
@@ -28,5 +29,7 @@ export function SensorStrip({ deviceId, tiles, onPick }: { deviceId: number; til
 
 function TileSpark({ deviceId, kind }: { deviceId: number; kind: TileId }) {
   const data = useAsync(() => api.get<Series[]>(`/devices/${deviceId}/graph${qs({ kind, range: "24h" })}`), [deviceId, kind]);
-  return <Sparkline points={sparkPoints(kind, data.data ?? [])} w={88} h={24} />;
+  // The last 24 hours, so that a device with little data does not look like a full day of it.
+  const now = Math.floor(Date.now() / 1000);
+  return <Sparkline points={sparkPoints(kind, data.data ?? [])} w={88} h={24} window={[now - 86_400, now]} />;
 }

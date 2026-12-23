@@ -6,7 +6,8 @@ import { fmtBps, fmtDuration, fmtSpeed } from "../../format";
 import { useAsync } from "../../hooks";
 import { useI18n, type Key } from "../../i18n";
 import { useLive } from "../../live";
-import { plainTitle } from "../../pages/dashboardData";
+import { useSession } from "../../session";
+import { alertDescription } from "../../pages/dashboardData";
 import { IconX } from "../icons";
 import { ErrorNote, Panel, SevBadge, StatusBadge, Tooltip } from "../ui";
 import { reasonText } from "../deviceStatus";
@@ -64,8 +65,13 @@ function DeviceFacts({ node, outside }: { node: TopologyNode; outside: boolean }
   const alerts = useAsync(() => api.get<Alert[]>(`/alerts${qs({ device: id, state: "open" })}`), [id, node.status]);
   useLive(["alert"], alerts.reload);
   const up = device.data?.uptime_s;
+  // Staff looking at one customer may see the parent that the map leaves out;
+  // its name comes from the device, which the server masks by the caller's scope.
+  const { isStaff } = useSession();
+  const parentId = isStaff && outside && node.reason === "parent_down" ? device.data?.parent_id : null;
+  const parent = useAsync(() => (parentId ? api.get<Device>(`/devices/${parentId}`) : Promise.resolve(null)), [parentId]);
   // A parent outside the viewer's scope is never named (plan: held-device wording).
-  const why = reasonText({ status_reason: node.reason, parent_outside_scope: outside }, t);
+  const why = reasonText({ status_reason: node.reason, parent_outside_scope: outside }, t, isStaff ? { parent: parent.data?.hostname } : undefined);
   return (
     <>
       <Facts
@@ -89,7 +95,7 @@ function DeviceFacts({ node, outside }: { node: TopologyNode; outside: boolean }
         {alerts.data?.map((a) => (
           <li key={a.id}>
             <SevBadge sev={a.severity} />
-            <span>{plainTitle(a.title)}</span>
+            <span>{alertDescription(a, t)}</span>
           </li>
         ))}
       </ul>

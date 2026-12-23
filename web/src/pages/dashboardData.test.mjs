@@ -2,7 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
-import { eventLed, filterAlerts, groupEvents, mergeAlerts, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
+import { en } from "../i18n/en.ts";
+import { ackThen, alertDescription, eventLed, eventText, filterAlerts, groupEvents, mergeAlerts, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
+
+const translate = (dict) => (k, vars = {}) => (dict[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m));
+const t = translate(id);
 
 const alert = (id, over = {}) => ({
   id, device_id: id, severity: "warning", state: "firing", title: `Alert ${id}`, started_at: "2026-12-18T00:00:00Z",
@@ -27,19 +31,19 @@ test("needsAction puts unacknowledged first, then by severity, then the oldest",
     alert(5, { severity: "warning", started_at: "2026-12-18T01:00:00Z" }),
     alert(6, { state: "acknowledged", severity: "warning" }),
     alert(7, { state: "resolved", severity: "critical" }),
-  ]);
+  ], t);
   // an acknowledged critical (1) comes after an unacknowledged warning (5, 3)
   assert.deepEqual(rows.map((r) => r.alert.id), [4, 5, 3, 2, 1, 6]);
 });
 
-test("needsAction lists every open alert, with or without a device, without emoji", () => {
+test("needsAction lists every open alert, with or without a device, described", () => {
   const rows = needsAction([
-    alert(1, { title: "🔴 DOWN: core-01 (10.0.0.1)" }),
+    alert(1, { kind: "device_down", target: "", title: "🔴 DOWN: core-01 (10.0.0.1)" }),
     alert(2, { device_id: 1 }),
     alert(3, { device_id: null }),
-  ]);
+  ], t);
   assert.equal(rows.length, 3);
-  assert.equal(rows[0].title, "DOWN: core-01 (10.0.0.1)");
+  assert.equal(rows[0].description, "Tidak menjawab ping maupun SNMP");
 });
 
 test("needsAction carries the root cause from held devices, in and out of scope", () => {
@@ -47,8 +51,57 @@ test("needsAction carries the root cause from held devices, in and out of scope"
     alert(1, { held_devices: [{ id: 8, hostname: "rtr-2" }], held_hidden: 0 }),
     alert(2, { held_devices: [], held_hidden: 12 }),
     alert(3),
-  ]);
+  ], t);
   assert.deepEqual(rows.map((r) => r.rootCause), [{ held: ["rtr-2"], hidden: 0 }, { held: [], hidden: 12 }, null]);
+});
+
+test("alertDescription says in a sentence what each kind found, without the device and IP", () => {
+  const d = (kind, target) => alertDescription(alert(1, { kind, target, title: "🟠 X: core-01 (10.0.0.1)" }), t);
+  assert.equal(d("device_down", ""), "Tidak menjawab ping maupun SNMP");
+  assert.equal(d("port_down", "ether1"), "Port ether1 down");
+  assert.equal(d("cpu_high", ""), "CPU tinggi");
+  assert.equal(d("mem_high", ""), "Memori tinggi");
+  assert.equal(d("temp_high", "CPU board"), "Suhu tinggi: CPU board");
+  assert.equal(d("if_util_high", "Gi1/0/48"), "Utilisasi tinggi di Gi1/0/48");
+  assert.equal(d("if_errors", "Gi1/0/48"), "Error port tinggi di Gi1/0/48");
+  assert.equal(d("icmp_loss", ""), "Packet loss tinggi");
+  assert.equal(d("icmp_rtt_high", ""), "Latensi tinggi");
+  assert.equal(d("poller_value", "Optik SFP sfp-sfpplus2"), "Nilai poller: Optik SFP sfp-sfpplus2");
+  assert.equal(d("dhcp_pool_usage", "pool pool-tamu"), "Pool DHCP pool-tamu penuh");
+  // a title without a target still reads as a sentence
+  assert.equal(d("port_down", ""), "Port down");
+  assert.equal(d("poller_value", ""), "Nilai poller melewati batas");
+  assert.equal(d("dhcp_pool_usage", ""), "Pool DHCP penuh");
+  assert.equal(alertDescription(alert(1, { kind: "port_down", target: "ether1" }), translate(en)), "Port ether1 is down");
+});
+
+test("alertDescription of an unknown kind drops the label, host and IP of the title", () => {
+  const d = (title) => alertDescription(alert(1, { kind: "surprise", target: "", title }), t);
+  assert.equal(d("🟠 BARU: core-01 (10.0.0.1) — kipas 2"), "kipas 2");
+  assert.equal(d("CPU"), "CPU");
+});
+
+test("eventText turns the stored notification titles of the log into sentences", () => {
+  const e = (kind, message) => eventText({ kind, message }, t);
+  assert.equal(e("became_down", "Perangkat DOWN (tidak merespons ping maupun SNMP)"), "Perangkat down");
+  // its own words: the alert that resolves at the same moment reads "Pulih"
+  assert.equal(e("became_up", "Perangkat UP"), "Perangkat pulih");
+  assert.equal(e("alert_resolved", "✅ PULIH: core-01 (10.0.0.1)"), "Pulih");
+  assert.equal(e("alert_resolved", "✅ PULIH: core-01 (10.0.0.1) — ether1"), "Pulih: ether1");
+  assert.equal(e("alert_fired", "🔴 DOWN: core-01 (10.0.0.1)"), "Tidak menjawab ping maupun SNMP");
+  assert.equal(e("alert_fired", "🟠 NILAI POLLER: core-01 (10.0.0.1) — Optik SFP sfp1"), "Nilai poller: Optik SFP sfp1");
+  assert.equal(e("alert_fired", "🟠 Pool DHCP penuh: core-01 (10.0.0.1) — pool tamu"), "Pool DHCP tamu penuh");
+  assert.equal(e("alert_fired", "🟠 PORT DOWN: core-01 (10.0.0.1) — ether1"), "Port ether1 down");
+  assert.equal(e("rebooted", "Perangkat reboot (sysUpTime ter-reset)"), "Perangkat reboot (sysUpTime ter-reset)");
+  assert.equal(e("alert_fired", "sesuatu yang lain"), "sesuatu yang lain");
+});
+
+test("ackThen reloads after a refused acknowledgement too, and says whether it went through", async () => {
+  const log = [];
+  const run = (post) => ackThen(post, () => log.push("reload"), (e) => log.push(e.message));
+  assert.equal(await run(async () => {}), true);
+  assert.equal(await run(async () => { throw new Error("409"); }), false);
+  assert.deepEqual(log, ["reload", "409", "reload"]);
 });
 
 test("filterAlerts puts each state in its own tab", () => {
@@ -72,6 +125,9 @@ test("filterAlerts searches title, device and customer, ignoring case and outer 
   assert.deepEqual(ids("  core  "), [1]);
   assert.deepEqual(ids("   "), [1, 2, 3]);
   assert.deepEqual(ids("tidak ada"), []);
+  // what the row shows can be searched for too
+  const down = [alert(9, { kind: "device_down", target: "", title: "DOWN: core-09" })];
+  assert.equal(filterAlerts(down, "active", "menjawab ping", t).length, 1);
 });
 
 test("mergeAlerts keeps one copy per id, the resolved one, newest first", () => {
@@ -115,7 +171,14 @@ test("stripItems notes that unreachable devices are held and how many alerts are
 test("stripItems shows zeros without a note that would claim something", () => {
   const items = stripItems(dashboard(), []);
   assert.deepEqual(items.map((i) => i.value), [0, 0, 0, 0, 0]);
-  assert.equal(items.find((i) => i.key === "unreachable").note, undefined);
+  // no unreachable device: the segment counts devices like its neighbours
+  assert.equal(items.find((i) => i.key === "unreachable").note.key, "dash.strip.devices");
+  assert.equal(items.find((i) => i.key === "alerts").note, undefined);
+});
+
+test("stripItems says nothing about acknowledged alerts when the alerts could not be loaded", () => {
+  const items = stripItems(dashboard({}, { warning: 2 }), undefined);
+  assert.equal(items.find((i) => i.key === "alerts").value, 2);
   assert.equal(items.find((i) => i.key === "alerts").note, undefined);
 });
 

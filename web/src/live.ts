@@ -73,24 +73,36 @@ export function stopLive() {
   setStatus("down");
 }
 
-/** useLive calls fn (debounced) whenever a live event of the given types arrives. */
-export function useLive(types: LiveEvent["type"][], fn: (e: LiveEvent) => void, debounceMs = 800) {
+/**
+ * debounced is useLive's listener. Events of other types, and those that
+ * match refuses, are dropped before the debounce, so they never replace a
+ * pending one.
+ */
+export function debounced(types: string[], fn: Listener, debounceMs: number, match?: (e: LiveEvent) => boolean) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    listener: (e: LiveEvent) => {
+      if (!types.includes(e.type) || (match && !match(e))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(e), debounceMs);
+    },
+    cancel: () => clearTimeout(timer),
+  };
+}
+
+/** useLive calls fn (debounced) whenever a live event of the given types arrives that match accepts. */
+export function useLive(types: LiveEvent["type"][], fn: (e: LiveEvent) => void, debounceMs = 800, match?: (e: LiveEvent) => boolean) {
   const ref = useRef(fn);
   ref.current = fn;
+  const wanted = useRef(match);
+  wanted.current = match;
   const key = types.join(",");
   useEffect(() => {
-    let timer: number | undefined;
-    let last: LiveEvent | null = null;
-    const l: Listener = (e) => {
-      if (!key.split(",").includes(e.type)) return;
-      last = e;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => last && ref.current(last), debounceMs);
-    };
-    listeners.add(l);
+    const d = debounced(key.split(","), (e) => ref.current(e), debounceMs, (e) => wanted.current?.(e) ?? true);
+    listeners.add(d.listener);
     return () => {
-      listeners.delete(l);
-      window.clearTimeout(timer);
+      listeners.delete(d.listener);
+      d.cancel();
     };
   }, [key, debounceMs]);
 }

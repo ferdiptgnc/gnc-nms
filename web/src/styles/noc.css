@@ -460,3 +460,11 @@
     min-height: 420px;
   }
 }
+
+/* The severity word in the dark screen's lighter tones. */
+.noc .sev-critical {
+  --c: var(--st-down);
+}
+.noc .sev-warning {
+  --c: var(--st-warning);
+}

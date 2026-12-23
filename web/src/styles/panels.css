@@ -208,6 +208,8 @@ a.strip-item:focus-visible {
 
 .sparkline {
   display: block;
+  /* A dot at either end of the window is not cut in half. */
+  overflow: visible;
   flex: none;
 }
 

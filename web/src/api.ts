@@ -29,6 +29,8 @@ export interface Port {
 export interface Sensor { id: number; device_id: number; kind: string; idx: string; descr: string; unit: string; value: number; updated_at: string }
 export interface Event { id: number; tenant_id: number; device_id: number | null; kind: string; message: string; created_at: string; device_name: string | null }
 export interface Alert {
+  /** The rule's kind, and the port, sensor or pool the alert is about ("" when none). */
+  kind: string; target: string;
   id: number; tenant_id: number; rule_id: number | null; device_id: number | null; port_id: number | null;
   subject: string; state: "firing" | "acknowledged" | "resolved"; severity: Severity; title: string; details: string;
   started_at: string; acked_at: string | null; resolved_at: string | null; device_name: string | null;

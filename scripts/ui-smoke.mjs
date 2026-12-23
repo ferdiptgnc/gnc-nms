@@ -324,7 +324,7 @@ try {
 
   await page.getByRole("link", { name: /^Alert( \d+)?$/ }).click();
   await page.getByRole("heading", { name: "Alert", level: 1 }).waitFor();
-  await waitReloading(page.locator(".act", { hasText: /Pool DHCP penuh/ }), "the open Pool DHCP penuh alert");
+  await waitReloading(page.locator(".act", { hasText: /Pool DHCP pool-tamu penuh/ }), "the open alert of the full DHCP pool");
 
   // Ctrl K reaches the global search from any page; Enter opens a result.
   await page.keyboard.press("Control+k");
@@ -343,7 +343,7 @@ try {
   await rowWith("laptop-keuangan").first().waitFor();
 
   await page.getByRole("button", { name: /^Alert terbaru/ }).click();
-  await page.getByRole("dialog", { name: "Alert terbaru" }).getByRole("link", { name: /Pool DHCP penuh/ }).waitFor();
+  await page.getByRole("dialog", { name: "Alert terbaru" }).getByRole("link", { name: /Pool DHCP pool-tamu penuh/ }).waitFor();
   await shot("10-bell");
   await page.keyboard.press("Escape");
 
@@ -406,6 +406,21 @@ try {
       await ready().first().waitFor();
       await page.waitForTimeout(1500);
       await page.screenshot({ path: join(out, `page-${name}-${width}x${height}.png`), fullPage: true });
+      // The compact map is fitted small; its labels must not shrink with it.
+      if (name === "ringkasan" && width === 1366) {
+        for (const label of [".map-name", ".map-site text"]) {
+          const heights = await page.locator(`.map ${label}`).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+          if (!heights.length || Math.min(...heights) < 11) throw new Error(`${label} renders ${Math.min(...heights).toFixed(1)}px tall at 1366x768`);
+        }
+        // Site names keep to their box (boxes and names are drawn in the same order).
+        const spill = await page.locator(".map").evaluate((map) => {
+          const boxes = [...map.querySelectorAll(".map-site rect")];
+          return [...map.querySelectorAll(".map-site text")]
+            .filter((el, i) => el.getBoundingClientRect().right > boxes[i].getBoundingClientRect().right + 2)
+            .map((el) => el.textContent);
+        });
+        if (spill.length) throw new Error(`site names spill out of their boxes: ${spill.join("; ")}`);
+      }
     }
   }
   await page.setViewportSize({ width: 1440, height: 900 });

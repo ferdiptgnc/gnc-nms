@@ -2,9 +2,10 @@
 // page list it.
 import { Link } from "react-router-dom";
 import { api, type Alert } from "../api";
+import { useState } from "react";
 import { useI18n } from "../i18n";
 import { fmtClock, fmtDuration, since } from "../format";
-import type { ActionRow } from "../pages/dashboardData";
+import { ackThen, type ActionRow } from "../pages/dashboardData";
 import { IconTopologyStar3, IconUser } from "./icons";
 import { Led, SevBadge, errText, useToast } from "./ui";
 
@@ -14,19 +15,19 @@ const SEVERITY_LED = { critical: "down", warning: "warning", info: "unknown" } a
 export function useAck(done: () => void) {
   const { t } = useI18n();
   const toast = useToast();
-  return async (a: Alert) => {
-    try {
-      await api.post<Alert>(`/alerts/${a.id}/ack`);
-      done();
-    } catch (e) {
-      toast(errText(e, t), "err");
-    }
-  };
+  return (a: Alert) =>
+    ackThen(
+      () => api.post<Alert>(`/alerts/${a.id}/ack`),
+      done,
+      (e) => toast(errText(e, t), "err"),
+    );
 }
 
 /** The age is computed on render: the list re-renders to keep it running. */
-export function AlertRow({ row, location, canAck, onAck, showDetails }: { row: ActionRow; location?: string; canAck: boolean; onAck: (a: Alert) => void; showDetails?: boolean }) {
+export function AlertRow({ row, location, canAck, onAck, showDetails }: { row: ActionRow; location?: string; canAck: boolean; onAck: (a: Alert) => Promise<boolean>; showDetails?: boolean }) {
   const { t, locale } = useI18n();
+  // Stays set after a success: the reload replaces the button.
+  const [acking, setAcking] = useState(false);
   const a = row.alert;
   const cause = row.rootCause;
   const who = a.acked_by_name || a.acked_by_email;
@@ -37,15 +38,17 @@ export function AlertRow({ row, location, canAck, onAck, showDetails }: { row: A
     <li className="act">
       <h3 className="act-title">
         <Led status={resolved ? "up" : SEVERITY_LED[a.severity]} />
-        <span>{row.title}</span>
+        <span>{a.device_name ?? a.tenant_name}</span>
         <SevBadge sev={a.severity} />
       </h3>
+      <p>{row.description}</p>
       <p className="act-scope">
         {location ? `${a.tenant_name}, ${location}` : a.tenant_name}.{" "}
         {resolved && a.resolved_at ? t("al.resolvedSpan", { at, end: fmtClock(a.resolved_at, locale), age }) : t("dash.sinceAge", { at, age })}
       </p>
       {/* The body's later lines repeat the customer and the time. */}
-      {showDetails && a.details && <p className="act-scope">{a.details.split("\n", 1)[0]}</p>}
+      {/* For a device that is down, its first line says the description again. */}
+      {showDetails && a.details && a.kind !== "device_down" && <p className="act-scope">{a.details.split("\n", 1)[0]}</p>}
       {cause && (
         <div className="act-cause">
           <IconTopologyStar3 />
@@ -74,9 +77,17 @@ export function AlertRow({ row, location, canAck, onAck, showDetails }: { row: A
           </Link>
         )}
         {canAck && a.state === "firing" && (
-          <button type="button" className="btn btn-small" onClick={() => onAck(a)}>
+          <button
+            type="button"
+            className="btn btn-small"
+            disabled={acking}
+            onClick={async () => {
+              setAcking(true);
+              if (!(await onAck(a))) setAcking(false);
+            }}
+          >
             <IconUser />
-            {t("al.ack")}
+            {t(acking ? "al.acking" : "al.ack")}
           </button>
         )}
         {a.state !== "firing" && a.acked_at && (

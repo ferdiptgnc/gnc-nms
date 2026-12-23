@@ -8,10 +8,78 @@ export function plainTitle(s: string): string {
   return s.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "");
 }
 
+type T = (k: Key, vars?: Record<string, string | number>) => string;
+
+/** Kinds that are whole without a port, sensor or pool. */
+const DEVICE_KINDS = ["device_down", "cpu_high", "mem_high", "icmp_loss", "icmp_rtt_high"];
+/** Kinds whose sentence names the target; ".none" is the sentence without one. */
+const TARGET_KINDS = ["port_down", "temp_high", "if_util_high", "if_errors", "poller_value", "dhcp_pool_usage"];
+
+function describe(kind: string, target: string, t: T): string | null {
+  if (DEVICE_KINDS.includes(kind)) return t(`al.desc.${kind}` as Key);
+  if (!TARGET_KINDS.includes(kind)) return null;
+  if (!target) return t(`al.desc.${kind}.none` as Key);
+  // A pool's label is "pool <name>"; the sentence already says pool.
+  return t(`al.desc.${kind}` as Key, { target: kind === "dhcp_pool_usage" ? target.replace(/^pool /, "") : target });
+}
+
+/**
+ * alertDescription says what an alert found, for a row that already names its
+ * device. An unknown kind keeps the title without its "KIND: host (ip) — ".
+ */
+export function alertDescription(a: Alert, t: T): string {
+  return describe(a.kind, a.target, t) ?? plainTitle(a.title).replace(/^[^:]+: .*?\([0-9a-fA-F.:]+\) — /, "");
+}
+
+/** The labels that the server writes in alert titles (internal/alerting/message.go). */
+const TITLE_KIND: Record<string, string> = {
+  DOWN: "device_down",
+  "PORT DOWN": "port_down",
+  "CPU TINGGI": "cpu_high",
+  "MEMORI TINGGI": "mem_high",
+  "SUHU TINGGI": "temp_high",
+  "TRAFIK TINGGI": "if_util_high",
+  "ERROR PORT": "if_errors",
+  "PACKET LOSS": "icmp_loss",
+  "LATENSI TINGGI": "icmp_rtt_high",
+  "NILAI POLLER": "poller_value",
+  "Pool DHCP penuh": "dhcp_pool_usage",
+};
+
+/**
+ * eventText is a log line as the UI writes it. The log stores the titles that
+ * were sent to the notification channels; those become sentences here.
+ */
+export function eventText(e: Pick<Event, "kind" | "message">, t: T): string {
+  if (e.kind === "became_down") return t("al.desc.down");
+  if (e.kind === "became_up") return t("al.desc.up");
+  const message = plainTitle(e.message);
+  const title = /^([^:]+): .*?\([0-9a-fA-F.:]+\)(?: — (.*))?$/.exec(message);
+  if (!title) return message;
+  const [, label, target = ""] = title;
+  if (e.kind === "alert_resolved") return target ? t("al.recoveredTarget", { target }) : t("al.recovered");
+  if (e.kind === "alert_fired") return describe(TITLE_KIND[label], target, t) ?? message;
+  return message;
+}
+
+/** ackThen runs an acknowledgement and reloads, also after a refusal: the alert may have changed. */
+export async function ackThen(post: () => Promise<unknown>, done: () => void, fail: (e: unknown) => void): Promise<boolean> {
+  try {
+    await post();
+    return true;
+  } catch (e) {
+    fail(e);
+    return false;
+  } finally {
+    done();
+  }
+}
+
 export interface ActionRow {
   key: string;
   alert: Alert;
-  title: string;
+  /** What happened, without the device that the row names. */
+  description: string;
   /** Devices unreachable behind this alert's device: visible names, and a count of those outside the viewer's scope. */
   rootCause: { held: string[]; hidden: number } | null;
 }
@@ -22,7 +90,7 @@ const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, info:
  * needsAction lists the open alerts in the order to work on them: unacknowledged
  * first, then by severity, then the oldest.
  */
-export function needsAction(alerts: Alert[]): ActionRow[] {
+export function needsAction(alerts: Alert[], t: T): ActionRow[] {
   return alerts
     .filter((a) => a.state !== "resolved")
     .sort(
@@ -31,15 +99,15 @@ export function needsAction(alerts: Alert[]): ActionRow[] {
         SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
         Date.parse(a.started_at) - Date.parse(b.started_at),
     )
-    .map(toRow);
+    .map((a) => toRow(a, t));
 }
 
 /** toRow is one alert as the alert lists draw it. */
-export function toRow(a: Alert): ActionRow {
+export function toRow(a: Alert, t: T): ActionRow {
   return {
     key: `a${a.id}`,
     alert: a,
-    title: plainTitle(a.title),
+    description: alertDescription(a, t),
     rootCause: a.held_devices.length + a.held_hidden > 0 ? { held: a.held_devices.map((d) => d.hostname), hidden: a.held_hidden } : null,
   };
 }
@@ -57,11 +125,13 @@ export type AlertTab = "active" | "acked" | "resolved";
 
 const TAB_STATE: Record<AlertTab, Alert["state"]> = { active: "firing", acked: "acknowledged", resolved: "resolved" };
 
-/** filterAlerts keeps the alerts of one tab whose title, device or customer contains q. */
-export function filterAlerts(alerts: Alert[], tab: AlertTab, q: string): Alert[] {
+/** filterAlerts keeps the alerts of one tab whose description, title, device or customer contains q. */
+export function filterAlerts(alerts: Alert[], tab: AlertTab, q: string, t?: T): Alert[] {
   const needle = q.trim().toLowerCase();
   return alerts.filter(
-    (a) => a.state === TAB_STATE[tab] && (!needle || [a.title, a.device_name, a.tenant_name].some((v) => v?.toLowerCase().includes(needle))),
+    (a) =>
+      a.state === TAB_STATE[tab] &&
+      (!needle || [t && alertDescription(a, t), a.title, a.device_name, a.tenant_name].some((v) => v?.toLowerCase().includes(needle))),
   );
 }
 
@@ -75,7 +145,7 @@ export interface StripItem {
 }
 
 /** stripItems is the overview's status strip; each segment links to the list it counts. */
-export function stripItems(d: Dashboard, alerts: Alert[]): StripItem[] {
+export function stripItems(d: Dashboard, alerts: Alert[] | undefined): StripItem[] {
   const devices = (status: "down" | "unreachable" | "warning" | "up", note?: Key): StripItem => ({
     key: status,
     label: `status.${status}`,
@@ -87,14 +157,15 @@ export function stripItems(d: Dashboard, alerts: Alert[]): StripItem[] {
   const open = Object.values(d.alerts).reduce((n, v) => n + v, 0);
   return [
     devices("down", "dash.strip.devices"),
-    devices("unreachable", d.devices.unreachable ? "dash.strip.heldNote" : undefined),
+    devices("unreachable", d.devices.unreachable ? "dash.strip.heldNote" : "dash.strip.devices"),
     devices("warning", "dash.strip.devices"),
     devices("up", "dash.strip.devices"),
     {
       key: "alerts",
       label: "dash.strip.alerts",
       value: open,
-      note: open ? { key: "dash.strip.ackedNote", vars: { acked: alerts.filter((a) => a.state === "acknowledged").length } } : undefined,
+      // Without the list there is no count: say nothing rather than zero.
+      note: open && alerts ? { key: "dash.strip.ackedNote", vars: { acked: alerts.filter((a) => a.state === "acknowledged").length } } : undefined,
       href: "/alerts",
     },
   ];
