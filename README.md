@@ -228,13 +228,29 @@ Sebuah item baru tampil bila semua syarat ini terpenuhi:
 - ada sedikitnya 7 titik harian;
 - trennya naik dan cukup konsisten (R² minimal 0,3);
 - nilai sekarang dan garis tren hari ini masih di bawah ambang;
-- ambang diperkirakan tercapai paling lama 90 hari lagi.
+- ambang diperkirakan tercapai paling lama 90 hari lagi;
+- masih naik di ujung: tren 10 hari terakhir (minimal 5 titik) dan 7 hari
+  terakhir setidaknya seperempat tren 30 hari, sehingga lonjakan sekali yang lalu
+  mendatar tidak dianggap tren;
+- ada data dalam 3 hari terakhir atau hari ini (pool yang dihapus atau perangkat
+  yang tidak terjangkau berhenti diperkirakan).
+
+Nilai port di atas 105% dari kecepatannya (lonjakan counter) dianggap tidak ada
+data. Port yang down, port yang kecepatannya tidak diketahui atau nol, dan
+perangkat yang dinonaktifkan tidak pernah diperkirakan. Pool selalu memakai 100%,
+apa pun ambang aturan alert pool DHCP pelanggan.
 
 Hari ini baru ikut dihitung setelah nilainya menyamai atau melewati puncak hari
 lengkap terakhir, supaya hari yang belum selesai tidak membuat tren terlihat
 turun. Perhitungan berjalan 2 menit setelah server mulai, lalu setiap
 `GNC_FORECAST_INTERVAL` (bawaan `1h`, minimal `15m`). Admin platform bisa
 menekan "Hitung ulang" di Laporan > Kapasitas untuk menjalankannya saat itu juga.
+
+Kedua tampilan menuliskan "dihitung <jam>", yaitu waktu perhitungan berhasil
+paling lama di antara pelanggan yang ditampilkan. Bila umurnya lebih dari 3 ×
+`GNC_FORECAST_INTERVAL`, atau perhitungan sesudahnya gagal, muncul peringatan
+"Prediksi belum diperbarui sejak <waktu>" dan baris lama tetap ditampilkan. Bila
+ada pelanggan yang belum pernah dihitung, tertulis "Prediksi belum dihitung."
 
 **Data demo.** `scripts/dev-metrics.py` menulis sekali riwayat buatan yang naik:
 `pool-tamu` dari 60% ke 90%, puncak harian `sfp-sfpplus1` dari 40% ke 66%
