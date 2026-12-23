@@ -229,9 +229,9 @@ Sebuah item baru tampil bila semua syarat ini terpenuhi:
 - trennya naik dan cukup konsisten (R² minimal 0,3);
 - nilai sekarang dan garis tren hari ini masih di bawah ambang;
 - ambang diperkirakan tercapai paling lama 90 hari lagi;
-- masih naik di ujung: tren 10 hari terakhir (minimal 5 titik) dan 7 hari
-  terakhir setidaknya seperempat tren 30 hari, sehingga lonjakan sekali yang lalu
-  mendatar tidak dianggap tren;
+- masih naik di ujung: tren 10 hari terakhir (minimal 5 titik) setidaknya
+  seperempat tren 30 hari, sehingga lonjakan sekali yang sudah mendatar sekitar
+  10 hari atau lebih tidak dianggap tren;
 - ada data dalam 3 hari terakhir atau hari ini (pool yang dihapus atau perangkat
   yang tidak terjangkau berhenti diperkirakan).
 

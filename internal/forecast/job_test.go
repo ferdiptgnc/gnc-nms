@@ -549,7 +549,7 @@ func TestJobSkipsStepChanges(t *testing.T) {
 	}{
 		{"pool flat for half the window", "pool", step(15, 10, 70)},
 		{"link idle then in use", "port", step(20, 0, 50)},
-		{"failover plateau of 7 days", "port", step(23, 10, 60)},
+		{"failover plateau of 10 days", "port", step(20, 10, 60)},
 		{"memory after an upgrade", "memory", step(15, 40, 70)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -570,6 +570,32 @@ func TestJobSkipsStepChanges(t *testing.T) {
 			}
 			e.run()
 			if got := e.list(); len(got) != 0 {
+				t.Fatalf("items %+v", got)
+			}
+		})
+	}
+}
+
+// Ordinary weekend dips must not hide a steady rise, whatever day it is.
+func TestJobKeepsRiseWithWeekendDips(t *testing.T) {
+	for _, weekday := range []time.Weekday{time.Sunday, time.Monday} {
+		t.Run(weekday.String(), func(t *testing.T) {
+			e := newEnv(t)
+			// 8 March 2026 is a Sunday.
+			e.now = time.Date(2026, 3, 8+int(weekday), 20, 0, 0, 0, e.job.loc)
+			if e.now.Weekday() != weekday {
+				t.Fatalf("today is a %v", e.now.Weekday())
+			}
+			ys := line(30, 55, 0.5)
+			for i := range ys {
+				if d := e.now.AddDate(0, 0, i-29).Weekday(); d == time.Saturday || d == time.Sunday {
+					ys[i] -= 10
+				}
+			}
+			d := e.device(e.a.ID, "10.0.0.1", false)
+			e.vm.add(e.a.ID, "gnc_dhcp_pool_used_percent", ys, "device", id(d), "pool", "tamu")
+			e.run()
+			if got := e.list(); len(got) != 1 {
 				t.Fatalf("items %+v", got)
 			}
 		})
