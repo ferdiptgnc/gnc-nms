@@ -34,3 +34,23 @@ func TestThresholdsLowestApplicableWins(t *testing.T) {
 		}
 	}
 }
+
+func TestThresholdsSkipsPortFilteredRules(t *testing.T) {
+	rule := func(th float64, ports ...int) store.Rule {
+		return store.Rule{Kind: KindIfUtilHigh, Enabled: true, Params: store.RuleParams{Threshold: th, Ports: ports}}
+	}
+	for _, c := range []struct {
+		name  string
+		rules []store.Rule
+		want  map[string]float64
+	}{
+		{"port rule next to a general one", []store.Rule{rule(50, 1), rule(90)}, map[string]float64{"if_util_high": 90}},
+		{"only a port rule", []store.Rule{rule(50, 1)}, map[string]float64{}},
+		{"ports on a cpu rule are ignored", []store.Rule{{Kind: KindCPUHigh, Enabled: true,
+			Params: store.RuleParams{Threshold: 80, Ports: []int{1}}}}, map[string]float64{"cpu_high": 80}},
+	} {
+		if got := Thresholds(c.rules, store.Device{ID: 1}); !maps.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
