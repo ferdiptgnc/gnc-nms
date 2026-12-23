@@ -112,9 +112,16 @@ dan pool demo), lalu menjalankan GNC NMS di `http://127.0.0.1:8080` dengan data 
 | `admin@gnc.local` | `gnc-admin-123` | Admin platform |
 | `noc@gnc.local` | `gnc-noc-123` | NOC GNC (dua pelanggan demo) |
 | `viewer@demo.local` | `gnc-viewer-123` | Pemantau PT Demo Nusantara |
+| `viewer@contoh.local` | `gnc-viewer-123` | Pemantau CV Contoh Jaya |
 
 Pelanggan "CV Contoh Jaya" berisi satu perangkat yang sengaja tidak bisa
 dijangkau, sehingga alert DOWN muncul setelah tiga siklus polling.
+
+Data demo juga mengisi lokasi dan perangkat induk: `cisco-core-01` menjadi
+induk `mikrotik-edge-01`, `ruijie-dist-01`, `fortigate-hq-01` dan router CV
+Contoh Jaya (induk lintas pelanggan, hanya bisa dipasang admin platform), dan
+`fortigate-hq-01` menjadi induk `aruba-ap-lobby`. Pemantau CV Contoh Jaya hanya
+melihat "Jaringan GNC" di tempat induk itu.
 
 ```bash
 make stop     # hentikan stack
@@ -124,6 +131,58 @@ make build    # bangun UI dan binary ./gncnms
 ```
 
 Semua data pengembangan ada di `.dev/` (tidak masuk git).
+
+### Tangkapan layar
+
+`make smoke` menyimpan tangkapan layar ke `.dev/screens/`. Tiap halaman diambil
+pada 1920×1080 dan 1366×768 dengan nama `page-<nama>-<ukuran>.png`:
+
+| Berkas (`.dev/screens/`) | Halaman |
+|---|---|
+| `page-ringkasan-*.png` | Ringkasan (`/`) |
+| `page-devices-*.png` | Perangkat (`/devices`) |
+| `page-devices-new-*.png` | Tambah perangkat (`/devices/new`) |
+| `page-device-cisco-*.png` | Detail perangkat `cisco-core-01` |
+| `page-map-*.png` | Peta jaringan (`/map`) |
+| `page-alerts-*.png` | Alert (`/alerts`) |
+| `page-clients-*.png` | Cari klien (`/clients`) |
+| `page-rules-*.png` | Aturan alert (`/rules`) |
+| `page-channels-*.png` | Kanal notifikasi (`/channels`) |
+| `page-credentials-*.png` | Kredensial (`/credentials`) |
+| `page-tenants-*.png` | Pelanggan (`/tenants`) |
+| `page-pollers-*.png` | Poller SNMP (`/pollers`) |
+| `page-users-*.png` | Pengguna (`/users`) |
+| `page-profile-*.png` | Profil (`/profile`) |
+| `page-noc-*.png` | Layar NOC (`/noc`) |
+
+Berkas lain di folder itu merekam langkah smoke test, termasuk tampilan
+pemantau pelanggan (`13-viewer-map-external.png`, `13c-viewer-noc-map.png`).
+
+## Layar NOC
+
+`/noc` adalah tampilan gelap untuk layar dinding, tanpa menu aplikasi. Ada dua
+layar, ringkasan dan peta, yang berganti sendiri dan diperbarui langsung.
+
+| Tombol | Fungsi |
+|---|---|
+| Panah kiri / kanan | Layar sebelumnya / berikutnya |
+| Spasi | Jeda atau lanjutkan pergantian (tidak berlaku bila layar dikunci `?layar=`) |
+| F | Masuk atau keluar layar penuh |
+
+| Parameter | Fungsi |
+|---|---|
+| `?layar=1` atau `?layar=2` | Kunci di satu layar |
+| `?putar=0` | Matikan pergantian otomatis |
+| `?pelanggan=<id>` | Tampilkan satu pelanggan saja (tim GNC; pengguna pelanggan selalu hanya melihat pelanggannya) |
+
+Parameter bisa digabung, misalnya `/noc?layar=2&pelanggan=1`.
+
+## Sesi login
+
+Sesi bersifat geser: setiap permintaan yang terautentikasi memperpanjangnya
+menjadi 7 hari dari sekarang (ditulis paling sering sekali per jam), termasuk
+cookie di browser. Sesi yang tidak dipakai 7 hari kedaluwarsa. Layar NOC yang
+dibiarkan menyala tetap masuk karena ia mengambil data secara berkala.
 
 ## Variabel lingkungan
 

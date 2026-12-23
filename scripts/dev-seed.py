@@ -5,10 +5,13 @@ usage: dev-seed.py BASE_URL ADMIN_EMAIL ADMIN_PASSWORD SIM_IP x5
 
 Creates tenant "PT Demo Nusantara" with the five snmpsim vendors (community
 = vendor name) and tenant "CV Contoh Jaya" with one unreachable device, plus
-a NOC user and a tenant viewer, and switches on the ready-made rule
+a NOC user and one tenant viewer per customer, and switches on the ready-made rule
 mikrotik.optical.weak, which fires on the simulated weak SFP. The simulated
 MikroTik also gets the RouterOS API credential of the fake router
 (cmd/fakerouteros), and a "Pool DHCP penuh" rule that fires on its guest pool.
+The simulated devices get their parents (cisco-core-01 is the root) and
+locations, and the CV Contoh Jaya router hangs under cisco-core-01, which only
+a platform admin may set across customers.
 """
 import http.cookiejar
 import json
@@ -19,6 +22,9 @@ import urllib.request
 
 VENDORS = ["cisco", "mikrotik", "ruijie", "fortigate", "aruba"]
 LOCATIONS = ["DC Cyber Jakarta", "POP Bekasi", "POP Bekasi", "Kantor pusat", "Kantor pusat"]
+# Each vendor's parent; cisco is the root and keeps none.
+PARENTS = {"mikrotik": "cisco", "ruijie": "cisco", "fortigate": "cisco", "aruba": "fortigate"}
+ROUTER_IP = "192.0.2.10"
 
 
 class Client:
@@ -92,6 +98,31 @@ def ensure_router_api(c, tenant_id, ip):
             print("  RouterOS API: mikrotik-edge-01 -> Router tiruan")
 
 
+def ensure_placement(c, demo_id, other_id, ips):
+    """Set the parents and locations of the demo devices; only differences are
+    written. Devices are matched by address: a new one has no name before its
+    first poll."""
+    demo = {d["ip"]: d for d in c.call("GET", f"/devices?tenant={demo_id}")}
+    by_vendor = {v: demo.get(ip) for v, ip in zip(VENDORS, ips)}
+    wanted = []
+    for vendor, loc in zip(VENDORS, LOCATIONS):
+        parent = by_vendor.get(PARENTS.get(vendor))
+        wanted.append((by_vendor[vendor], loc, parent))
+    router = next((d for d in c.call("GET", f"/devices?tenant={other_id}") if d["ip"] == ROUTER_IP), None)
+    wanted.append((router, "Cabang Bogor", by_vendor["cisco"]))
+    for d, loc, parent in wanted:
+        if d is None:
+            continue
+        change = {}
+        if d["location"] != loc:
+            change["location"] = loc
+        if parent is not None and d["parent_id"] != parent["id"]:
+            change["parent_id"] = parent["id"]
+        if change:
+            c.call("PATCH", f"/devices/{d['id']}", change)
+            print(f"  placement: {d['hostname'] or d['ip']} {change}")
+
+
 def main():
     base, email, password, *ips = sys.argv[1:]
     if len(ips) != len(VENDORS):
@@ -111,7 +142,7 @@ def main():
     other, new = ensure_tenant(c, tenants, "CV Contoh Jaya", "contoh")
     if new:
         # TEST-NET-1 never answers: shows a device going down after 3 cycles.
-        c.call("POST", "/devices", {"tenant_id": other["id"], "ip": "192.0.2.10", "hostname": "router-cabang-bogor", "location": "Cabang Bogor"})
+        c.call("POST", "/devices", {"tenant_id": other["id"], "ip": ROUTER_IP, "hostname": "router-cabang-bogor", "location": "Cabang Bogor"})
         print(f"  tenant {other['name']}: 1 unreachable device")
 
     # The builtin packs replaced the demo pollers older dev databases still have.
@@ -125,12 +156,15 @@ def main():
             print(f"  removed demo poller {p['key']}")
     ensure_template(c, demo["id"], "mikrotik.optical.weak", "Sinyal SFP lemah")
     ensure_router_api(c, demo["id"], ips[VENDORS.index("mikrotik")])
+    ensure_placement(c, demo["id"], other["id"], ips)
 
     users = {u["email"] for u in c.call("GET", "/users")}
     if "noc@gnc.local" not in users:
         c.call("POST", "/users", {"email": "noc@gnc.local", "name": "NOC GNC", "password": "gnc-noc-123", "role": "noc", "assigned_tenants": [demo["id"], other["id"]]})
     if "viewer@demo.local" not in users:
         c.call("POST", "/users", {"email": "viewer@demo.local", "name": "Pemantau Demo", "password": "gnc-viewer-123", "role": "tenant_viewer", "tenant_id": demo["id"]})
+    if "viewer@contoh.local" not in users:
+        c.call("POST", "/users", {"email": "viewer@contoh.local", "name": "Pemantau Contoh", "password": "gnc-viewer-123", "role": "tenant_viewer", "tenant_id": other["id"]})
     print("  seed ok")
 
 
