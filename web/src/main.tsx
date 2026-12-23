@@ -20,6 +20,7 @@ import "./styles/faceplate.css";
 import "./styles/pollers.css";
 import "./styles/noc.css";
 import "./styles/login.css";
+import "./styles/report.css";
 import "./styles/print.css";
 import { applyTheme } from "./theme";
 import { I18nProvider, useI18n } from "./i18n";
@@ -44,6 +45,7 @@ import { Profile } from "./pages/Profile";
 import { Pollers } from "./pages/Pollers";
 import { NetworkMapPage } from "./pages/NetworkMap";
 import { Noc } from "./pages/Noc";
+import { Reports } from "./pages/Reports";
 
 applyTheme();
 
@@ -86,6 +88,7 @@ function App() {
         <Route path="map" element={<NetworkMapPage />} />
         <Route path="alerts" element={<Alerts />} />
         <Route path="clients" element={<Clients />} />
+        <Route path="reports" element={<Reports />} />
         <Route path="rules" element={<Rules />} />
         <Route path="channels" element={<Channels />} />
         <Route path="credentials" element={<Credentials />} />

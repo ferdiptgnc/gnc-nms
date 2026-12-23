@@ -6,6 +6,9 @@
   .toasts,
   .page-actions,
   .pnl-actions,
+  .btn,
+  .tabs,
+  .crumbs,
   .float {
     display: none !important;
   }
@@ -25,5 +28,46 @@
   }
   * {
     print-color-adjust: exact;
+  }
+}
+
+/* The availability report prints on A4 under its own header. Its tables are
+   longer than a page, so they break between rows. */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+@media print {
+  .report .page-head {
+    display: none;
+  }
+  .report .print-head {
+    display: block;
+    margin-bottom: 12px;
+    font-size: var(--t-16);
+  }
+  .report .pnl,
+  .report .table-wrap {
+    break-inside: auto;
+    border-radius: 0;
+  }
+  .report .pnl-flush,
+  .report .table-wrap {
+    overflow: visible;
+  }
+  .report tr {
+    break-inside: avoid;
+  }
+  .report .table {
+    font-size: var(--t-12);
+  }
+  .report .table th,
+  .report .table td {
+    padding: 6px;
+    white-space: normal;
+  }
+  .report .daybars {
+    min-width: 0;
+    gap: 1px;
   }
 }

@@ -1,0 +1,123 @@
+/* Laporan: day bars, their legend and the report tables. */
+.print-head {
+  display: none;
+}
+.report .tabs {
+  margin-top: -8px;
+}
+.report-month {
+  width: 200px;
+}
+.report .page-actions {
+  align-items: center;
+}
+.report-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-12);
+  color: var(--muted);
+}
+.report-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.report-legend .daybar-slot {
+  width: 6px;
+  height: 16px;
+}
+
+/* One bar per day. A worse day is also a shorter bar, so the state never rests
+   on colour alone. */
+.daybars {
+  display: flex;
+  gap: 2px;
+  min-width: 190px;
+}
+.daybars > .tip-anchor {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.daybar-slot {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 28px;
+}
+.daybars-compact .daybar-slot {
+  height: 20px;
+}
+.daybar-slot:focus-visible {
+  border-radius: 2px;
+}
+.daybar {
+  display: block;
+  width: 100%;
+  border-radius: 2px;
+}
+.daybar-ok {
+  height: 100%;
+  background: var(--led-up);
+}
+.daybar-minor {
+  height: 70%;
+  background: var(--led-warning);
+}
+.daybar-breach {
+  height: 45%;
+  background: var(--led-down);
+}
+.daybar-none {
+  height: 100%;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.report .table td.report-bars {
+  width: 40%;
+}
+.report .table tbody tr.report-row {
+  cursor: pointer;
+}
+.report-below {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--st-down);
+  font-weight: 600;
+}
+.report-tip {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.report-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  margin: 0 0 16px;
+}
+.report-facts dt {
+  font-size: var(--t-13);
+  color: var(--muted);
+}
+.report-facts dd {
+  margin: 0;
+  font-size: var(--t-24);
+  font-weight: 600;
+}
+.report-facts dd .report-below {
+  gap: 8px;
+}
+.report-note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.report-empty {
+  padding: 18px;
+  color: var(--muted);
+}

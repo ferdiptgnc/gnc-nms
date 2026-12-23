@@ -120,6 +120,30 @@ export interface TestResult { rows: PollerRow[]; truncated: boolean; errors: Rec
 export interface Mib { id: number; module: string; filename: string; size: number; uploaded_by: number | null; uploaded_at: string }
 export interface Dashboard { devices: Record<string, number>; alerts: Record<string, number>; top_ports: Port[]; busiest_ports: Port[]; events: Event[] }
 
+// Availability reports (GET /availability). Durations are in seconds.
+export interface Day {
+  date: string; up: number; down: number; unreach: number; pct: number | null;
+  state: "ok" | "minor" | "breach" | "none";
+}
+export interface DeviceMonth {
+  /** Null once the device is deleted; the hostname is kept. */
+  device_id: number | null;
+  hostname: string; days: Day[]; achieved: number | null; down_s: number; unreach_s: number;
+}
+export interface TenantMonth {
+  tenant_id: number; name: string; target: number; days: Day[]; achieved: number | null;
+  /** The time at least one device was down or unreachable; down_s and unreach_s are device time. */
+  outage_s: number; down_s: number; unreach_s: number;
+  /** "YYYY-MM-DD" when the month is only partly covered. */
+  data_from: string | null;
+}
+export interface Incident {
+  hostname: string; status: "down" | "unreachable"; reason: string;
+  started_at: string; ended_at: string | null; duration_s: number;
+}
+export interface Availability { month: string; timezone: string; tenants: TenantMonth[] }
+export interface TenantAvailability { tenant: TenantMonth; devices: DeviceMonth[]; incidents: Incident[] }
+
 /** GET /topology: the map of the caller's view and its saved positions. */
 export interface TopologyNode {
   /** "d:<deviceId>", or "ext:gnc" for every parent outside the caller's scope. */

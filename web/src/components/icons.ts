@@ -18,6 +18,7 @@ import {
   IconDeviceDesktop as DeviceDesktop,
   IconDeviceTv as DeviceTv,
   IconDotsVertical as DotsVertical,
+  IconDownload as Download,
   IconFileReport as FileReport,
   IconHistory as History,
   IconKey as Key,
@@ -34,6 +35,7 @@ import {
   IconPencil as Pencil,
   IconPlugConnected as PlugConnected,
   IconPlus as Plus,
+  IconPrinter as Printer,
   IconRadar2 as Radar2,
   IconRefresh as Refresh,
   IconRouter as Router,
@@ -71,6 +73,7 @@ export const IconChevronRight = icon(ChevronRight);
 export const IconDeviceDesktop = icon(DeviceDesktop);
 export const IconDeviceTv = icon(DeviceTv);
 export const IconDotsVertical = icon(DotsVertical);
+export const IconDownload = icon(Download);
 export const IconFileReport = icon(FileReport);
 export const IconHistory = icon(History);
 export const IconKey = icon(Key);
@@ -87,6 +90,7 @@ export const IconNetwork = icon(Network);
 export const IconPencil = icon(Pencil);
 export const IconPlugConnected = icon(PlugConnected);
 export const IconPlus = icon(Plus);
+export const IconPrinter = icon(Printer);
 export const IconRadar2 = icon(Radar2);
 export const IconRefresh = icon(Refresh);
 export const IconRouter = icon(Router);

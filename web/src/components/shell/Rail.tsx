@@ -7,7 +7,7 @@ import { useI18n, type Key } from "../../i18n";
 import { productName, productTagline } from "../../theme";
 import { Tooltip } from "../ui";
 import {
-  IconAdjustmentsHorizontal, IconAlertTriangle, IconBuilding, IconKey, IconLayoutDashboard, IconLayoutSidebarLeftCollapse,
+  IconAdjustmentsHorizontal, IconAlertTriangle, IconBuilding, IconFileReport, IconKey, IconLayoutDashboard, IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand, IconListSearch, IconMap2, IconNetwork, IconRouter, IconSend, IconTopologyStar3, IconUsers,
   type IconProps,
 } from "../icons";
@@ -39,6 +39,7 @@ export function Rail({
         { to: "/map", key: "nav.map", icon: IconMap2 },
         { to: "/alerts", key: "nav.alerts", icon: IconAlertTriangle, count: unacked },
         { to: "/clients", key: "nav.clients", icon: IconListSearch },
+        { to: "/reports", key: "nav.reports", icon: IconFileReport },
       ],
     },
     {
