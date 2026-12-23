@@ -170,7 +170,8 @@ func server(ctx context.Context, log *slog.Logger) error {
 	runner := &discovery.Runner{Store: st, Probe: discovery.SNMPProbe(161, 2*time.Second), Log: log}
 
 	srv := &api.Server{
-		Store: st, Sessions: auth.NewSessions(pool), Graph: vm, Hub: hub, Static: web.Dist(), Log: log,
+		Timezone: cfg.Timezone,
+		Store:    st, Sessions: auth.NewSessions(pool), Graph: vm, Hub: hub, Static: web.Dist(), Log: log,
 		PollNow: func(ctx context.Context, id int64) error { _, err := sched.PollNow(ctx, id); return err },
 		Discover: func(job store.DiscoveryJob) {
 			go func() {

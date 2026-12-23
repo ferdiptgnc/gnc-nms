@@ -438,6 +438,8 @@ type dashboardResponse struct {
 	// BusiestPorts ranks by share of port speed, TopPorts by bits per second.
 	BusiestPorts []store.Port  `json:"busiest_ports"`
 	Events       []store.Event `json:"events"`
+	// Availability is absent when no tenant is in scope.
+	Availability *dashboardAvailability `json:"availability,omitempty"`
 }
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -461,6 +463,10 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if out.Events, err = s.Store.Events.List(ctx, sc, 0, 15); err != nil {
+		s.storeFail(w, err)
+		return
+	}
+	if out.Availability, err = s.availabilitySummary(ctx, sc); err != nil {
 		s.storeFail(w, err)
 		return
 	}

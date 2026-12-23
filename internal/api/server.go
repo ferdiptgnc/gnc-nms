@@ -44,6 +44,10 @@ type Server struct {
 	Hub      *Hub
 	Static   fs.FS // built web UI (web/dist)
 	Log      *slog.Logger
+	// Timezone is where availability reports cut their days; nil means UTC.
+	Timezone *time.Location
+	// Now is the clock of the availability reports; nil means time.Now.
+	Now func() time.Time
 
 	// PollNow polls one device immediately (scheduler.PollNow).
 	PollNow func(ctx context.Context, deviceID int64) error
@@ -155,6 +159,10 @@ func (s *Server) Handler() http.Handler {
 
 			r.Get("/dashboard", s.dashboard)
 			r.Get("/events", s.listEvents)
+
+			r.Get("/availability", s.listAvailability)
+			r.Get("/availability/{tenantId}", s.tenantAvailability)
+			r.Get("/availability.csv", s.availabilityCSV)
 
 			r.Get("/alerts", s.listAlerts)
 			r.Post("/alerts/{id}/ack", s.ackAlert)

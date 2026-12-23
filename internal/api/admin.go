@@ -57,7 +57,8 @@ func (s *Server) updateTenant(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !isPlatformAdmin(p) {
+	// NOC may change the SLA target of an assigned tenant, nothing else.
+	if !isPlatformAdmin(p) && p.User.Role != auth.RoleNOC {
 		forbidden(w)
 		return
 	}
@@ -69,6 +70,11 @@ func (s *Server) updateTenant(w http.ResponseWriter, r *http.Request) {
 	in := cur
 	if !decode(w, r, &in) {
 		return
+	}
+	if !isPlatformAdmin(p) {
+		sla := in.SLATarget
+		in = cur
+		in.SLATarget = sla
 	}
 	in.ID, in.Slug = cur.ID, cur.Slug
 	if strings.TrimSpace(in.Name) == "" {
