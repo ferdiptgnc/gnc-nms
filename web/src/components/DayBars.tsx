@@ -7,9 +7,10 @@ import { Tooltip } from "./ui";
 
 /**
  * DayBars is one tab stop: the arrow keys, Home and End move between the days,
- * and the focused or hovered day shows its figures. `label` names the group.
+ * and the focused or hovered day shows its figures. `label` names the group, and
+ * `target` is what the days are judged against.
  */
-export function DayBars({ days, compact, label }: { days: Day[]; compact?: boolean; label?: string }) {
+export function DayBars({ days, compact, label, target }: { days: Day[]; compact?: boolean; label?: string; target?: number }) {
   const { t, locale } = useI18n();
   const [at, setAt] = useState(0);
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -24,7 +25,7 @@ export function DayBars({ days, compact, label }: { days: Day[]; compact?: boole
   return (
     <div className={compact ? "daybars daybars-compact" : "daybars"} role="group" aria-label={label} onKeyDown={onKey}>
       {days.map((d, i) => {
-        const text = dayLabel(d, t, locale);
+        const text = dayLabel(d, t, locale, target);
         return (
           <Tooltip key={d.date} label={text} above>
             <span className="daybar-slot" role="img" aria-label={text} tabIndex={i === at ? 0 : -1} onFocus={() => setAt(i)}>

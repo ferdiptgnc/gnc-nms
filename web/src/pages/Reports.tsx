@@ -147,7 +147,7 @@ function Customers({ list, error, reload, link }: Answer & { list?: Availability
                 </td>
                 <td className="r num">{fmtTarget(x.target)}</td>
                 <td className="report-bars">
-                  <DayBars compact days={x.days} label={t("rep.days", { name: x.name })} />
+                  <DayBars compact days={x.days} target={x.target} label={t("rep.days", { name: x.name })} />
                 </td>
                 <td className="r num">
                   <Achieved value={x.achieved} target={x.target} />
@@ -204,7 +204,7 @@ function Detail({ report, error, reload, back }: Answer & { report?: TenantAvail
           </div>
         </dl>
         <DayLegend />
-        <DayBars days={x.days} label={t("rep.days", { name: x.name })} />
+        <DayBars days={x.days} target={x.target} label={t("rep.days", { name: x.name })} />
         {!monitored && <p className="report-note">{t("rep.noData")}</p>}
       </Panel>
 
@@ -236,7 +236,7 @@ function Detail({ report, error, reload, back }: Answer & { report?: TenantAvail
                     )}
                   </td>
                   <td className="report-bars">
-                    <DayBars compact days={d.days} label={t("rep.days", { name: d.hostname })} />
+                    <DayBars compact days={d.days} target={x.target} label={t("rep.days", { name: d.hostname })} />
                   </td>
                   <td className="r num">
                     <Achieved value={d.achieved} target={x.target} />
@@ -279,7 +279,10 @@ function Detail({ report, error, reload, back }: Answer & { report?: TenantAvail
                     <td>{reasonLabel(i.reason, t)}</td>
                     <td>{fmtInstant(i.started_at, timezone, locale)}</td>
                     <td>{i.ended_at ? fmtInstant(i.ended_at, timezone, locale) : t("rep.ongoing")}</td>
-                    <td className="r num">{fmtDuration(i.duration_s, t)}</td>
+                    <td className="r num">
+                      {fmtDuration(i.duration_s, t)}
+                      {i.clipped && <span className="sub">{t("rep.clipped")}</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

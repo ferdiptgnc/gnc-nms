@@ -8,8 +8,8 @@ type T = (k: Key, vars?: Record<string, string | number>) => string;
 
 const intlLocale = (locale: string) => (locale === "en" ? "en-GB" : "id-ID");
 
-/** monthOptions lists the last n months up to now in tz, newest first. */
-export function monthOptions(now: Date, tz = "Asia/Jakarta", n = 24, locale = "id"): { value: string; label: string }[] {
+/** monthOptions lists the last n months up to now in tz, newest first: this one and the 24 the API serves. */
+export function monthOptions(now: Date, tz = "Asia/Jakarta", n = 25, locale = "id"): { value: string; label: string }[] {
   const [year, month] = now.toLocaleDateString("en-CA", { timeZone: tz }).split("-").map(Number);
   const label = new Intl.DateTimeFormat(intlLocale(locale), { timeZone: "UTC", month: "long", year: "numeric" });
   return Array.from({ length: n }, (_, i) => {
@@ -57,11 +57,14 @@ export function dayClass(state: string): Day["state"] {
   return state === "ok" || state === "minor" || state === "breach" ? state : "none";
 }
 
-/** dayLabel is what one day's bar says in its tooltip and to a screen reader. */
-export function dayLabel(day: Day, t: T, locale: string): string {
+/**
+ * dayLabel is what one day's bar says in its tooltip and to a screen reader.
+ * target is what the bar's colour was judged against.
+ */
+export function dayLabel(day: Day, t: T, locale: string, target?: number): string {
   const date = fmtDate(day.date, locale);
   if (day.pct === null) return t("rep.dayNone", { date });
-  return t("rep.day", { date, pct: fmtPct(day.pct), down: fmtDuration(day.down, t), unreach: fmtDuration(day.unreach, t) });
+  return t("rep.day", { date, pct: fmtPct(day.pct, target), down: fmtDuration(day.down, t), unreach: fmtDuration(day.unreach, t) });
 }
 
 /** The translated status reason of an incident, the code itself if unknown. */

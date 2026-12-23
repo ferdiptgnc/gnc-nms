@@ -143,6 +143,8 @@ export interface StripItem {
   value: number | string;
   note?: { key: Key; vars?: Record<string, string | number> };
   status?: Status;
+  /** Set when one customer's achieved availability is below its target. */
+  below?: { achieved: number; target: number };
   href: string;
 }
 
@@ -185,6 +187,7 @@ export function stripItems(d: Dashboard, alerts: Alert[] | undefined, locale = "
           : a.achieved !== null
             ? { key: "dash.strip.below", vars: { n: a.below } }
             : undefined,
+      below: a.target !== null && a.achieved !== null && a.achieved < a.target ? { achieved: a.achieved, target: a.target } : undefined,
       href: "/reports?tab=availability",
     });
   }

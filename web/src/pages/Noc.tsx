@@ -367,7 +367,7 @@ function AvailabilityBoard({ report }: { report: Availability }) {
               <h3>{x.name}</h3>
               <p className="noc-sub">{t("dash.strip.target", { target: fmtTarget(x.target) })}</p>
             </div>
-            <DayBars compact days={x.days} label={t("rep.days", { name: x.name })} />
+            <DayBars compact days={x.days} target={x.target} label={t("rep.days", { name: x.name })} />
             <strong>
               <Achieved value={x.achieved} target={x.target} />
             </strong>

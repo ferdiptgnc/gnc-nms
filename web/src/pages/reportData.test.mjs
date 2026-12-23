@@ -6,11 +6,11 @@ import { dayClass, dayLabel, fmtDate, fmtInstant, fmtPct, fmtTarget, monthOption
 
 const t = (k, vars = {}) => (id[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m));
 
-test("monthOptions lists 24 months, newest first", () => {
+test("monthOptions lists this month and 24 before it, newest first", () => {
   const months = monthOptions(new Date("2026-12-23T05:00:00Z"));
-  assert.equal(months.length, 24);
+  assert.equal(months.length, 25);
   assert.deepEqual(months[0], { value: "2026-12", label: "Desember 2026" });
-  assert.equal(months[23].value, "2025-01");
+  assert.equal(months[24].value, "2024-12");
 });
 
 test("monthOptions takes the current month in the given timezone", () => {
@@ -51,6 +51,12 @@ test("dayLabel says the date, percentage and outage times", () => {
   const day = { date: "2026-12-03", up: 86100, down: 300, unreach: 0, pct: 99.65277, state: "minor" };
   assert.equal(dayLabel(day, t, "id"), `3 Desember 2026: 99,65%. Down ${t("dur.m", { n: 5 })}, tak terjangkau ${t("dur.s", { n: 0 })}.`);
   assert.equal(dayLabel({ ...day, pct: null, state: "none" }, t, "id"), "3 Desember 2026: tidak ada data pemantauan.");
+});
+
+test("dayLabel never rounds a day up to the target it is judged against", () => {
+  const day = { date: "2026-12-03", up: 85964, down: 436, unreach: 0, pct: 99.496, state: "breach" };
+  assert.ok(dayLabel(day, t, "id", 99.5).includes("99,49%"), dayLabel(day, t, "id", 99.5));
+  assert.ok(dayLabel(day, t, "id").includes("99,50%"));
 });
 
 test("reasonLabel translates a known code and keeps an unknown one", () => {

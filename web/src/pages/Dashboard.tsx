@@ -33,7 +33,13 @@ export function Dashboard() {
     topo.reload();
   };
   useLive(["device", "alert"], reload);
-  useInterval(reload, 60_000);
+  // The availability panel follows the interval only: the month's figures move
+  // slowly, and the interval also brings in a new month.
+  const [polls, setPolls] = useState(0);
+  useInterval(() => {
+    reload();
+    setPolls((n) => n + 1);
+  }, 60_000);
   const updated = useMemo(() => new Date().toISOString(), [dash.data]);
 
   const head = (sub?: string) => (
@@ -84,6 +90,7 @@ export function Dashboard() {
     });
   const strip = stripItems(d, alerts.error ? undefined : alerts.data, locale).map((i) => ({
     ...i,
+    value: i.below ? <Achieved value={i.below.achieved} target={i.below.target} /> : i.value,
     label: t(i.label, i.labelVars),
     note: i.note && t(i.note.key, i.note.vars),
     icon: i.key === "alerts" ? <IconAlertTriangle /> : i.key === "availability" ? <IconCircleCheck /> : undefined,
@@ -99,7 +106,7 @@ export function Dashboard() {
       <div className="dash-cols">
         <div className="dash-main">
           <MapPanel topology={topo.data} error={topo.error} onRetry={topo.reload} />
-          <AvailabilityPanel />
+          <AvailabilityPanel polls={polls} />
         </div>
         {alerts.data && <ActionPanel alerts={alerts.data} topology={topo.data} canAck={!!me?.can_ack} onAcked={reload} />}
       </div>
@@ -140,10 +147,10 @@ function MapPanel({ topology, error, onRetry }: { topology?: Topology; error: Ap
 
 /**
  * The month's worst availabilities: per customer for staff, per device for a
- * customer's own user. It has its own request, so live events do not refetch it
- * and its failure stays inside the panel.
+ * customer's own user. It has its own request, repeated when `polls` advances,
+ * so live events do not refetch it and its failure stays inside the panel.
  */
-function AvailabilityPanel() {
+function AvailabilityPanel({ polls }: { polls: number }) {
   const { t, locale } = useI18n();
   const { isStaff, tenant, scope } = useSession();
   const view = `${tenant}`;
@@ -152,7 +159,7 @@ function AvailabilityPanel() {
       ? await api.get<Availability>(`/availability${qs(scope)}`)
       : await api.get<TenantAvailability>(`/availability/${tenant}`);
     return { view, data };
-  }, [view]);
+  }, [view, polls]);
   // Never the previous customer's figures under the new one's name.
   const data = report.data?.view === view ? report.data.data : undefined;
   const rows = data ? availabilityRows(data) : [];
@@ -187,11 +194,11 @@ function AvailabilityPanel() {
                   <span className="sub">{t("dash.avail.target", { target: fmtTarget(r.target) })}</span>
                 </td>
                 <td className="avail-days">
-                  <DayBars compact days={r.days} label={t("rep.days", { name: r.name })} />
+                  <DayBars compact days={r.days} target={r.target} label={t("rep.days", { name: r.name })} />
                 </td>
                 <td className="r num avail-pct">
                   <Achieved value={r.achieved} target={r.target} spoken={false} />
-                  {r.below !== null && <span className={r.below ? "sub avail-below" : "sub"}>{t(r.below ? "rep.belowTarget" : "dash.avail.above")}</span>}
+                  {r.below !== null && <span className={r.below ? "sub avail-below" : "sub"}>{t(r.below ? "rep.belowTarget" : "dash.avail.met")}</span>}
                 </td>
                 <td className="r num avail-total">{r.outage === null ? "—" : fmtDuration(r.outage, t)}</td>
               </tr>

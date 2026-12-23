@@ -237,6 +237,22 @@ test("stripItems never shows a figure for a month without data, nor rounds up to
   assert.equal(stripItems(availability({ achieved: 99.499999 }), [])[5].value, "99,49%");
 });
 
+test("stripItems flags a single customer below target", () => {
+  assert.deepEqual(stripItems(availability({ achieved: 99.2 }), [])[5].below, { achieved: 99.2, target: 99.5 });
+  // Rounding must not hide it: the value stays under the target.
+  assert.equal(stripItems(availability({ achieved: 99.499999 }), [])[5].below.target, 99.5);
+  // On target, several customers, or no data: nothing to flag.
+  for (const over of [{ achieved: 99.5 }, { achieved: 99.96 }, { achieved: 90, target: null, below: 1 }, { achieved: null }]) {
+    assert.equal(stripItems(availability(over), [])[5].below, undefined, JSON.stringify(over));
+  }
+});
+
+test("the verdict under an achieved figure is true at exactly the target", () => {
+  assert.equal(id["dash.avail.met"], "memenuhi target");
+  assert.equal(en["dash.avail.met"], "meets target");
+  assert.equal(id["rep.belowTarget"], "di bawah target");
+});
+
 const month = (name, achieved) => ({ name, achieved });
 
 test("worstTenants lists the lowest first, no data last, ties in input order, four by default", () => {

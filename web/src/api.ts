@@ -142,7 +142,7 @@ export interface TenantMonth {
 }
 export interface Incident {
   hostname: string; status: "down" | "unreachable"; reason: string;
-  started_at: string; ended_at: string | null; duration_s: number;
+  started_at: string; ended_at: string | null; duration_s: number; clipped: boolean;
 }
 export interface Availability { month: string; timezone: string; tenants: TenantMonth[] }
 export interface TenantAvailability {
