@@ -1,56 +1,61 @@
-import type { CSSProperties } from "react";
-import { Link } from "react-router-dom";
-import { api, qs, type Alert, type Dashboard as Dash, type Device, type Status } from "../api";
-import { useAsync } from "../hooks";
+// Ringkasan: the status strip, the network map and the alerts to act on.
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { api, qs, type Alert, type ApiError, type Dashboard as Dash, type Topology } from "../api";
+import { useAsync, useInterval } from "../hooks";
 import { useLive } from "../live";
 import { useSession } from "../session";
-import { useI18n, type Key } from "../i18n";
-import { fmtBps, fmtDuration, fmtTime, since } from "../format";
-import { Empty, ErrorNote, Led, Loading, SevBadge, StatusBadge, errText, reasonText, useToast } from "../components/ui";
-import { eventLed, groupEvents, needsAction, plainTitle, rackSites, type ActionRow, type Site } from "./dashboardData";
+import { useI18n } from "../i18n";
+import { fmtClock, fmtDuration, since } from "../format";
+import { IconAlertTriangle, IconArrowsMaximize, IconDeviceTv, IconTopologyStar3, IconUser } from "../components/icons";
+import { mapModes, type MapMode } from "../components/map/mapModel";
+import { NetworkMap, type MapSelection } from "../components/map/NetworkMap";
+import { Empty, ErrorNote, Led, Loading, PageHead, Panel, Segmented, SevBadge, StatusStrip, errText, useToast } from "../components/ui";
+import { needsAction, stripItems, type ActionRow } from "./dashboardData";
 
-// Problems first in the status sentence; healthy devices last.
-const ORDER: Status[] = ["down", "unreachable", "flapping", "warning", "unknown", "up"];
+/** Alerts shown in "Perlu tindakan"; the rest are behind "Semua alert". */
+const SHOWN = 8;
+const SEVERITY_LED = { critical: "down", warning: "warning", info: "unknown" } as const;
 
 export function Dashboard() {
   const { t, locale } = useI18n();
-  const toast = useToast();
-  const { scope, isStaff, tenant, me } = useSession();
+  const { scope, isStaff, tenant, tenantName, me } = useSession();
   const dash = useAsync(() => api.get<Dash>(`/dashboard${qs(scope)}`), [scope]);
-  const devices = useAsync(() => api.get<Device[]>(`/devices${qs(scope)}`), [scope]);
-  const alerts = useAsync(() => api.get<Alert[]>(`/alerts${qs({ ...scope, state: "open", limit: 50 })}`), [scope]);
-  useLive(["device", "alert"], () => {
+  // The API's maximum, so that the count of acknowledged alerts is complete.
+  const alerts = useAsync(() => api.get<Alert[]>(`/alerts${qs({ ...scope, state: "open", limit: 1000 })}`), [scope]);
+  const topo = useAsync(() => api.get<Topology>(`/topology${qs(scope)}`), [scope]);
+  const reload = () => {
     dash.reload();
-    devices.reload();
     alerts.reload();
-  });
-
-  if (dash.error) return <ErrorNote error={dash.error} onRetry={dash.reload} />;
-  if (!dash.data) return <Loading />;
-  const d = dash.data;
-  const total = ORDER.reduce((n, s) => n + (d.devices[s] ?? 0), 0);
-  const showTenant = isStaff && !tenant;
-  const rows = needsAction(alerts.data ?? [], devices.data ?? []);
-  const log = groupEvents(d.events).slice(0, 10);
-  const canAck = !!me?.can_ack;
-
-  const ack = async (a: Alert) => {
-    try {
-      await api.post<Alert>(`/alerts/${a.id}/ack`);
-      alerts.reload();
-    } catch (e) {
-      toast(errText(e, t), "err");
-    }
+    topo.reload();
   };
+  useLive(["device", "alert"], reload);
+  useInterval(reload, 60_000);
+  const updated = useMemo(() => new Date().toISOString(), [dash.data]);
 
-  return (
-    <div className="dash">
-      <header className="dash-head">
-        <h1>{t("dash.title")}</h1>
-        {total > 0 && <StatusLine counts={d.devices} alerts={d.alerts} total={total} />}
-      </header>
+  const head = (sub?: string) => (
+    <PageHead title={t("dash.title")} sub={sub}>
+      <Link className="btn" to={`/noc${qs({ pelanggan: tenant })}`}>
+        <IconDeviceTv />
+        {t("dash.noc")}
+      </Link>
+    </PageHead>
+  );
+  const d = dash.data;
+  if (!d || (!alerts.data && !alerts.error)) {
+    return (
+      <>
+        {head()}
+        {dash.error ? <ErrorNote error={dash.error} onRetry={dash.reload} /> : <Loading />}
+      </>
+    );
+  }
 
-      {total === 0 ? (
+  const total = Object.values(d.devices).reduce((n, v) => n + v, 0);
+  if (total === 0) {
+    return (
+      <>
+        {head()}
         <Empty
           action={
             me?.can_edit && (
@@ -62,220 +67,167 @@ export function Dashboard() {
         >
           {t("dash.noDevices")} {t("dash.noDevicesHint")}
         </Empty>
-      ) : (
-        devices.data && (
-          <section className="rack" aria-label={t("dash.rack")}>
-            {rackSites(devices.data).map((s) => (
-              <Plate key={s.key} site={s} showTenant={showTenant} />
-            ))}
-          </section>
-        )
-      )}
+      </>
+    );
+  }
 
+  const summary =
+    topo.data &&
+    t("dash.summary", {
+      n: total,
+      m: topo.data.sites.length,
+      scope: isStaff && !tenant ? t("dash.allTenants") : tenantName(tenant),
+      time: fmtClock(updated, locale),
+    });
+  const strip = stripItems(d, alerts.data ?? []).map((i) => ({
+    ...i,
+    label: t(i.label),
+    note: i.note && t(i.note.key, i.note.vars),
+    icon: i.key === "alerts" ? <IconAlertTriangle /> : undefined,
+  }));
+
+  return (
+    <div className="dash">
+      {head(summary)}
+      <ErrorNote error={dash.error ?? alerts.error} onRetry={reload} />
+      <StatusStrip items={strip} />
       <div className="dash-cols">
-        <div>
-          <section className="dash-section">
-            <h2>{t("dash.problems")}</h2>
-            {rows.length === 0 ? (
-              <p className="all-good">
-                <Led status="up" />
-                {t("dash.allGood")}
-              </p>
-            ) : (
-              <ActionTable rows={rows.slice(0, 12)} showTenant={showTenant} canAck={canAck} onAck={ack} />
-            )}
-          </section>
-
-          <section className="dash-section">
-            <h2>{t("dash.topPorts")}</h2>
-            {d.top_ports.length === 0 ? (
-              <p className="muted">{t("dash.noPorts")}</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>{t("col.port")}</th>
-                      <th className="r">{t("col.in")}</th>
-                      <th className="r">{t("col.out")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {d.top_ports.slice(0, 8).map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <Link to={`/devices/${p.device_id}?tab=ports&port=${p.if_index}`}>
-                            <span className="mono">{p.name}</span>
-                          </Link>
-                          <span className="sub">{p.device_name}</span>
-                        </td>
-                        <td className="r num">{fmtBps(p.in_bps)}</td>
-                        <td className="r num">{fmtBps(p.out_bps)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </div>
-
-        <section className="dash-section">
-          <h2>{t("dash.events")}</h2>
-          {log.length === 0 ? (
-            <p className="muted">{t("dash.noEvents")}</p>
-          ) : (
-            <ol className="log">
-              {log.map((g) => (
-                <li key={g.key}>
-                  <time dateTime={g.at} title={fmtTime(g.at, locale)}>
-                    {fmtTime(g.at, locale, false)}
-                  </time>
-                  <div>
-                    <p className="log-msg">
-                      <Led status={eventLed(g.kind)} />
-                      <span>{plainTitle(g.message)}</span>
-                    </p>
-                    {g.devices.length > 0 && (
-                      <p className="log-devs">
-                        {g.devices.map((x) => (
-                          <Link key={x.id} to={`/devices/${x.id}`}>
-                            {x.name}
-                          </Link>
-                        ))}
-                      </p>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
+        <MapPanel topology={topo.data} error={topo.error} onRetry={topo.reload} />
+        {alerts.data && <ActionPanel alerts={alerts.data} topology={topo.data} canAck={!!me?.can_ack} onAcked={reload} />}
       </div>
     </div>
   );
 }
 
-/** "6 perangkat: 1 down, 5 up. 1 alert aktif." Each count links to its filtered list. */
-function StatusLine({ counts, alerts, total }: { counts: Record<string, number>; alerts: Record<string, number>; total: number }) {
+function MapPanel({ topology, error, onRetry }: { topology?: Topology; error: ApiError | null; onRetry: () => void }) {
   const { t } = useI18n();
-  const parts = ORDER.filter((s) => counts[s]);
-  const open = (alerts.critical ?? 0) + (alerts.warning ?? 0) + (alerts.info ?? 0);
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<MapMode>("status");
+  const modes = topology ? mapModes(topology) : [];
+  const current = modes.includes(mode) ? mode : "status";
+  const open = (s: MapSelection | null) => {
+    const id = s?.kind === "node" && topology?.nodes.find((n) => n.id === s.id)?.device_id;
+    if (id) navigate(`/devices/${id}`);
+  };
   return (
-    <p className="status-line">
-      <span>{t("dash.devices", { n: total })}:</span>
-      {parts.map((s, i) => (
-        <span key={s}>
-          <Link to={`/devices?status=${s}`}>
-            <Led status={s} />
-            {counts[s]} {t(`status.${s}` as Key).toLowerCase()}
+    <Panel
+      title={t("map.title")}
+      sub={t("dash.mapSub")}
+      flush
+      actions={
+        <>
+          {topology && <Segmented label={t("map.mode")} value={current} onChange={setMode} items={modes.map((id) => ({ id, label: t(`map.mode.${id}`) }))} />}
+          <Link className="btn" to="/map">
+            <IconArrowsMaximize />
+            {t("dash.openMap")}
           </Link>
-          {i < parts.length - 1 ? "," : "."}
-        </span>
-      ))}
-      {open > 0 ? (
-        <span>
-          <Link to="/alerts">
-            <Led status={alerts.critical ? "down" : "warning"} />
-            {t("dash.openAlerts", { n: open })}
-          </Link>
-          .
-        </span>
-      ) : (
-        <span>{t("dash.noOpenAlerts")}.</span>
-      )}
-    </p>
-  );
-}
-
-/** One faceplate per customer site; one port per device. */
-function Plate({ site, showTenant }: { site: Site; showTenant: boolean }) {
-  const { t } = useI18n();
-  const name = site.location || t("dash.noLocation");
-  return (
-    <div className="plate" role="group" aria-label={showTenant ? `${name}, ${site.tenantName}` : name} style={{ "--ports": Math.min(site.ports.length, 8) } as CSSProperties}>
-      <div className="plate-head">
-        <span className="plate-site">{name}</span>
-        <span className={site.up < site.total ? "plate-count bad" : "plate-count"}>{t("dash.siteUp", { up: site.up, total: site.total })}</span>
-        {showTenant && <span className="plate-tenant">{site.tenantName}</span>}
-      </div>
-      <ul className="plate-ports">
-        {site.ports.map((d) => (
-          <li key={d.id}>
-            <Port d={d} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function Port({ d }: { d: Device }) {
-  const { t } = useI18n();
-  const status: Status = d.disabled ? "unknown" : d.status;
-  const word = d.disabled ? t("dash.disabled") : t(`status.${status}` as Key);
-  const why = reasonText(d.status_reason, t);
-  return (
-    <Link
-      to={`/devices/${d.id}`}
-      className={d.disabled ? "port port-off" : "port"}
-      aria-label={t("dash.port", { host: d.hostname, ip: d.ip, status: word })}
-      title={why ? `${d.hostname}\n${why}` : d.hostname}
+        </>
+      }
     >
-      <span className="port-face" aria-hidden="true">
-        <span className="jack" />
-        <Led status={status} />
-      </span>
-      <span className="label" aria-hidden="true">
-        <span>{d.hostname}</span>
-        {status === "up" ? <span className="label-ip">{d.ip}</span> : <span className={`status st-${status}`}>{word}</span>}
-      </span>
-    </Link>
+      <ErrorNote error={error} onRetry={onRetry} />
+      {topology ? <NetworkMap compact topology={topology} mode={current} editable={false} onSelect={open} /> : !error && <Loading />}
+    </Panel>
   );
 }
 
-/** Needs-action rows: status, device, problem, and the acknowledge action. */
-function ActionTable({ rows, showTenant, canAck, onAck }: { rows: ActionRow[]; showTenant: boolean; canAck: boolean; onAck: (a: Alert) => void }) {
+function ActionPanel({ alerts, topology, canAck, onAcked }: { alerts: Alert[]; topology?: Topology; canAck: boolean; onAcked: () => void }) {
   const { t } = useI18n();
+  const toast = useToast();
+  const rows = needsAction(alerts);
+  const ack = async (a: Alert) => {
+    try {
+      await api.post<Alert>(`/alerts/${a.id}/ack`);
+      onAcked();
+    } catch (e) {
+      toast(errText(e, t), "err");
+    }
+  };
+  // The alert does not carry the location; the map's site key does
+  // ("tenantId|location"). Its site label would repeat the customer name.
+  const location = (deviceId: number | null) => topology?.nodes.find((n) => n.device_id === deviceId)?.site.split("|").slice(1).join("|");
   return (
-    <ul className="actions">
-      {rows.map((r) => {
-        const dev = r.device;
-        const problem = (dev && dev.status !== "up" && reasonText(dev.status_reason, t)) || (r.alert ? r.title : "");
-        return (
-          <li key={r.key} className="action">
-            <span className="action-status">{dev ? <StatusBadge status={dev.status} /> : r.alert && <SevBadge sev={r.alert.severity} />}</span>
-            <span className="action-host">
-              {dev ? <Link to={`/devices/${dev.id}`}>{dev.hostname}</Link> : <span>{r.alert?.device_name ?? "—"}</span>}
-              <span className="sub">
-                {dev && <span className="mono">{dev.ip}</span>}
-                {showTenant && <span>{dev?.tenant_name ?? r.alert?.tenant_name}</span>}
-              </span>
-            </span>
-            <span className="action-problem">
-              <span className="problem">
-                {dev && r.alert && <SevBadge sev={r.alert.severity} />}
-                <span>{problem}</span>
-              </span>
-              {r.alert && (
-                <span className="sub">
-                  <span>{t("dash.since", { v: fmtDuration(since(r.alert.started_at), t) })}</span>
-                  {r.alert.state === "acknowledged" && <span>{t("al.ackedBy", { who: r.alert.acked_by_email ?? "" })}</span>}
-                </span>
-              )}
-            </span>
-            {canAck && (
-              <span className="action-act">
-                {r.alert?.state === "firing" && (
-                  <button type="button" className="btn btn-small" onClick={() => onAck(r.alert!)}>
-                    {t("al.ack")}
-                  </button>
-                )}
-              </span>
+    <Panel
+      title={
+        <>
+          {t("dash.problems")} <span className="badge">{rows.length}</span>
+        </>
+      }
+      actions={<Link to="/alerts">{t("dash.allAlerts")}</Link>}
+      flush
+    >
+      {rows.length === 0 ? (
+        <p className="act-none">{t("al.empty")}</p>
+      ) : (
+        <ul className="act-list">
+          {rows.slice(0, SHOWN).map((r) => (
+            <ActionItem key={r.key} row={r} location={location(r.alert.device_id)} canAck={canAck} onAck={ack} />
+          ))}
+        </ul>
+      )}
+      {rows.length > SHOWN && (
+        <p className="act-none">
+          <Link to="/alerts">{t("dash.moreAlerts", { n: rows.length - SHOWN })}</Link>
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function ActionItem({ row, location, canAck, onAck }: { row: ActionRow; location?: string; canAck: boolean; onAck: (a: Alert) => void }) {
+  const { t, locale } = useI18n();
+  const a = row.alert;
+  const cause = row.rootCause;
+  const who = a.acked_by_name || a.acked_by_email;
+  return (
+    <li className="act">
+      <h3 className="act-title">
+        <Led status={SEVERITY_LED[a.severity]} />
+        <span>{row.title}</span>
+        <SevBadge sev={a.severity} />
+      </h3>
+      <p className="act-scope">
+        {location ? `${a.tenant_name}, ${location}` : a.tenant_name}. {t("dash.sinceAge", { at: fmtClock(a.started_at, locale), age: fmtDuration(since(a.started_at), t) })}
+      </p>
+      {cause && (
+        <div className="act-cause">
+          <IconTopologyStar3 />
+          <div>
+            <p>{t("dash.rootCause", { n: cause.held.length + cause.hidden })}</p>
+            {cause.held.length > 0 && (
+              <details>
+                <summary>{t("dash.heldList")}</summary>
+                <ul>
+                  {a.held_devices.map((d) => (
+                    <li key={d.id}>
+                      <Link to={`/devices/${d.id}`}>{d.hostname}</Link>
+                    </li>
+                  ))}
+                  {cause.hidden > 0 && <li>{t("dash.heldMore", { n: cause.hidden })}</li>}
+                </ul>
+              </details>
             )}
-          </li>
-        );
-      })}
-    </ul>
+          </div>
+        </div>
+      )}
+      <div className="act-foot">
+        {a.device_id != null && (
+          <Link className="btn btn-small" to={`/devices/${a.device_id}`}>
+            {t("dash.handle")}
+          </Link>
+        )}
+        {canAck && a.state === "firing" && (
+          <button type="button" className="btn btn-small" onClick={() => onAck(a)}>
+            <IconUser />
+            {t("al.ack")}
+          </button>
+        )}
+        {a.state === "acknowledged" && (
+          <span className="act-acked">
+            <IconUser />
+            {t("dash.ackedAt", { who: who ?? "", at: a.acked_at ? fmtClock(a.acked_at, locale) : "" })}
+          </span>
+        )}
+      </div>
+    </li>
   );
 }

@@ -404,7 +404,8 @@ export function NetworkMap({
                 const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
                 // Stops short of both nodes, which stay clickable.
                 const cut = Math.min(34 / (len || 1), 0.45);
-                const open = e.count > 1 ? undefined : () => !dragged.current && onSelect({ kind: "edge", id: e.id });
+                // The overview has no place for link details: its links are not buttons.
+                const open = compact || e.count > 1 ? undefined : () => !dragged.current && onSelect({ kind: "edge", id: e.id });
                 return (
                   <g
                     key={e.id}

@@ -1,94 +1,77 @@
 // Pure data shaping for the dashboard, kept free of React and the DOM so it
 // can be tested with node --test.
-import type { Alert, Device, Event, Severity, Status } from "../api";
+import type { Alert, Dashboard, Event, Severity, Status } from "../api";
+import type { Key } from "../i18n";
 
 /** Alert titles carry a leading emoji for Telegram/WhatsApp; the UI uses LEDs instead. */
 export function plainTitle(s: string): string {
   return s.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "");
 }
 
-const byName = (a: string, b: string) => a.localeCompare(b, "id", { numeric: true, sensitivity: "base" });
-
-export interface Site {
-  key: string;
-  tenantId: number;
-  tenantName: string;
-  location: string;
-  /** Every device of the site, in fixed hostname order (status never reorders them). */
-  ports: Device[];
-  up: number;
-  /** Monitored devices: disabled ones are shown as ports but not counted. */
-  total: number;
-}
-
-/** rackSites groups devices into one faceplate per tenant and location. */
-export function rackSites(devices: Device[]): Site[] {
-  const sites = new Map<string, Site>();
-  for (const d of devices) {
-    const location = d.location.trim();
-    const key = `${d.tenant_id}|${location.toLowerCase()}`;
-    let s = sites.get(key);
-    if (!s) {
-      s = { key, tenantId: d.tenant_id, tenantName: d.tenant_name, location, ports: [], up: 0, total: 0 };
-      sites.set(key, s);
-    }
-    s.ports.push(d);
-    if (!d.disabled) {
-      s.total++;
-      if (d.status === "up") s.up++;
-    }
-  }
-  const out = Array.from(sites.values());
-  for (const s of out) s.ports.sort((a, b) => byName(a.hostname, b.hostname));
-  return out.sort((a, b) => byName(a.tenantName, b.tenantName) || byName(a.location, b.location));
-}
-
 export interface ActionRow {
   key: string;
-  device: Device | null;
-  alert: Alert | null;
+  alert: Alert;
   title: string;
-  rank: number;
+  /** Devices unreachable behind this alert's device: visible names, and a count of those outside the viewer's scope. */
+  rootCause: { held: string[]; hidden: number } | null;
 }
 
-const STATUS_RANK: Partial<Record<Status, number>> = { down: 0, unreachable: 1, flapping: 2, warning: 3 };
-const SEVERITY_RANK: Record<Severity, number> = { critical: 5, warning: 6, info: 7 };
+const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
 
 /**
- * needsAction lists what an operator should look at, once per device:
- * devices that are not up (with their open alert merged in), then alerts on
- * healthy devices or on no device. Devices never polled or disabled are left
- * to the rack.
+ * needsAction lists the open alerts in the order to work on them: unacknowledged
+ * first, then by severity, then the oldest.
  */
-export function needsAction(alerts: Alert[], devices: Device[]): ActionRow[] {
-  const byDevice = new Map<number, Alert>();
-  const loose: Alert[] = [];
-  for (const a of alerts) {
-    if (a.device_id == null) {
-      loose.push(a);
-      continue;
-    }
-    const cur = byDevice.get(a.device_id);
-    if (!cur || SEVERITY_RANK[a.severity] < SEVERITY_RANK[cur.severity]) byDevice.set(a.device_id, a);
-  }
-  const rows: ActionRow[] = [];
-  const known = new Set<number>();
-  for (const d of devices) {
-    known.add(d.id);
-    const alert = byDevice.get(d.id) ?? null;
-    if (d.disabled) continue;
-    const rank = STATUS_RANK[d.status];
-    if (rank !== undefined) {
-      rows.push({ key: `d${d.id}`, device: d, alert, title: alert ? plainTitle(alert.title) : d.hostname, rank });
-    } else if (alert) {
-      rows.push({ key: `a${alert.id}`, device: d, alert, title: plainTitle(alert.title), rank: SEVERITY_RANK[alert.severity] });
-    }
-  }
-  for (const [deviceId, a] of byDevice) {
-    if (!known.has(deviceId)) loose.push(a);
-  }
-  for (const a of loose) rows.push({ key: `a${a.id}`, device: null, alert: a, title: plainTitle(a.title), rank: SEVERITY_RANK[a.severity] });
-  return rows.sort((a, b) => a.rank - b.rank || byName(a.device?.hostname ?? a.title, b.device?.hostname ?? b.title));
+export function needsAction(alerts: Alert[]): ActionRow[] {
+  return alerts
+    .filter((a) => a.state !== "resolved")
+    .sort(
+      (a, b) =>
+        Number(a.state === "acknowledged") - Number(b.state === "acknowledged") ||
+        SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+        Date.parse(a.started_at) - Date.parse(b.started_at),
+    )
+    .map((a) => ({
+      key: `a${a.id}`,
+      alert: a,
+      title: plainTitle(a.title),
+      rootCause: a.held_devices.length + a.held_hidden > 0 ? { held: a.held_devices.map((d) => d.hostname), hidden: a.held_hidden } : null,
+    }));
+}
+
+export interface StripItem {
+  key: "down" | "unreachable" | "warning" | "up" | "alerts";
+  label: Key;
+  value: number;
+  note?: { key: Key; vars?: Record<string, number> };
+  status?: Status;
+  href: string;
+}
+
+/** stripItems is the overview's status strip; each segment links to the list it counts. */
+export function stripItems(d: Dashboard, alerts: Alert[]): StripItem[] {
+  const devices = (status: "down" | "unreachable" | "warning" | "up", note?: Key): StripItem => ({
+    key: status,
+    label: `status.${status}`,
+    value: d.devices[status] ?? 0,
+    note: note && { key: note },
+    status,
+    href: `/devices?status=${status}`,
+  });
+  const open = Object.values(d.alerts).reduce((n, v) => n + v, 0);
+  return [
+    devices("down", "dash.strip.devices"),
+    devices("unreachable", d.devices.unreachable ? "dash.strip.heldNote" : undefined),
+    devices("warning", "dash.strip.devices"),
+    devices("up", "dash.strip.devices"),
+    {
+      key: "alerts",
+      label: "dash.strip.alerts",
+      value: open,
+      note: open ? { key: "dash.strip.ackedNote", vars: { acked: alerts.filter((a) => a.state === "acknowledged").length } } : undefined,
+      href: "/alerts",
+    },
+  ];
 }
 
 export interface EventGroup {

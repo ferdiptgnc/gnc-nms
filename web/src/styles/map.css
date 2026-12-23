@@ -64,6 +64,11 @@
   touch-action: auto;
   cursor: default;
 }
+@media (max-width: 767px) {
+  .map-compact .map-canvas {
+    height: 280px;
+  }
+}
 /* The panel around the compact map already draws the border. */
 .map-compact {
   border: 0;

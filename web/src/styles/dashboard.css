@@ -1,0 +1,84 @@
+/* Ringkasan: status strip, then the map beside the alerts to act on. */
+.dash-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 16px;
+}
+.dash-cols > .pnl + .pnl {
+  margin-top: 0;
+}
+@media (max-width: 1100px) {
+  .dash-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.act-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.act {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px;
+}
+.act + .act {
+  border-top: 1px solid var(--line);
+}
+.act-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--t-14);
+  overflow-wrap: anywhere;
+}
+.act-scope {
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.act-cause {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  color: var(--ink2);
+  font-size: var(--t-13);
+}
+.act-cause .tabler-icon {
+  margin-top: 2px;
+}
+.act-cause summary {
+  margin-top: 4px;
+  cursor: pointer;
+  color: var(--accentInk);
+}
+.act-cause ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.act-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.act-acked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--st-up);
+  font-size: var(--t-13);
+}
+.act-none {
+  padding: 16px 18px;
+  color: var(--muted);
+}

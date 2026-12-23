@@ -75,7 +75,14 @@ try {
   await page.getByRole("button", { name: "Masuk" }).click();
 
   await page.getByRole("heading", { name: "Ringkasan jaringan" }).waitFor();
-  await page.locator(".rack .port").first().waitFor();
+  // The strip's five segments, the map panel and the alerts to act on.
+  for (const label of ["Down", "Tak terjangkau", "Peringatan", "Up", "Alert aktif"]) {
+    await page.locator(".strip-label", { hasText: label }).waitFor();
+  }
+  await page.getByRole("region", { name: "Peta jaringan", exact: true }).locator(".map-node", { hasText: "cisco-core-01" }).waitFor();
+  await page.getByRole("region", { name: /^Perlu tindakan/ }).locator(".act").first().waitFor();
+  const noc = await page.getByRole("link", { name: "Mode layar NOC" }).getAttribute("href");
+  if (noc !== "/noc") throw new Error(`Mode layar NOC points to ${noc} with no customer selected`);
   await page.waitForTimeout(800);
   await shot("02-dashboard");
   // The shell at the two widths the design is checked at.
@@ -242,6 +249,9 @@ try {
   await vp.getByLabel("Kata sandi").fill(process.env.GNC_VIEWER_PASSWORD ?? "gnc-viewer-123");
   await vp.getByRole("button", { name: "Masuk" }).click();
   await vp.getByRole("heading", { name: "Ringkasan jaringan" }).waitFor();
+  await vp.getByRole("region", { name: "Peta jaringan", exact: true }).locator(".map-node", { hasText: "cisco-core-01" }).waitFor();
+  if ((await vp.locator("main").innerText()).includes("router-cabang-bogor")) throw new Error("the viewer's overview shows another customer's device");
+  await vp.screenshot({ path: join(out, "14-viewer-dashboard.png"), fullPage: true });
   if (await vp.getByRole("link", { name: "Poller SNMP" }).count()) throw new Error("a tenant viewer sees Poller SNMP in the menu");
   await vp.getByRole("link", { name: "Perangkat", exact: true }).click();
   await vp.getByRole("heading", { name: "Perangkat", level: 1 }).waitFor();
@@ -284,7 +294,8 @@ try {
   const mp = await phone.newPage();
   mp.on("console", (m) => m.type() === "error" && errors.push(`console(mobile): ${m.text()}`));
   await mp.goto(base);
-  await mp.locator(".rack .port").first().waitFor();
+  await mp.locator(".strip").waitFor();
+  await mp.locator(".map-node").first().waitFor();
   await mp.waitForTimeout(800);
   await mp.screenshot({ path: join(out, "07-dashboard-mobile.png"), fullPage: true });
 } finally {

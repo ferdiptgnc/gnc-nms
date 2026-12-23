@@ -40,9 +40,10 @@
   overflow-x: auto;
 }
 
+/* Flex, so that a wrapped last row leaves no empty cell. */
 .strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   margin: 0;
   padding: 0;
@@ -53,6 +54,7 @@
   overflow: hidden;
 }
 .strip li {
+  flex: 1 1 170px;
   display: grid;
   background: var(--surface);
 }

@@ -1,12 +1,15 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventLed, groupEvents, needsAction, plainTitle, rackSites } from "./dashboardData.ts";
+import { id } from "../i18n/id.ts";
+import { eventLed, groupEvents, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
 
-const dev = (id, hostname, over = {}) => ({
-  id, hostname, ip: `10.0.0.${id}`, tenant_id: 1, tenant_name: "PT Demo", location: "POP Bekasi",
-  status: "up", status_reason: "", disabled: false, last_polled_at: "2026-12-18T00:00:00Z", ...over,
+const alert = (id, over = {}) => ({
+  id, device_id: id, severity: "warning", state: "firing", title: `Alert ${id}`, started_at: "2026-12-18T00:00:00Z",
+  held_devices: [], held_hidden: 0, ...over,
 });
+
+const dashboard = (devices = {}, alerts = {}) => ({ devices, alerts, top_ports: [], busiest_ports: [], events: [] });
 
 test("plainTitle drops the emoji that chat messages carry", () => {
   assert.equal(plainTitle("🔴 DOWN: core-01 (10.0.0.1)"), "DOWN: core-01 (10.0.0.1)");
@@ -15,49 +18,69 @@ test("plainTitle drops the emoji that chat messages carry", () => {
   assert.equal(plainTitle("CPU tinggi"), "CPU tinggi");
 });
 
-test("rackSites groups ports per tenant and location, in fixed hostname order", () => {
-  const sites = rackSites([
-    dev(3, "switch-10", { status: "down" }),
-    dev(1, "switch-2"),
-    dev(2, "router-1", { location: "POP Cikarang" }),
-    dev(4, "ap-1", { tenant_id: 2, tenant_name: "CV Contoh", location: "" }),
+test("needsAction puts unacknowledged first, then by severity, then the oldest", () => {
+  const rows = needsAction([
+    alert(1, { state: "acknowledged", severity: "critical", started_at: "2026-12-01T00:00:00Z" }),
+    alert(2, { severity: "info", started_at: "2026-12-02T00:00:00Z" }),
+    alert(3, { severity: "warning", started_at: "2026-12-18T02:00:00Z" }),
+    alert(4, { severity: "critical", started_at: "2026-12-18T03:00:00Z" }),
+    alert(5, { severity: "warning", started_at: "2026-12-18T01:00:00Z" }),
+    alert(6, { state: "acknowledged", severity: "warning" }),
+    alert(7, { state: "resolved", severity: "critical" }),
   ]);
-  assert.deepEqual(sites.map((s) => [s.tenantName, s.location, s.ports.map((p) => p.hostname)]), [
-    ["CV Contoh", "", ["ap-1"]],
-    ["PT Demo", "POP Bekasi", ["switch-2", "switch-10"]],
-    ["PT Demo", "POP Cikarang", ["router-1"]],
-  ]);
-  // status never reorders ports, so a device keeps its place in the rack
-  assert.equal(sites[1].ports[1].status, "down");
-  assert.deepEqual([sites[1].up, sites[1].total], [1, 2]);
+  // an acknowledged critical (1) comes after an unacknowledged warning (5, 3)
+  assert.deepEqual(rows.map((r) => r.alert.id), [4, 5, 3, 2, 1, 6]);
 });
 
-test("rackSites counts disabled devices as ports but not as monitored", () => {
-  const [site] = rackSites([dev(1, "a"), dev(2, "b", { disabled: true, status: "unknown" })]);
-  assert.deepEqual([site.up, site.total, site.ports.length], [1, 1, 2]);
-});
-
-test("needsAction lists each device once, merging its open alert", () => {
-  const devices = [dev(1, "core-01", { status: "down" }), dev(2, "edge-01"), dev(3, "ap-01", { status: "unreachable" })];
-  const alerts = [
-    { id: 9, device_id: 1, severity: "critical", title: "🔴 DOWN: core-01 (10.0.0.1)", started_at: "2026-12-18T00:00:00Z", state: "firing" },
-    { id: 8, device_id: 2, severity: "warning", title: "🟠 CPU TINGGI: edge-01 (10.0.0.2)", started_at: "2026-12-18T01:00:00Z", state: "firing" },
-  ];
-  const rows = needsAction(alerts, devices);
-  assert.deepEqual(rows.map((r) => [r.device?.hostname, r.alert?.id ?? null]), [
-    ["core-01", 9],
-    ["ap-01", null],
-    ["edge-01", 8],
+test("needsAction lists every open alert, with or without a device, without emoji", () => {
+  const rows = needsAction([
+    alert(1, { title: "🔴 DOWN: core-01 (10.0.0.1)" }),
+    alert(2, { device_id: 1 }),
+    alert(3, { device_id: null }),
   ]);
+  assert.equal(rows.length, 3);
   assert.equal(rows[0].title, "DOWN: core-01 (10.0.0.1)");
 });
 
-test("needsAction keeps alerts without a device and skips disabled devices", () => {
-  const rows = needsAction(
-    [{ id: 5, device_id: null, severity: "info", title: "Uji", started_at: "2026-12-18T00:00:00Z", state: "firing" }],
-    [dev(1, "x", { status: "down", disabled: true })],
-  );
-  assert.deepEqual(rows.map((r) => [r.device, r.alert.id]), [[null, 5]]);
+test("needsAction carries the root cause from held devices, in and out of scope", () => {
+  const rows = needsAction([
+    alert(1, { held_devices: [{ id: 8, hostname: "rtr-2" }], held_hidden: 0 }),
+    alert(2, { held_devices: [], held_hidden: 12 }),
+    alert(3),
+  ]);
+  assert.deepEqual(rows.map((r) => r.rootCause), [{ held: ["rtr-2"], hidden: 0 }, { held: [], hidden: 12 }, null]);
+});
+
+test("stripItems gives the five 2a segments, each linking to its filtered list", () => {
+  const items = stripItems(dashboard({ down: 1, unreachable: 1, warning: 2, up: 40 }, { critical: 1, warning: 2 }), [
+    alert(1),
+    alert(2),
+    alert(3, { state: "acknowledged" }),
+  ]);
+  assert.deepEqual(items.map((i) => [id[i.label], i.value, i.href]), [
+    ["Down", 1, "/devices?status=down"],
+    ["Tak terjangkau", 1, "/devices?status=unreachable"],
+    ["Peringatan", 2, "/devices?status=warning"],
+    ["Up", 40, "/devices?status=up"],
+    ["Alert aktif", 3, "/alerts"],
+  ]);
+});
+
+test("stripItems notes that unreachable devices are held and how many alerts are acknowledged", () => {
+  const items = stripItems(dashboard({ unreachable: 1 }, { warning: 2 }), [alert(1), alert(2, { state: "acknowledged" })]);
+  const unreachable = items.find((i) => i.key === "unreachable");
+  assert.equal(unreachable.note.key, "dash.strip.heldNote");
+  assert.equal(id[unreachable.note.key], "ditahan, induknya down");
+  const active = items.find((i) => i.key === "alerts");
+  assert.equal(id[active.note.key], "{acked} sudah diakui");
+  assert.deepEqual(active.note.vars, { acked: 1 });
+});
+
+test("stripItems shows zeros without a note that would claim something", () => {
+  const items = stripItems(dashboard(), []);
+  assert.deepEqual(items.map((i) => i.value), [0, 0, 0, 0, 0]);
+  assert.equal(items.find((i) => i.key === "unreachable").note, undefined);
+  assert.equal(items.find((i) => i.key === "alerts").note, undefined);
 });
 
 test("groupEvents folds identical events from the same moment into one line", () => {

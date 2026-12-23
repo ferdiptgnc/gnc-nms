@@ -14,6 +14,15 @@ export function fmtTime(iso: string | null | undefined, locale: string, zone = t
   return zone ? `${s} WIB` : s;
 }
 
+const wibDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+
+/** The WIB time of day for today, e.g. "10.21"; with the date for an earlier day. No zone. */
+export function fmtClock(iso: string, locale: string): string {
+  const d = new Date(iso);
+  if (wibDay(d) !== wibDay(new Date())) return fmtTime(iso, locale, false);
+  return d.toLocaleTimeString(locale === "en" ? "en-GB" : "id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 export function fmtDuration(seconds: number, t: T): string {
   const s = Math.max(0, Math.round(seconds));
   if (s < 60) return t("dur.s", { n: s });

@@ -16,6 +16,11 @@ export type MapModel = { nodes: MapNode[]; edges: MapEdge[]; sites: MapSite[] };
 export type Box = { key: string; label: string; nodes: string[]; x: number; y: number; w: number; h: number };
 export type Positioned = MapModel & { pos: Positions; boxes: Box[] };
 
+/** The modes worth offering: utilisation only when some link has a figure. */
+export function mapModes(t: Topology): MapMode[] {
+  return t.edges.some((e) => e.util !== null) ? ["status", "util", "latency"] : ["status", "latency"];
+}
+
 export const NO_LOCATION = "Tanpa lokasi";
 export const COLLAPSE_AT = 60;
 

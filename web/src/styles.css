@@ -63,7 +63,7 @@ p {
 }
 
 /* Identifiers an engineer reads character by character: IP, interface,
-   serial, MAC, OID, and hostnames on rack labels. */
+   serial, MAC, OID. */
 .mono {
   font-family: var(--mono);
   font-size: 0.9em;
@@ -726,240 +726,10 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
-/* ---------- dashboard ---------- */
-
-.dash-head {
-  margin-bottom: 16px;
-}
-/* One sentence that is also the legend and the filter: each count links to
-   its filtered device list. */
-.status-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 15px;
-}
-.status-line a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink);
-  font-weight: 500;
-}
-.status-line .led {
-  align-self: center;
-}
-
-/* The rack: one faceplate per customer site, one port per device, ports in
-   fixed hostname order so a device is always found in the same place. */
-.rack {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-  margin-bottom: 32px;
-  background: var(--jack);
-  border-radius: var(--r-panel);
-}
-.plate {
-  --ports: 1;
-  position: relative;
-  flex: var(--ports) 1 calc(var(--ports) * 136px + 48px);
-  min-width: 240px;
-  padding: 10px 24px 12px;
-  background: var(--rack);
-  border-bottom: 1px solid var(--jack);
-  border-radius: var(--r-tag);
-  color: var(--rackInk);
-}
-/* Rack-ear mounting slots. */
-.plate::before,
-.plate::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  width: 6px;
-  height: 12px;
-  margin-top: -6px;
-  border-radius: 3px;
-  background: var(--jack);
-}
-.plate::before {
-  left: 9px;
-}
-.plate::after {
-  right: 9px;
-}
-.plate-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
-  margin-bottom: 10px;
-  font-size: 13px;
-  line-height: 1.35;
-}
-.plate-site {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--label);
-  font-weight: 600;
-}
-.plate-tenant {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.plate-tenant,
-.plate-count {
-  color: var(--rackMuted);
-}
-.plate-count {
-  white-space: nowrap;
-}
-.plate-count.bad {
-  color: var(--label);
-}
-.plate-ports {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.port {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  width: 132px;
-  padding: 6px 4px 4px;
-  border-radius: var(--r-tag);
-  color: var(--rackInk);
-}
-.port:hover {
-  text-decoration: none;
-}
 @media (hover: hover) {
-  .port:hover {
-    background: color-mix(in srgb, var(--rackInk) 7%, transparent);
-  }
   .metric:not(.on):hover {
     background: var(--hover);
   }
-}
-.port:focus-visible {
-  box-shadow: 0 0 0 2px var(--rackInk);
-}
-.port-face {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding-left: 18px;
-}
-/* RJ45 opening with its latch slot and the eight contacts at the top. */
-.jack {
-  width: 46px;
-  height: 36px;
-  background:
-    repeating-linear-gradient(90deg, #8f8155 0 2px, transparent 2px 4px) center 5px / 26px 7px no-repeat,
-    var(--jack);
-  clip-path: polygon(0 0, 100% 0, 100% 76%, 68% 76%, 68% 100%, 32% 100%, 32% 76%, 0 76%);
-}
-.port .led {
-  margin-top: 2px;
-}
-/* A lit LED glows on the dark faceplate; off and unknown do not. */
-.port .led-up,
-.port .led-warning,
-.port .led-down,
-.port .led-flapping {
-  box-shadow: 0 0 6px 1px color-mix(in srgb, var(--led) 55%, transparent);
-}
-.label {
-  display: grid;
-  width: 100%;
-  padding: 2px 6px;
-  border-radius: var(--r-tag);
-  background: var(--label);
-  color: var(--ink);
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 18px;
-  font-variant-ligatures: none;
-  text-align: left;
-}
-.label > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.label-ip {
-  color: var(--muted);
-}
-.label .status {
-  font-family: var(--font);
-  font-size: 12px;
-}
-.port-off .label {
-  background: color-mix(in srgb, var(--label) 55%, var(--rack));
-}
-
-.dash-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 32px;
-  align-items: start;
-}
-.dash-section + .dash-section {
-  margin-top: 32px;
-}
-.dash-section > h2 {
-  margin-bottom: 10px;
-}
-.all-good {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-/* Needs-action rows; they reflow instead of scrolling sideways on phones. */
-.actions {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-.action {
-  display: grid;
-  grid-template-columns: 128px minmax(120px, 1fr) minmax(0, 1.6fr) auto;
-  gap: 4px 16px;
-  align-items: start;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-}
-.action-host > a {
-  font-weight: 600;
-  white-space: nowrap;
-}
-.action .sub {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 10px;
-}
-.problem {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.action-act {
-  justify-self: end;
 }
 
 /* Event log: consecutive identical events are one line. */
@@ -1295,34 +1065,9 @@ input[type="radio"] {
 
 /* ---------- responsive ---------- */
 
-@media (max-width: 1100px) {
-  .dash-cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @media (max-width: 900px) {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .action {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .action-problem {
-    grid-column: 1 / -1;
-  }
-  .action-act {
-    grid-row: 1;
-    grid-column: 2;
-  }
-  .plate {
-    flex-basis: 100%;
-    min-width: 0;
-    padding: 10px 12px 12px;
-  }
-  .plate::before,
-  .plate::after {
-    display: none;
   }
   .login {
     grid-template-columns: minmax(0, 1fr);

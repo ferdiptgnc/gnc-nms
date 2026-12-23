@@ -9,7 +9,7 @@ import { useLive } from "../live";
 import { useSession } from "../session";
 import { IconArrowsMove } from "../components/icons";
 import { MapSidePanel } from "../components/map/MapSidePanel";
-import { buildModel, layout, savedPositions, type MapMode, type Positions } from "../components/map/mapModel";
+import { buildModel, layout, mapModes, savedPositions, type MapMode, type Positions } from "../components/map/mapModel";
 import { NetworkMap, type MapFocus, type MapSelection } from "../components/map/NetworkMap";
 import { Empty, ErrorNote, errText, Loading, PageHead, Segmented, Select, useToast } from "../components/ui";
 
@@ -71,8 +71,7 @@ function MapView({ tenant }: { tenant: number }) {
   }
 
   const positionsOf = (saved: Positions) => savedPositions(layout(buildModel(data), saved));
-  const hasUtil = data.edges.some((e) => e.util !== null);
-  const modes: MapMode[] = hasUtil ? ["status", "util", "latency"] : ["status", "latency"];
+  const modes = mapModes(data);
   const current = modes.includes(mode) ? mode : "status";
   // What was selected may have gone with the last refresh.
   const open = selected && (selected.kind === "node" ? data.nodes : data.edges).some((x) => x.id === selected.id) ? selected : null;
