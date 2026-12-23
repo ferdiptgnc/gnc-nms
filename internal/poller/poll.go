@@ -118,6 +118,8 @@ func Samples(r Result) []metrics.Sample {
 			metrics.Sample{Name: "gnc_if_out_octets_total", Labels: l(), Value: float64(i.OutOctets), TS: ts},
 			metrics.Sample{Name: "gnc_if_in_errors_total", Labels: l(), Value: float64(i.InErrors), TS: ts},
 			metrics.Sample{Name: "gnc_if_out_errors_total", Labels: l(), Value: float64(i.OutErrors), TS: ts},
+			metrics.Sample{Name: "gnc_if_in_discards_total", Labels: l(), Value: float64(i.InDiscards), TS: ts},
+			metrics.Sample{Name: "gnc_if_out_discards_total", Labels: l(), Value: float64(i.OutDiscards), TS: ts},
 			metrics.Sample{Name: "gnc_if_oper_up", Labels: l(), Value: up, TS: ts},
 		)
 	}

@@ -82,6 +82,15 @@ func TestBuildPromQLInjectsTenant(t *testing.T) {
 	if len(exprs) != 2 || !strings.Contains(exprs[0].PromQL, `ifindex="3"`) || exprs[0].Label != "in" || exprs[1].Label != "out" {
 		t.Fatalf("traffic exprs %+v", exprs)
 	}
+	// Discards are read like errors: a per-minute rate of each direction of one port.
+	exprs, err := BuildPromQL(Query{TenantID: 2, DeviceID: 5, Kind: "discards", IfIndex: 3, Step: time.Minute})
+	want := []Expr{
+		{"in", `rate(gnc_if_in_discards_total{tenant="2",device="5",ifindex="3"}[180s]) * 60`},
+		{"out", `rate(gnc_if_out_discards_total{tenant="2",device="5",ifindex="3"}[180s]) * 60`},
+	}
+	if err != nil || !reflect.DeepEqual(exprs, want) {
+		t.Fatalf("discards exprs %+v %v", exprs, err)
+	}
 	if _, err := BuildPromQL(Query{TenantID: 2, DeviceID: 5, Kind: "drop table"}); err == nil {
 		t.Fatal("unknown kind must error")
 	}

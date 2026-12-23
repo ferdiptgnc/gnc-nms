@@ -37,6 +37,8 @@ func ciscoAgent() *snmpx.Fake {
 		".1.3.6.1.2.1.2.2.1.5.3":           snmpx.Uint(1000000000),
 		".1.3.6.1.2.1.2.2.1.7.3":           snmpx.Int(1),
 		".1.3.6.1.2.1.2.2.1.8.3":           snmpx.Int(1),
+		".1.3.6.1.2.1.2.2.1.13.3":          snmpx.Uint(7),
+		".1.3.6.1.2.1.2.2.1.19.3":          snmpx.Uint(9),
 		".1.3.6.1.2.1.31.1.1.1.6.3":        snmpx.Uint(1_000_000),
 		".1.3.6.1.2.1.31.1.1.1.10.3":       snmpx.Uint(2_000_000),
 		".1.3.6.1.4.1.9.9.109.1.1.1.1.8.1": snmpx.Uint(23),
@@ -58,6 +60,7 @@ func TestPollDeviceFake(t *testing.T) {
 		t.Fatalf("ifaces/readings %+v %+v", r.Ifaces, r.Readings)
 	}
 	var sawIf, sawRTT bool
+	discards := map[string]float64{}
 	for _, s := range Samples(r) {
 		if s.Labels["tenant"] != "2" || s.Labels["device"] != "5" {
 			t.Fatalf("sample without tenant/device: %+v", s)
@@ -65,12 +68,18 @@ func TestPollDeviceFake(t *testing.T) {
 		if s.Name == "gnc_if_in_octets_total" && s.Labels["ifindex"] == "3" && s.Value == 1_000_000 {
 			sawIf = true
 		}
+		if (s.Name == "gnc_if_in_discards_total" || s.Name == "gnc_if_out_discards_total") && s.Labels["ifindex"] == "3" {
+			discards[s.Name] = s.Value
+		}
 		if s.Name == "gnc_icmp_rtt_ms" && s.Value == 1.5 {
 			sawRTT = true
 		}
 	}
 	if !sawIf || !sawRTT {
 		t.Fatal("expected interface and rtt samples")
+	}
+	if discards["gnc_if_in_discards_total"] != 7 || discards["gnc_if_out_discards_total"] != 9 {
+		t.Fatalf("discard samples: %v", discards)
 	}
 }
 

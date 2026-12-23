@@ -312,6 +312,9 @@ func TestGraphRequiresKnownKind(t *testing.T) {
 	if q.TenantID != e.tA.ID || q.DeviceID != d.ID || q.Kind != "traffic" || q.IfIndex != 3 || q.Step != 2*time.Minute {
 		t.Fatalf("query %+v", q)
 	}
+	if code, b := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/graph?kind=discards&ifindex=3&range=24h", d.ID), nil); code != 200 {
+		t.Fatalf("discards: %d %s", code, b)
+	}
 }
 
 func TestGraphPollerKind(t *testing.T) {

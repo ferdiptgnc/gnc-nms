@@ -57,7 +57,7 @@ type Expr struct {
 }
 
 // Kinds lists the chart kinds the API accepts.
-var Kinds = []string{"traffic", "errors", "cpu", "memory", "temperature", "voltage", "sessions", "rtt", "loss", "poll", "poller", "poller_counter", "poller_rows"}
+var Kinds = []string{"traffic", "errors", "discards", "cpu", "memory", "temperature", "voltage", "sessions", "rtt", "loss", "poll", "poller", "poller_counter", "poller_rows"}
 
 // VM is a VictoriaMetrics single-node client.
 type VM struct {
@@ -167,6 +167,11 @@ func BuildPromQL(q Query) ([]Expr, error) {
 		return []Expr{
 			{"in", fmt.Sprintf(`rate(gnc_if_in_errors_total{%s}[%s]) * 60`, ifsel, w)},
 			{"out", fmt.Sprintf(`rate(gnc_if_out_errors_total{%s}[%s]) * 60`, ifsel, w)},
+		}, nil
+	case "discards":
+		return []Expr{
+			{"in", fmt.Sprintf(`rate(gnc_if_in_discards_total{%s}[%s]) * 60`, ifsel, w)},
+			{"out", fmt.Sprintf(`rate(gnc_if_out_discards_total{%s}[%s]) * 60`, ifsel, w)},
 		}, nil
 	case "cpu":
 		return []Expr{{"", fmt.Sprintf(`gnc_cpu_percent{%s}`, sel)}}, nil
