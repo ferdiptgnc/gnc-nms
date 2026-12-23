@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
-import { eventLed, groupEvents, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
+import { eventLed, filterAlerts, groupEvents, needsAction, plainTitle, stripItems } from "./dashboardData.ts";
 
 const alert = (id, over = {}) => ({
   id, device_id: id, severity: "warning", state: "firing", title: `Alert ${id}`, started_at: "2026-12-18T00:00:00Z",
@@ -49,6 +49,29 @@ test("needsAction carries the root cause from held devices, in and out of scope"
     alert(3),
   ]);
   assert.deepEqual(rows.map((r) => r.rootCause), [{ held: ["rtr-2"], hidden: 0 }, { held: [], hidden: 12 }, null]);
+});
+
+test("filterAlerts puts each state in its own tab", () => {
+  const all = [alert(1), alert(2, { state: "acknowledged" }), alert(3, { state: "resolved" }), alert(4)];
+  const ids = (tab) => filterAlerts(all, tab, "").map((a) => a.id);
+  assert.deepEqual(ids("active"), [1, 4]);
+  assert.deepEqual(ids("acked"), [2]);
+  assert.deepEqual(ids("resolved"), [3]);
+});
+
+test("filterAlerts searches title, device and customer, ignoring case and outer spaces", () => {
+  const all = [
+    alert(1, { title: "DOWN: core-01", device_name: "core-01", tenant_name: "PT Demo Nusantara" }),
+    alert(2, { title: "CPU tinggi", device_name: "edge-02", tenant_name: "CV Contoh Jaya" }),
+    alert(3, { title: "Pool DHCP penuh", device_name: null, tenant_name: "PT Demo Nusantara" }),
+  ];
+  const ids = (q) => filterAlerts(all, "active", q).map((a) => a.id);
+  assert.deepEqual(ids("cpu TINGGI"), [2]);
+  assert.deepEqual(ids("EDGE-02"), [2]);
+  assert.deepEqual(ids("demo nusantara"), [1, 3]);
+  assert.deepEqual(ids("  core  "), [1]);
+  assert.deepEqual(ids("   "), [1, 2, 3]);
+  assert.deepEqual(ids("tidak ada"), []);
 });
 
 test("stripItems gives the five 2a segments, each linking to its filtered list", () => {

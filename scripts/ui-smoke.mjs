@@ -235,9 +235,28 @@ try {
   }
 
   await page.getByRole("link", { name: /^Alert( \d+)?$/ }).click();
-  await page.getByRole("heading", { name: "Alert" }).waitFor();
+  await page.getByRole("heading", { name: "Alert", level: 1 }).waitFor();
+  // Three tabs, each with its count.
+  for (const name of ["Aktif", "Diakui", "Selesai"]) await page.getByRole("tab", { name: new RegExp(`^${name}\\s*\\d+$`) }).waitFor();
+  await page.locator(".act").first().waitFor();
   await page.waitForTimeout(500);
   await shot("06-alerts");
+  for (const [width, height] of [[1920, 1080], [1366, 768]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    for (const [name, file] of [["Aktif", "active"], ["Diakui", "acked"], ["Selesai", "resolved"]]) {
+      await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
+      await page.screenshot({ path: join(out, `alerts-${file}-${width}x${height}.png`) });
+    }
+    await page.getByRole("tab", { name: /^Aktif/ }).click();
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A search with no match says so and can be cleared.
+  const find = page.getByRole("searchbox", { name: "Cari judul, perangkat, atau pelanggan" });
+  await find.fill("tidak-ada-yang-begini");
+  await page.getByText("Tidak ada alert di tab ini yang cocok").waitFor();
+  await page.getByRole("button", { name: "Hapus pencarian" }).click();
+  await page.locator(".act").first().waitFor();
 
   await page.getByRole("link", { name: "Poller SNMP" }).click();
   await page.getByRole("heading", { name: "Poller SNMP" }).waitFor();
@@ -304,7 +323,7 @@ try {
 
   await page.getByRole("link", { name: /^Alert( \d+)?$/ }).click();
   await page.getByRole("heading", { name: "Alert", level: 1 }).waitFor();
-  await waitReloading(page.getByRole("link", { name: /Pool DHCP penuh/ }), "the open Pool DHCP penuh alert");
+  await waitReloading(page.locator(".act", { hasText: /Pool DHCP penuh/ }), "the open Pool DHCP penuh alert");
 
   // Ctrl K reaches the global search from any page; Enter opens a result.
   await page.keyboard.press("Control+k");
@@ -315,7 +334,7 @@ try {
   if (!/\bUp\b/.test(await found.innerText())) throw new Error("the device search result has no status word");
   await shot("09-global-search");
   await page.keyboard.press("Enter");
-  await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();
+  await page.getByRole("heading", { name: "mikrotik-edge-01", level: 1 }).waitFor();
   // A client result opens the client search already filled in and run.
   await page.keyboard.press("/");
   await page.keyboard.type("laptop-keuangan");

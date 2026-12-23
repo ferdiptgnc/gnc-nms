@@ -31,12 +31,29 @@ export function needsAction(alerts: Alert[]): ActionRow[] {
         SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
         Date.parse(a.started_at) - Date.parse(b.started_at),
     )
-    .map((a) => ({
-      key: `a${a.id}`,
-      alert: a,
-      title: plainTitle(a.title),
-      rootCause: a.held_devices.length + a.held_hidden > 0 ? { held: a.held_devices.map((d) => d.hostname), hidden: a.held_hidden } : null,
-    }));
+    .map(toRow);
+}
+
+/** toRow is one alert as the alert lists draw it. */
+export function toRow(a: Alert): ActionRow {
+  return {
+    key: `a${a.id}`,
+    alert: a,
+    title: plainTitle(a.title),
+    rootCause: a.held_devices.length + a.held_hidden > 0 ? { held: a.held_devices.map((d) => d.hostname), hidden: a.held_hidden } : null,
+  };
+}
+
+export type AlertTab = "active" | "acked" | "resolved";
+
+const TAB_STATE: Record<AlertTab, Alert["state"]> = { active: "firing", acked: "acknowledged", resolved: "resolved" };
+
+/** filterAlerts keeps the alerts of one tab whose title, device or customer contains q. */
+export function filterAlerts(alerts: Alert[], tab: AlertTab, q: string): Alert[] {
+  const needle = q.trim().toLowerCase();
+  return alerts.filter(
+    (a) => a.state === TAB_STATE[tab] && (!needle || [a.title, a.device_name, a.tenant_name].some((v) => v?.toLowerCase().includes(needle))),
+  );
 }
 
 export interface StripItem {

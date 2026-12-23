@@ -1,95 +1,78 @@
-import { Link } from "react-router-dom";
+// Alert: the open, acknowledged and resolved alerts, with their root cause.
 import { useState } from "react";
 import { api, qs, type Alert } from "../api";
-import { useAsync } from "../hooks";
+import { useAsync, useInterval } from "../hooks";
 import { useLive } from "../live";
 import { useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
-import { fmtDuration, fmtTime, since } from "../format";
-import { Empty, ErrorNote, Loading, PageHead, SevBadge, Tabs, errText, useToast } from "../components/ui";
-import { plainTitle } from "./dashboardData";
+import { AlertRow, useAck } from "../components/AlertRow";
+import { IconSearch } from "../components/icons";
+import { ErrorNote, Loading, PageHead, Tabs } from "../components/ui";
+import { filterAlerts, needsAction, toRow, type AlertTab } from "./dashboardData";
 
-type View = "active" | "history";
+const TABS: { id: AlertTab; label: Key; empty: Key }[] = [
+  { id: "active", label: "al.active", empty: "al.empty" },
+  { id: "acked", label: "al.acked", empty: "al.emptyAcked" },
+  { id: "resolved", label: "al.resolved", empty: "al.emptyResolved" },
+];
 
 export function Alerts() {
-  const { t, locale } = useI18n();
-  const toast = useToast();
-  const { scope, isStaff, tenant, me } = useSession();
-  const [view, setView] = useState<View>("active");
-  const list = useAsync(() => api.get<Alert[]>(`/alerts${qs({ ...scope, state: view === "active" ? "open" : "all", limit: 200 })}`), [scope, view]);
+  const { t } = useI18n();
+  const { scope, me } = useSession();
+  const [tab, setTab] = useState<AlertTab>("active");
+  const [q, setQ] = useState("");
+  const list = useAsync(() => api.get<Alert[]>(`/alerts${qs({ ...scope, state: "all", limit: 500 })}`), [scope]);
   useLive(["alert"], list.reload);
-  const showTenant = isStaff && !tenant;
+  // Running durations are computed on render.
+  const [, setNow] = useState(0);
+  useInterval(() => setNow(Date.now()), 30_000);
+  const ack = useAck(list.reload);
 
-  const ack = async (a: Alert) => {
-    try {
-      const out = await api.post<Alert>(`/alerts/${a.id}/ack`);
-      list.setData((list.data ?? []).map((x) => (x.id === a.id ? out : x)));
-    } catch (e) {
-      toast(errText(e, t), "err");
-    }
-  };
+  const head = <PageHead title={t("al.title")} />;
+  if (!list.data) {
+    return (
+      <>
+        {head}
+        {list.error ? <ErrorNote error={list.error} onRetry={list.reload} /> : <Loading />}
+      </>
+    );
+  }
+
+  const found = (id: AlertTab) => filterAlerts(list.data!, id, q);
+  const shown = found(tab);
+  // Open alerts are listed in the order to work on them; resolved ones keep the
+  // API's order, newest first.
+  const rows = tab === "resolved" ? shown.map(toRow) : needsAction(shown);
 
   return (
-    <div>
-      <PageHead title={t("al.title")} />
-      <Tabs<View>
-        value={view}
-        onChange={setView}
-        items={[
-          { id: "active", label: t("al.active") },
-          { id: "history", label: t("al.history") },
-        ]}
-      />
+    <>
+      {head}
+      <Tabs<AlertTab> value={tab} onChange={setTab} items={TABS.map((x) => ({ id: x.id, label: t(x.label), count: found(x.id).length }))} />
       <ErrorNote error={list.error} onRetry={list.reload} />
-      {!list.data ? (
-        !list.error && <Loading />
-      ) : list.data.length === 0 ? (
-        <Empty>{view === "active" ? t("al.empty") : t("al.emptyHistory")}</Empty>
-      ) : (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t("col.severity")}</th>
-                <th>{t("col.alert")}</th>
-                {showTenant && <th>{t("common.tenant")}</th>}
-                <th>{t("col.state")}</th>
-                <th>{t("al.since")}</th>
-                <th className="r">{t("al.duration")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.map((a) => (
-                <tr key={a.id} className={`al-${a.state}`}>
-                  <td>
-                    <SevBadge sev={a.severity} />
-                  </td>
-                  <td>
-                    {a.device_id ? <Link to={`/devices/${a.device_id}`}>{plainTitle(a.title)}</Link> : plainTitle(a.title)}
-                    {/* The body's later lines repeat the customer and time columns. */}
-                    {a.details && <span className="sub">{a.details.split("\n", 1)[0]}</span>}
-                  </td>
-                  {showTenant && <td className="nowrap">{a.tenant_name}</td>}
-                  <td>
-                    {t(`al.state.${a.state}` as Key)}
-                    {a.acked_by_email && <span className="sub">{t("al.ackedBy", { who: a.acked_by_email })}</span>}
-                  </td>
-                  <td className="nowrap">{fmtTime(a.started_at, locale)}</td>
-                  <td className="r num nowrap">{fmtDuration(since(a.started_at, a.resolved_at), t)}</td>
-                  <td className="r">
-                    {a.state === "firing" && me?.can_ack && (
-                      <button type="button" className="btn btn-small" onClick={() => void ack(a)}>
-                        {t("al.ack")}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <section className="pnl" aria-label={t(TABS.find((x) => x.id === tab)!.label)}>
+        <div className="dbar">
+          <label className="dsearch">
+            <IconSearch />
+            <input type="search" aria-label={t("al.search")} placeholder={t("al.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
         </div>
-      )}
-    </div>
+        {rows.length > 0 ? (
+          <ul className="act-list">
+            {rows.map((r) => (
+              <AlertRow key={r.key} row={r} canAck={!!me?.can_ack} onAck={ack} />
+            ))}
+          </ul>
+        ) : q.trim() ? (
+          <div className="act-none">
+            <p>{t("al.noMatch", { q: q.trim() })}</p>
+            <button type="button" className="btn btn-small" onClick={() => setQ("")}>
+              {t("al.clearSearch")}
+            </button>
+          </div>
+        ) : (
+          <p className="act-none">{t(TABS.find((x) => x.id === tab)!.empty)}</p>
+        )}
+      </section>
+    </>
   );
 }

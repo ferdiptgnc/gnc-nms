@@ -6,16 +6,16 @@ import { useAsync, useInterval } from "../hooks";
 import { useLive } from "../live";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
-import { fmtClock, fmtDuration, since } from "../format";
-import { IconAlertTriangle, IconArrowsMaximize, IconDeviceTv, IconTopologyStar3, IconUser } from "../components/icons";
+import { AlertRow, useAck } from "../components/AlertRow";
+import { fmtClock } from "../format";
+import { IconAlertTriangle, IconArrowsMaximize, IconDeviceTv } from "../components/icons";
 import { mapModes, type MapMode } from "../components/map/mapModel";
 import { NetworkMap, type MapSelection } from "../components/map/NetworkMap";
-import { Empty, ErrorNote, Led, Loading, PageHead, Panel, Segmented, SevBadge, StatusStrip, errText, useToast } from "../components/ui";
-import { needsAction, stripItems, type ActionRow } from "./dashboardData";
+import { Empty, ErrorNote, Loading, PageHead, Panel, Segmented, StatusStrip } from "../components/ui";
+import { needsAction, stripItems } from "./dashboardData";
 
 /** Alerts shown in "Perlu tindakan"; the rest are behind "Semua alert". */
 const SHOWN = 8;
-const SEVERITY_LED = { critical: "down", warning: "warning", info: "unknown" } as const;
 
 export function Dashboard() {
   const { t, locale } = useI18n();
@@ -132,16 +132,8 @@ function MapPanel({ topology, error, onRetry }: { topology?: Topology; error: Ap
 
 function ActionPanel({ alerts, topology, canAck, onAcked }: { alerts: Alert[]; topology?: Topology; canAck: boolean; onAcked: () => void }) {
   const { t } = useI18n();
-  const toast = useToast();
   const rows = needsAction(alerts);
-  const ack = async (a: Alert) => {
-    try {
-      await api.post<Alert>(`/alerts/${a.id}/ack`);
-      onAcked();
-    } catch (e) {
-      toast(errText(e, t), "err");
-    }
-  };
+  const ack = useAck(onAcked);
   // The alert does not carry the location; the map's site key does
   // ("tenantId|location"). Its site label would repeat the customer name.
   const location = (deviceId: number | null) => topology?.nodes.find((n) => n.device_id === deviceId)?.site.split("|").slice(1).join("|");
@@ -160,7 +152,7 @@ function ActionPanel({ alerts, topology, canAck, onAcked }: { alerts: Alert[]; t
       ) : (
         <ul className="act-list">
           {rows.slice(0, SHOWN).map((r) => (
-            <ActionItem key={r.key} row={r} location={location(r.alert.device_id)} canAck={canAck} onAck={ack} />
+            <AlertRow key={r.key} row={r} location={location(r.alert.device_id)} canAck={canAck} onAck={ack} />
           ))}
         </ul>
       )}
@@ -170,64 +162,5 @@ function ActionPanel({ alerts, topology, canAck, onAcked }: { alerts: Alert[]; t
         </p>
       )}
     </Panel>
-  );
-}
-
-function ActionItem({ row, location, canAck, onAck }: { row: ActionRow; location?: string; canAck: boolean; onAck: (a: Alert) => void }) {
-  const { t, locale } = useI18n();
-  const a = row.alert;
-  const cause = row.rootCause;
-  const who = a.acked_by_name || a.acked_by_email;
-  return (
-    <li className="act">
-      <h3 className="act-title">
-        <Led status={SEVERITY_LED[a.severity]} />
-        <span>{row.title}</span>
-        <SevBadge sev={a.severity} />
-      </h3>
-      <p className="act-scope">
-        {location ? `${a.tenant_name}, ${location}` : a.tenant_name}. {t("dash.sinceAge", { at: fmtClock(a.started_at, locale), age: fmtDuration(since(a.started_at), t) })}
-      </p>
-      {cause && (
-        <div className="act-cause">
-          <IconTopologyStar3 />
-          <div>
-            <p>{t("dash.rootCause", { n: cause.held.length + cause.hidden })}</p>
-            {cause.held.length > 0 && (
-              <details>
-                <summary>{t("dash.heldList")}</summary>
-                <ul>
-                  {a.held_devices.map((d) => (
-                    <li key={d.id}>
-                      <Link to={`/devices/${d.id}`}>{d.hostname}</Link>
-                    </li>
-                  ))}
-                  {cause.hidden > 0 && <li>{t("dash.heldMore", { n: cause.hidden })}</li>}
-                </ul>
-              </details>
-            )}
-          </div>
-        </div>
-      )}
-      <div className="act-foot">
-        {a.device_id != null && (
-          <Link className="btn btn-small" to={`/devices/${a.device_id}`}>
-            {t("dash.handle")}
-          </Link>
-        )}
-        {canAck && a.state === "firing" && (
-          <button type="button" className="btn btn-small" onClick={() => onAck(a)}>
-            <IconUser />
-            {t("al.ack")}
-          </button>
-        )}
-        {a.state === "acknowledged" && (
-          <span className="act-acked">
-            <IconUser />
-            {t("dash.ackedAt", { who: who ?? "", at: a.acked_at ? fmtClock(a.acked_at, locale) : "" })}
-          </span>
-        )}
-      </div>
-    </li>
   );
 }

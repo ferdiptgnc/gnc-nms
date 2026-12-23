@@ -82,3 +82,8 @@
   padding: 16px 18px;
   color: var(--muted);
 }
+div.act-none {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}

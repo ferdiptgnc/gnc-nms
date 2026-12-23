@@ -653,10 +653,6 @@ input[type="radio"] {
 .table tbody tr.row-on:hover {
   background: color-mix(in srgb, var(--accent) 11%, var(--surface));
 }
-.al-resolved td {
-  color: var(--muted);
-}
-
 .filters {
   display: flex;
   align-items: center;
