@@ -170,3 +170,12 @@ func TestCrossingExactlyOnADay(t *testing.T) {
 		}
 	}
 }
+
+// Today's midnight is already past, so the earliest crossing is tomorrow.
+func TestCrossingIsNeverToday(t *testing.T) {
+	got, ok := Crossing(built(2, 100-1e-10, 92), 100, today)
+	want := time.Date(2026, 3, 11, 0, 0, 0, 0, time.UTC)
+	if !ok || !got.Equal(want) {
+		t.Errorf("Crossing = %v, %v; want %v", got, ok, want)
+	}
+}
