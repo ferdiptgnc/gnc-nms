@@ -169,6 +169,9 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, out.TenantID, "device.update", target("device", out.ID, out.IP))
+	if out.Disabled && !cur.Disabled {
+		s.removed(r, out.ID)
+	}
 	// Only a new way to reach the router is worth a collection now; other
 	// edits wait for the next pass.
 	if out.IP != oldIP || idOf(out.APICredentialID) != oldCred {
@@ -176,6 +179,13 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	maskParent(p, &out)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// removed runs the DeviceRemoved hook, even when the client has gone away.
+func (s *Server) removed(r *http.Request, id int64) {
+	if s.DeviceRemoved != nil {
+		s.DeviceRemoved(context.WithoutCancel(r.Context()), id)
+	}
 }
 
 // idOf is *id, or 0 for none.
@@ -230,6 +240,9 @@ func (s *Server) deleteDevice(w http.ResponseWriter, r *http.Request) {
 		forbidden(w)
 		return
 	}
+	// Before the delete: it nulls the period's device_id, after which the open
+	// period can no longer be found.
+	s.removed(r, cur.ID)
 	if err := s.Store.Devices.Delete(r.Context(), p.Scope, cur.ID); err != nil {
 		s.storeFail(w, err)
 		return

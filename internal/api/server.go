@@ -55,6 +55,9 @@ type Server struct {
 	RulesChanged func(tenantID int64)
 	// PollersChanged tells the custom-poll scheduler to rebuild its jobs.
 	PollersChanged func()
+	// DeviceRemoved closes the availability history of a device that is being
+	// disabled or deleted (recorder.Removed).
+	DeviceRemoved func(ctx context.Context, deviceID int64)
 	// SNMP opens a session to a device for walks and poller tests.
 	SNMP func(ctx context.Context, d store.Device) (snmpx.Client, error)
 	// MIB is the shared OID name index.

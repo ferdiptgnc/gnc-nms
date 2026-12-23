@@ -19,6 +19,7 @@ import (
 	"gncnms/internal/alerting"
 	"gncnms/internal/api"
 	"gncnms/internal/auth"
+	"gncnms/internal/availability"
 	"gncnms/internal/clients"
 	"gncnms/internal/config"
 	"gncnms/internal/custompoll"
@@ -144,8 +145,12 @@ func server(ctx context.Context, log *slog.Logger) error {
 
 	sched := poller.NewScheduler(poller.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Ping: poller.NewICMP(), Log: log},
 		cfg.PollInterval, cfg.PollWorkers)
+	recorder := availability.NewRecorder(st, cfg.PollInterval, log)
+	sched.OnCycle = func(at time.Time) { recorder.Beat(ctx, at) }
 	sched.OnResult = func(o poller.Outcome) {
 		engine.HandleOutcome(ctx, o)
+		recorder.Observe(ctx, o.Device, o.State.Confirmed, o.State.Reason, o.Result.At)
+		recorder.Beat(ctx, o.Result.At)
 		// Custom pollers are assigned by vendor and model, which the first
 		// successful poll fills in: reassign now instead of at the next
 		// periodic rebuild.
@@ -177,6 +182,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 		CollectNow:     collector.CollectNow,
 		RulesChanged:   engine.Invalidate,
 		PollersChanged: csched.Invalidate,
+		DeviceRemoved:  func(ctx context.Context, id int64) { recorder.Removed(ctx, id, time.Now()) },
 		SNMP: func(ctx context.Context, d store.Device) (snmpx.Client, error) {
 			return custompoll.DialDevice(ctx, st, snmpx.Dial, d)
 		},
@@ -185,6 +191,10 @@ func server(ctx context.Context, log *slog.Logger) error {
 	}
 	hs := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 
+	// Both before polling: the first beat turns the downtime before this start
+	// into a gap, and the backfill must not race live observations.
+	recorder.Beat(ctx, time.Now())
+	recorder.Start(ctx)
 	go sched.Run(ctx)
 	go csched.Run(ctx)
 	go collector.Run(ctx)

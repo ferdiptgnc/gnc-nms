@@ -53,6 +53,8 @@ type Scheduler struct {
 	workers  int
 	// OnResult is called after each device poll is persisted.
 	OnResult func(Outcome)
+	// OnCycle is called at the end of every poll cycle.
+	OnCycle func(at time.Time)
 
 	mu        sync.Mutex
 	inflight  map[int64]bool
@@ -119,6 +121,9 @@ func (s *Scheduler) RunCycle(ctx context.Context) {
 	}
 	close(jobs)
 	wg.Wait()
+	if s.OnCycle != nil {
+		s.OnCycle(time.Now())
+	}
 }
 
 // PollNow polls one device immediately.
