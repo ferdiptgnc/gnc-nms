@@ -27,7 +27,9 @@ type Period struct {
 type Periods struct{ pool *pgxpool.Pool }
 
 // Transition records that the device holds status from at. It does nothing when
-// the open period already has that status.
+// the open period already has that status. An at before the open period's start
+// (clock step, results out of order) switches status at that start instead, so
+// periods never invert or overlap.
 func (r *Periods) Transition(ctx context.Context, tenantID, deviceID int64, hostname, status, reason string, at time.Time) error {
 	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		// Locking the device row serialises writers, including the first
@@ -43,18 +45,23 @@ func (r *Periods) Transition(ctx context.Context, tenantID, deviceID int64, host
 		if open == status {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, "UPDATE device_status_periods SET ended_at=$2 WHERE device_id=$1 AND ended_at IS NULL", deviceID, at); err != nil {
+		start := at
+		err = tx.QueryRow(ctx, closeOpenPeriod+" RETURNING ended_at", deviceID, at).Scan(&start)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO device_status_periods(tenant_id, device_id, hostname, status, reason, started_at)
-			VALUES($1,$2,$3,$4,$5,$6)`, tenantID, deviceID, hostname, status, reason, at)
+			VALUES($1,$2,$3,$4,$5,$6)`, tenantID, deviceID, hostname, status, reason, start)
 		return err
 	})
 }
 
+// closeOpenPeriod ends device $1's open period at $2, but not before its start.
+const closeOpenPeriod = "UPDATE device_status_periods SET ended_at=GREATEST($2, started_at) WHERE device_id=$1 AND ended_at IS NULL"
+
 // Close ends the device's open period, if any.
 func (r *Periods) Close(ctx context.Context, deviceID int64, at time.Time) error {
-	_, err := r.pool.Exec(ctx, "UPDATE device_status_periods SET ended_at=$2 WHERE device_id=$1 AND ended_at IS NULL", deviceID, at)
+	_, err := r.pool.Exec(ctx, closeOpenPeriod, deviceID, at)
 	return err
 }
 
@@ -85,13 +92,16 @@ func (r *Periods) Empty(ctx context.Context) (bool, error) {
 
 // Backfill builds periods from the status events of an empty table and returns
 // how many it wrote. Each event ends the device's previous period; the last one
-// stays open. Events carry no status reason, so it stays empty.
+// stays open, except for a disabled device, which is never polled again: it ends
+// at the last poll. Events carry no status reason, so it stays empty.
 func (r *Periods) Backfill(ctx context.Context) (int, error) {
 	tag, err := r.pool.Exec(ctx, `INSERT INTO device_status_periods(tenant_id, device_id, hostname, status, started_at, ended_at)
 		SELECT e.tenant_id, e.device_id, d.hostname,
 			CASE e.kind WHEN 'became_up' THEN 'up' WHEN 'became_down' THEN 'down' ELSE 'unreachable' END,
 			e.created_at,
-			lead(e.created_at) OVER (PARTITION BY e.device_id ORDER BY e.created_at, e.id)
+			COALESCE(lead(e.created_at) OVER (PARTITION BY e.device_id ORDER BY e.created_at, e.id),
+				-- GREATEST skips NULL: never polled ends at its own start
+				CASE WHEN d.disabled THEN GREATEST(d.last_polled_at, e.created_at) END)
 		FROM events e JOIN devices d ON d.id = e.device_id
 		WHERE e.kind IN ('became_up','became_down','unreachable')
 		ORDER BY e.device_id, e.created_at, e.id`)

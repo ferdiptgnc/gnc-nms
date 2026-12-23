@@ -278,3 +278,85 @@ func TestTenantSLATargetBounds(t *testing.T) {
 		t.Fatalf("get: %+v %v", got, err)
 	}
 }
+
+// A backward clock step or an out-of-order poll result must not leave inverted
+// or overlapping periods.
+func TestTransitionAndCloseEarlierThanStart(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, _ := twoTenants(t, s)
+	d := periodDevice(t, s, a.ID, "core-a", "10.0.0.1")
+	t1, t2 := pt0.Add(time.Hour), pt0.Add(2*time.Hour)
+	all := func() []store.Period { return periods(t, s, pt0.Add(-time.Hour), t2.Add(time.Hour), a.ID) }
+
+	transition(t, s, d, "up", t1)
+	transition(t, s, d, "down", pt0)
+	got := all()
+	if len(got) != 2 {
+		t.Fatalf("periods = %+v, want 2", got)
+	}
+	wantPeriod(t, got[0], "up", t1, &t1)
+	wantPeriod(t, got[1], "down", t1, nil)
+
+	if err := s.Periods.Close(ctx, d.ID, pt0); err != nil {
+		t.Fatal(err)
+	}
+	got = all()
+	if len(got) != 2 {
+		t.Fatalf("periods after close = %+v, want 2", got)
+	}
+	wantPeriod(t, got[1], "down", t1, &t1)
+}
+
+// Disabled devices are never polled again, so their history must not stay open.
+func TestBackfillClosesDisabledDevices(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, _ := twoTenants(t, s)
+	t1, t2 := pt0.Add(time.Hour), pt0.Add(2*time.Hour)
+	disabled := func(hostname, ip string, lastPolled *time.Time) store.Device {
+		t.Helper()
+		d := periodDevice(t, s, a.ID, hostname, ip)
+		if _, err := s.Pool().Exec(ctx, "UPDATE devices SET disabled=true, last_polled_at=$2 WHERE id=$1", d.ID, lastPolled); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range []struct {
+			kind string
+			at   time.Time
+		}{{"became_up", pt0}, {"became_down", t1}} {
+			if _, err := s.Pool().Exec(ctx, "INSERT INTO events(tenant_id, device_id, kind, message, created_at) VALUES($1,$2,$3,'m',$4)",
+				a.ID, d.ID, e.kind, e.at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return d
+	}
+	early := pt0.Add(30 * time.Minute)
+	for _, c := range []struct {
+		device  store.Device
+		lastEnd time.Time
+	}{
+		{disabled("polled", "10.0.0.1", &t2), t2},
+		{disabled("never-polled", "10.0.0.2", nil), t1},
+		{disabled("polled-before-event", "10.0.0.3", &early), t1},
+	} {
+		if ok, err := s.Periods.Empty(ctx); err != nil {
+			t.Fatal(err)
+		} else if ok {
+			if n, err := s.Periods.Backfill(ctx); err != nil || n != 6 {
+				t.Fatalf("Backfill = %d %v, want 6", n, err)
+			}
+		}
+		var got []store.Period
+		for _, p := range periods(t, s, pt0, t2.Add(time.Hour), a.ID) {
+			if p.Hostname == c.device.Hostname {
+				got = append(got, p)
+			}
+		}
+		if len(got) != 2 {
+			t.Fatalf("%s: periods = %+v, want 2", c.device.Hostname, got)
+		}
+		wantPeriod(t, got[0], "up", pt0, &t1)
+		wantPeriod(t, got[1], "down", t1, &c.lastEnd)
+	}
+}
