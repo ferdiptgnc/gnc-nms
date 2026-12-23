@@ -22,8 +22,11 @@ type Fit struct {
 	Len       int     // length of the series, gaps included
 }
 
-// LinearFit fits ys against its index. NaN entries are gaps: they are left out
-// of the sums but keep their place on the x axis. It returns false when fewer
+// gap reports whether y is no usable value: NaN or ±Inf.
+func gap(y float64) bool { return math.IsNaN(y) || math.IsInf(y, 0) }
+
+// LinearFit fits ys against its index. NaN and ±Inf entries are gaps: they are
+// left out of the sums but keep their place on the x axis. It returns false when fewer
 // than 7 entries are valid.
 //
 // A constant series has no variance to explain; its R2 is defined as 0, so a
@@ -33,7 +36,7 @@ func LinearFit(ys []float64) (Fit, bool) {
 	var sumX, sumY float64
 	lo, hi := math.Inf(1), math.Inf(-1)
 	for i, y := range ys {
-		if math.IsNaN(y) {
+		if gap(y) {
 			continue
 		}
 		f.Points++
@@ -54,7 +57,7 @@ func LinearFit(ys []float64) (Fit, bool) {
 	meanX, meanY := sumX/float64(f.Points), sumY/float64(f.Points)
 	var sxx, sxy, syy float64
 	for i, y := range ys {
-		if math.IsNaN(y) {
+		if gap(y) {
 			continue
 		}
 		dx, dy := float64(i)-meanX, y-meanY

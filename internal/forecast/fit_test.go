@@ -179,3 +179,14 @@ func TestCrossingIsNeverToday(t *testing.T) {
 		t.Errorf("Crossing = %v, %v; want %v", got, ok, want)
 	}
 }
+
+func TestLinearFitSkipsInfinities(t *testing.T) {
+	for _, bad := range []float64{math.Inf(1), math.Inf(-1)} {
+		ys := line(30, 10, 2)
+		ys[5], ys[29] = bad, bad
+		f := mustFit(t, ys)
+		if !near(f.Slope, 2) || !near(f.Intercept, 10) || !near(f.R2, 1) || f.Current != 66 || f.Points != 28 || f.Len != 30 {
+			t.Errorf("fit with %v = %+v", bad, f)
+		}
+	}
+}
