@@ -110,10 +110,11 @@ export function GlobalSearch() {
     if (hit.group === "devices") {
       const d = data!.devices[hit.index];
       return {
-        lead: <Led status={d.status} label={t(`status.${d.status}` as Key)} />,
+        lead: <Led status={d.status} />,
         title: d.hostname || d.ip,
         meta: (
           <>
+            <span>{t(`status.${d.status}` as Key)}</span>
             <span className="mono">{d.ip}</span>
             <span>{d.tenant_name}</span>
           </>

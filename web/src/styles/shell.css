@@ -434,7 +434,8 @@
 /* The top bar runs out of room before the rail does. */
 @media (max-width: 1023px) {
   .user-text,
-  .live-text,
+  /* A lost stream keeps its word: a dot alone would say it by colour only. */
+  .live-live .live-text,
   .gsearch kbd {
     position: absolute;
     width: 1px;
@@ -514,6 +515,15 @@
   .customer {
     order: 5;
     width: 40%;
+  }
+  /* A search result's details go under its name. */
+  .gsearch-pop .option {
+    flex-wrap: wrap;
+  }
+  .gsearch-meta {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    padding-left: 24px;
   }
   .content {
     padding: 20px 16px;

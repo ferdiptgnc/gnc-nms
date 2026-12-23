@@ -207,7 +207,10 @@ try {
   // Ctrl K reaches the global search from any page; Enter opens a result.
   await page.keyboard.press("Control+k");
   await page.keyboard.type("mikrotik-edge");
-  await page.getByRole("option", { name: /mikrotik-edge-01/ }).first().waitFor();
+  const found = page.getByRole("option", { name: /mikrotik-edge-01/ }).first();
+  await found.waitFor();
+  // The status is written out, not only shown by the dot's colour.
+  if (!/\bUp\b/.test(await found.innerText())) throw new Error("the device search result has no status word");
   await shot("09-global-search");
   await page.keyboard.press("Enter");
   await page.getByRole("heading", { name: "mikrotik-edge-01" }).waitFor();

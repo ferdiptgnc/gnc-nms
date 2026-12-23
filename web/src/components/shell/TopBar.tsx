@@ -27,7 +27,8 @@ export function TopBar({
   onMenu: () => void;
 }) {
   const { t } = useI18n();
-  const live = LIVE[useLiveStatus()];
+  const status = useLiveStatus();
+  const live = LIVE[status];
   return (
     <header className="topbar">
       <button ref={menuRef} type="button" className="icon-btn menu-btn" aria-label={t("nav.menu")} aria-expanded={menuOpen} onClick={onMenu}>
@@ -35,7 +36,7 @@ export function TopBar({
       </button>
       <GlobalSearch />
       <div className="topbar-right">
-        <span className="live" role="status" title={t(live.text)}>
+        <span className={`live live-${status}`} role="status" title={t(live.text)}>
           <Led status={live.led} />
           <span className="live-text">{t(live.text)}</span>
         </span>
