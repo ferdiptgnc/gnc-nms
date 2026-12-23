@@ -89,6 +89,12 @@
   color: var(--st-down);
   font-weight: 600;
 }
+/* Wraps under the figure instead of widening the duration column. */
+.report-clipped {
+  max-width: 24ch;
+  margin-left: auto;
+  white-space: normal;
+}
 .report-tip {
   text-decoration: underline dotted;
   text-underline-offset: 3px;

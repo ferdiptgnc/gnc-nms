@@ -281,7 +281,7 @@ function Detail({ report, error, reload, back }: Answer & { report?: TenantAvail
                     <td>{i.ended_at ? fmtInstant(i.ended_at, timezone, locale) : t("rep.ongoing")}</td>
                     <td className="r num">
                       {fmtDuration(i.duration_s, t)}
-                      {i.clipped && <span className="sub">{t("rep.clipped")}</span>}
+                      {i.clipped && <span className="sub report-clipped">{t("rep.clipped")}</span>}
                     </td>
                   </tr>
                 ))}
