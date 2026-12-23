@@ -25,6 +25,20 @@ const out = join(dirname(fileURLToPath(import.meta.url)), "..", ".dev", "screens
 mkdirSync(out, { recursive: true });
 const SIMULATED = ["cisco-core-01", "mikrotik-edge-01", "ruijie-dist-01", "fortigate-hq-01", "aruba-ap-lobby"];
 
+// Hours since scripts/dev-metrics.py wrote the demo history, from its marker
+// sample; 0 (fresh) when the marker cannot be read.
+async function demoHistoryAge() {
+  try {
+    const query = new URLSearchParams({ "match[]": 'gnc_dev_history{kind="forecast"}', start: String(Math.floor(Date.now() / 1000) - 400 * 86400) });
+    const res = await fetch(`http://127.0.0.1:8428/api/v1/export?${query}`);
+    if (!res.ok) return 0;
+    const stamps = (await res.text()).split("\n").filter(Boolean).flatMap((line) => JSON.parse(line).timestamps);
+    return stamps.length ? (Date.now() - Math.min(...stamps)) / 3_600_000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 const errors = [];
 const browser = await chromium.launch();
 try {
@@ -416,6 +430,12 @@ try {
     ["capacity", "/reports?tab=capacity", () => page.locator(".fc-table tbody tr")],
     ["noc-3", "/noc?layar=3", () => page.locator(".noc-sla li", { hasText: "PT Demo Nusantara" }).locator(".daybar-ok")],
   ];
+  // The live readings are flat, so on an older demo history the port and memory
+  // trends break and their forecasts drop out; the pool's lasts for weeks.
+  const age = await demoHistoryAge();
+  const forecasts = ["Pool DHCP pool-tamu"];
+  if (age < 12) forecasts.push("Port sfp-sfpplus1", "Memori cisco-core-01");
+  else console.log(`demo history is ${Math.floor(age)} h old; port and memory forecasts may have aged out — delete .dev/vm for a fresh demo`);
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {
     await page.setViewportSize({ width, height });
     for (const [name, path, ready] of PAGES) {
@@ -430,7 +450,7 @@ try {
       }
       if (name === "capacity") {
         const rows = await page.locator(".fc-table tbody tr").allInnerTexts();
-        const absent = ["Pool DHCP pool-tamu", "Port sfp-sfpplus1", "Memori cisco-core-01"].filter((item) => !rows.some((r) => r.includes(item)));
+        const absent = forecasts.filter((item) => !rows.some((r) => r.includes(item)));
         if (absent.length) throw new Error(`the capacity table is missing ${absent.join(", ")}`);
       }
       // The compact map is fitted small; its labels must not shrink with it.

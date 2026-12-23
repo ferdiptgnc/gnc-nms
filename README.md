@@ -240,9 +240,11 @@ menekan "Hitung ulang" di Laporan > Kapasitas untuk menjalankannya saat itu juga
 `pool-tamu` dari 60% ke 90%, puncak harian `sfp-sfpplus1` dari 40% ke 66%
 kecepatannya, dan memori `cisco-core-01` yang naik pelan sampai bacaan
 simulatornya. Sampel buatan selalu lebih tua daripada sampel hasil polling,
-sehingga setelah itu trennya mengikuti nilai simulator yang datar dan item demo
-hilang dalam beberapa hari. Untuk menyegarkannya, hentikan stack, hapus
-`.dev/vm`, lalu jalankan lagi.
+sehingga setelah itu trennya mengikuti nilai simulator yang datar: item port bisa
+hilang dalam 1–2 hari dan item memori dalam sekitar seminggu (item pool bertahan
+beberapa minggu). Bila riwayat demo berumur 12 jam atau lebih, `make smoke` hanya
+memeriksa item pool. Untuk demo yang segar, hentikan stack, hapus `.dev/vm`, lalu
+jalankan lagi.
 
 ## Layar NOC
 
