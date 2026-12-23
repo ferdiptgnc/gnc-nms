@@ -77,8 +77,10 @@ func Crossing(f Fit, threshold float64, today time.Time) (time.Time, bool) {
 	if f.Slope <= 0 || f.R2 < minR2 || last >= threshold || f.Current >= threshold {
 		return time.Time{}, false
 	}
-	// Compared as a float: a tiny slope would overflow an int.
-	days := math.Ceil((threshold - last) / f.Slope)
+	// The 1e-9 keeps float error in the fit from adding a day when the line
+	// reaches threshold exactly on one. Compared as a float: a tiny slope would
+	// overflow an int.
+	days := math.Ceil((threshold-last)/f.Slope - 1e-9)
 	if days > maxDays {
 		return time.Time{}, false
 	}

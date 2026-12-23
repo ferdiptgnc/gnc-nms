@@ -153,3 +153,20 @@ func TestSpikeDay(t *testing.T) {
 	}
 	noCrossing(t, f, 100)
 }
+
+// These lines reach the threshold exactly on a day, but the fit's rounding puts
+// the quotient a hair above the whole number.
+func TestCrossingExactlyOnADay(t *testing.T) {
+	for _, c := range []struct {
+		step, threshold float64
+		want            time.Time
+	}{
+		{0.2, 26.8, time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)}, // 5 days
+		{0.7, 103.3, time.Date(2026, 6, 8, 0, 0, 0, 0, time.UTC)}, // 90 days, the limit
+	} {
+		got, ok := Crossing(mustFit(t, line(30, 20, c.step)), c.threshold, today)
+		if !ok || !got.Equal(c.want) {
+			t.Errorf("Crossing(step %v, %v) = %v, %v; want %v", c.step, c.threshold, got, ok, c.want)
+		}
+	}
+}
