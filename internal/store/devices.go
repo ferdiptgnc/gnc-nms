@@ -54,6 +54,13 @@ type WriteOpts struct {
 	CrossTenantParent bool // the parent may belong to another tenant
 }
 
+// HeldDevice is an unreachable device behind a down one.
+type HeldDevice struct {
+	ID       int64  `json:"id"`
+	Hostname string `json:"hostname"`
+	TenantID int64  `json:"-"`
+}
+
 // DeviceFilter narrows Devices.List.
 type DeviceFilter struct {
 	Status   string
@@ -271,6 +278,33 @@ func (r *Devices) AllActive(ctx context.Context) ([]Device, error) {
 // ByID returns a device regardless of scope (poller only).
 func (r *Devices) ByID(ctx context.Context, id int64) (Device, error) {
 	return one[Device](r.pool.Query(ctx, "SELECT "+deviceCols+deviceFrom+"WHERE d.id=$1", id))
+}
+
+// HeldBehind returns, per root, the unreachable devices anywhere below it in
+// the parent tree. It is unscoped: the caller must hide devices outside its
+// user's scope.
+func (r *Devices) HeldBehind(ctx context.Context, rootIDs []int64) (map[int64][]HeldDevice, error) {
+	// UNION ends the walk even on a loop that is already stored.
+	rows, err := r.pool.Query(ctx, `WITH RECURSIVE down(root, id) AS (
+			SELECT parent_id, id FROM devices WHERE parent_id = ANY($1)
+			UNION SELECT down.root, d.id FROM devices d JOIN down ON d.parent_id = down.id)
+		SELECT down.root, d.id, d.hostname, d.tenant_id FROM down JOIN devices d ON d.id = down.id
+		WHERE d.status = 'unreachable' AND d.id <> down.root
+		ORDER BY down.root, d.hostname, d.id`, rootIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]HeldDevice{}
+	for rows.Next() {
+		var root int64
+		var h HeldDevice
+		if err := rows.Scan(&root, &h.ID, &h.Hostname, &h.TenantID); err != nil {
+			return nil, err
+		}
+		out[root] = append(out[root], h)
+	}
+	return out, rows.Err()
 }
 
 // SaveStatus persists the outcome of one poll.

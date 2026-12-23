@@ -119,6 +119,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/devices/{id}/api-pin/reset", s.resetAPIPin)
 			r.Get("/devices/{id}/ports", s.devicePorts)
 			r.Get("/devices/{id}/sensors", s.deviceSensors)
+			r.Get("/devices/{id}/thresholds", s.deviceThresholds)
 			r.Get("/devices/{id}/events", s.deviceEvents)
 			r.Get("/devices/{id}/graph", s.deviceGraph)
 			r.Get("/devices/{id}/pollers", s.devicePollers)

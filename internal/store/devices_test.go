@@ -3,7 +3,9 @@ package store_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"gncnms/internal/store"
 )
@@ -70,5 +72,37 @@ func TestDeviceParentCycle(t *testing.T) {
 	da.ParentID = &da.ID
 	if _, err := s.Devices.Update(ctx, all, da, opt); !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("own parent: err=%v", err)
+	}
+}
+
+func TestHeldBehindRecursive(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, b := twoTenants(t, s)
+	mk := func(tenant int64, ip, status string, parent *int64) store.Device {
+		t.Helper()
+		d, err := s.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: tenant, IP: ip, ParentID: parent},
+			store.WriteOpts{CrossTenantParent: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Devices.SaveStatus(ctx, d.ID, store.StatusUpdate{Status: status, PolledAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	root := mk(a.ID, "10.0.0.1", "down", nil)
+	da := mk(a.ID, "10.0.0.2", "unreachable", &root.ID)
+	db := mk(b.ID, "10.0.0.3", "unreachable", &da.ID)
+	up := mk(a.ID, "10.0.0.4", "up", &root.ID)
+	other := mk(a.ID, "10.0.0.5", "down", nil)
+
+	got, err := s.Devices.HeldBehind(ctx, []int64{root.ID, other.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []store.HeldDevice{{ID: da.ID, Hostname: da.Hostname, TenantID: a.ID}, {ID: db.ID, Hostname: db.Hostname, TenantID: b.ID}}
+	if !slices.Equal(got[root.ID], want) || len(got[other.ID]) != 0 || len(got[up.ID]) != 0 {
+		t.Fatalf("held = %+v, want only root → %+v", got, want)
 	}
 }

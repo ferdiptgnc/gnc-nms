@@ -27,6 +27,12 @@ type Alert struct {
 	DeviceName     *string    `json:"device_name" db:"device_name"`
 	TenantName     string     `json:"tenant_name" db:"tenant_name"`
 	AckedByEmail   *string    `json:"acked_by_email" db:"acked_by_email"`
+	AckedByName    *string    `json:"acked_by_name" db:"acked_by_name"`
+	// HeldDevices and HeldHidden are set by the API on open device_down
+	// alerts: the unreachable devices behind the down one, and how many of
+	// them are outside the caller's scope.
+	HeldDevices []HeldDevice `json:"held_devices" db:"-"`
+	HeldHidden  int          `json:"held_hidden" db:"-"`
 }
 
 // AlertFilter narrows Alerts.List.
@@ -42,7 +48,7 @@ type Alerts struct{ pool *pgxpool.Pool }
 
 const alertSelect = `SELECT a.id, a.tenant_id, a.rule_id, a.device_id, a.port_id, a.subject, a.state, a.severity, a.title,
 	a.details, a.started_at, a.acked_by, a.acked_at, a.resolved_at, a.last_notified_at,
-	d.hostname AS device_name, t.name AS tenant_name, u.email AS acked_by_email
+	d.hostname AS device_name, t.name AS tenant_name, u.email AS acked_by_email, u.name AS acked_by_name
 	FROM alerts a JOIN tenants t ON t.id=a.tenant_id LEFT JOIN devices d ON d.id=a.device_id LEFT JOIN users u ON u.id=a.acked_by `
 
 // Open inserts a firing alert unless one is already open for (rule, subject).

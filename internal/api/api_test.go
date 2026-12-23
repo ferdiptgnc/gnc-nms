@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -658,5 +659,150 @@ func TestParentMasking(t *testing.T) {
 	code, body := e.do(root, "PATCH", fmt.Sprintf("/api/v1/devices/%d", core.ID), map[string]any{"parent_id": d.ID})
 	if code != 400 || !strings.Contains(string(body), "perangkat induk membentuk lingkaran") {
 		t.Fatalf("cycle: %d %s", code, body)
+	}
+}
+
+// held creates a device under parent with the given poll status.
+func (e *env) held(tenant int64, ip, status string, parent *int64) store.Device {
+	e.t.Helper()
+	ctx := context.Background()
+	d, err := e.st.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: tenant, Hostname: "dev-" + ip, IP: ip, ParentID: parent},
+		store.WriteOpts{CrossTenantParent: true})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := e.st.Devices.SaveStatus(ctx, d.ID, store.StatusUpdate{Status: status, PolledAt: time.Now()}); err != nil {
+		e.t.Fatal(err)
+	}
+	return d
+}
+
+type heldAlert struct {
+	ID          int64              `json:"id"`
+	HeldDevices []store.HeldDevice `json:"held_devices"`
+	HeldHidden  int                `json:"held_hidden"`
+	AckedByName *string            `json:"acked_by_name"`
+}
+
+func (e *env) alerts(c *http.Client) (map[int64]heldAlert, string) {
+	e.t.Helper()
+	code, body := e.do(c, "GET", "/api/v1/alerts", nil)
+	if code != 200 {
+		e.t.Fatalf("alerts: %d %s", code, body)
+	}
+	var list []heldAlert
+	if err := json.Unmarshal(body, &list); err != nil {
+		e.t.Fatal(err)
+	}
+	out := map[int64]heldAlert{}
+	for _, a := range list {
+		out[a.ID] = a
+	}
+	return out, string(body)
+}
+
+func TestAlertHeldDevicesScoped(t *testing.T) {
+	e := newEnv(t)
+	_, admin := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+
+	rootB := e.held(e.tB.ID, "10.2.0.1", "down", nil)
+	bKidA := e.held(e.tA.ID, "10.1.0.1", "unreachable", &rootB.ID)
+	bKidB := e.held(e.tB.ID, "10.2.0.2", "unreachable", &rootB.ID)
+	rootA := e.held(e.tA.ID, "10.1.0.9", "down", nil)
+	aKidA := e.held(e.tA.ID, "10.1.0.10", "unreachable", &rootA.ID)
+	aKidB := e.held(e.tB.ID, "10.2.0.10", "unreachable", &rootA.ID)
+	alertB := e.alert(e.tB.ID, rootB, "down B")
+	alertA := e.alert(e.tA.ID, rootA, "down A")
+
+	ids := func(a heldAlert) []int64 {
+		out := []int64{}
+		for _, d := range a.HeldDevices {
+			out = append(out, d.ID)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	all, _ := e.alerts(admin)
+	for _, c := range []struct {
+		alert int64
+		want  []int64
+	}{{alertB.ID, []int64{bKidA.ID, bKidB.ID}}, {alertA.ID, []int64{aKidA.ID, aKidB.ID}}} {
+		if a := all[c.alert]; !slices.Equal(ids(a), c.want) || a.HeldHidden != 0 {
+			t.Errorf("admin alert %d: %+v, want %v and 0 hidden", c.alert, a, c.want)
+		}
+	}
+
+	mine, body := e.alerts(va)
+	if _, ok := mine[alertB.ID]; ok {
+		t.Errorf("viewer A sees the tenant B alert: %s", body)
+	}
+	if a := mine[alertA.ID]; !slices.Equal(ids(a), []int64{aKidA.ID}) || a.HeldHidden != 1 {
+		t.Errorf("viewer A: %+v, want held %d and 1 hidden", a, aKidA.ID)
+	}
+	if strings.Contains(body, aKidB.Hostname) {
+		t.Errorf("viewer A sees the hidden hostname: %s", body)
+	}
+}
+
+func TestAlertHeldDevicesOnlyOnDeviceDownAndAckedByName(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u, admin := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+	root := e.held(e.tA.ID, "10.1.0.1", "down", nil)
+	e.held(e.tA.ID, "10.1.0.2", "unreachable", &root.ID)
+	r, err := e.st.Rules.Create(ctx, store.Scope{All: true}, store.Rule{TenantID: e.tA.ID, Name: "cpu", Kind: "cpu_high", Severity: "warning", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cpu, _, err := e.st.Alerts.Open(ctx, store.Alert{TenantID: e.tA.ID, RuleID: &r.ID, DeviceID: &root.ID, Subject: "cpu_high:1", Severity: "warning", Title: "CPU", StartedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := e.do(admin, "POST", fmt.Sprintf("/api/v1/alerts/%d/ack", cpu.ID), nil); code != 200 {
+		t.Fatalf("ack: %d %s", code, body)
+	}
+	got, body := e.alerts(admin)
+	a := got[cpu.ID]
+	if a.HeldDevices == nil || len(a.HeldDevices) != 0 || a.HeldHidden != 0 {
+		t.Errorf("cpu alert must hold nothing, as []: %s", body)
+	}
+	if a.AckedByName == nil || *a.AckedByName != u.Name {
+		t.Errorf("acked_by_name: %s", body)
+	}
+}
+
+func TestThresholdsEndpointScope(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	dA := e.device(e.tA.ID, "10.1.0.1")
+	dB := e.device(e.tB.ID, "10.2.0.1")
+	if code, body := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/thresholds", dB.ID), nil); code != 404 {
+		t.Fatalf("other tenant's device: %d %s, want 404", code, body)
+	}
+	get := func() string {
+		t.Helper()
+		code, body := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/thresholds", dA.ID), nil)
+		if code != 200 {
+			t.Fatalf("own device: %d %s", code, body)
+		}
+		return strings.TrimSpace(string(body))
+	}
+	// another tenant's rule never applies
+	if _, err := e.st.Rules.Create(ctx, store.Scope{All: true}, store.Rule{TenantID: e.tB.ID, Name: "util B", Kind: "if_util_high",
+		Severity: "warning", Enabled: true, Params: store.RuleParams{Threshold: 50}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got != `{}` {
+		t.Fatalf("no rules: %s, want {}", got)
+	}
+	if _, err := e.st.Rules.Create(ctx, store.Scope{All: true}, store.Rule{TenantID: e.tA.ID, Name: "util A", Kind: "if_util_high",
+		Severity: "warning", Enabled: true, Params: store.RuleParams{Threshold: 90}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := get(); got != `{"if_util_high":90}` {
+		t.Fatalf("thresholds: %s", got)
 	}
 }

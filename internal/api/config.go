@@ -216,7 +216,47 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		s.storeFail(w, err)
 		return
 	}
+	if err := s.addHeldDevices(r.Context(), principal(r), as); err != nil {
+		s.storeFail(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, nonNil(as))
+}
+
+// addHeldDevices fills the root cause fields of open device_down alerts.
+// Devices outside the caller's scope are only counted.
+func (s *Server) addHeldDevices(ctx context.Context, p auth.Principal, as []store.Alert) error {
+	isRoot := func(a store.Alert) bool {
+		// the subject, not the rule: rule_id is empty once the rule is deleted
+		return a.State != "resolved" && a.DeviceID != nil && strings.HasPrefix(a.Subject, alerting.KindDeviceDown+":")
+	}
+	var roots []int64
+	for i := range as {
+		as[i].HeldDevices = []store.HeldDevice{}
+		if isRoot(as[i]) {
+			roots = append(roots, *as[i].DeviceID)
+		}
+	}
+	if len(roots) == 0 {
+		return nil
+	}
+	held, err := s.Store.Devices.HeldBehind(ctx, roots)
+	if err != nil {
+		return err
+	}
+	for i := range as {
+		if !isRoot(as[i]) {
+			continue
+		}
+		for _, h := range held[*as[i].DeviceID] {
+			if p.Scope.Allows(h.TenantID) {
+				as[i].HeldDevices = append(as[i].HeldDevices, h)
+			} else {
+				as[i].HeldHidden++
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) ackAlert(w http.ResponseWriter, r *http.Request) {
