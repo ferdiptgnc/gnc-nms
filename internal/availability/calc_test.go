@@ -2,6 +2,8 @@ package availability
 
 import (
 	"encoding/json"
+	"maps"
+	"strings"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -338,7 +340,7 @@ func TestJSONNames(t *testing.T) {
 		"day":      {Day{}, []string{"date", "up", "down", "unreach", "pct", "state"}},
 		"device":   {DeviceMonth{}, []string{"device_id", "hostname", "days", "achieved", "down_s", "unreach_s"}},
 		"tenant":   {TenantMonth{}, []string{"tenant_id", "name", "target", "days", "achieved", "outage_s", "down_s", "unreach_s", "data_from"}},
-		"incident": {Incident{}, []string{"hostname", "status", "reason", "started_at", "ended_at", "duration_s"}},
+		"incident": {Incident{}, []string{"hostname", "status", "reason", "started_at", "ended_at", "duration_s", "clipped"}},
 	} {
 		b, err := json.Marshal(c.v)
 		if err != nil {
@@ -356,5 +358,31 @@ func TestJSONNames(t *testing.T) {
 				t.Errorf("%s: missing %q in %s", name, k, b)
 			}
 		}
+	}
+}
+
+// The duration counts only monitored time inside the month; the report says so
+// when that is not the whole spell.
+func TestIncidentsClipped(t *testing.T) {
+	from, to := month(t, "2026-12")
+	now := at("2026-12-23 00:00")
+	p := []store.Period{
+		period(1, "down", "2026-12-02 00:00", "2026-12-02 01:00"), // whole
+		period(2, "down", "2026-11-30 23:00", "2026-12-01 01:00"), // starts before the month
+		period(3, "down", "2026-12-10 00:00", "2026-12-10 02:00"), // cut by a gap
+		period(4, "down", "2026-12-22 23:00", ""),                 // ongoing, whole so far
+		period(5, "down", "2026-11-30 22:00", ""),                 // ongoing since last month
+	}
+	got := map[string]bool{}
+	for _, i := range Incidents(p, [][2]time.Time{gap("2026-12-10 00:30", "2026-12-10 01:00")}, from, to, now, 10) {
+		got[i.Hostname] = i.Clipped
+	}
+	want := map[string]bool{"sw1": false, "sw2": true, "sw3": true, "sw4": false, "sw5": true}
+	if !maps.Equal(got, want) {
+		t.Fatalf("clipped = %v, want %v", got, want)
+	}
+	b, _ := json.Marshal(Incident{Clipped: true})
+	if !strings.Contains(string(b), `"clipped":true`) {
+		t.Fatalf("json = %s", b)
 	}
 }

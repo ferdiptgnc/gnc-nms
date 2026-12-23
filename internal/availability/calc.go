@@ -58,7 +58,8 @@ type TenantMonth struct {
 }
 
 // Incident is one down or unreachable spell. StartedAt and EndedAt are the real
-// times; DurationS counts only the monitored time inside the month.
+// times; DurationS counts only the monitored time inside the month, and Clipped
+// says that this is less than the whole spell (up to now while it is ongoing).
 type Incident struct {
 	Hostname  string     `json:"hostname"`
 	Status    string     `json:"status"`
@@ -66,6 +67,7 @@ type Incident struct {
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at"`
 	DurationS int64      `json:"duration_s"`
+	Clipped   bool       `json:"clipped"`
 }
 
 // MonthBounds parses "YYYY-MM" and returns local midnight of its first day, that
@@ -159,10 +161,17 @@ func Incidents(periods []store.Period, gaps [][2]time.Time, from, to, now time.T
 			if !isOutage(p.Status) {
 				continue
 			}
-			if d := seconds(w.monitored(p)); d > 0 {
-				out = append(out, Incident{Hostname: p.Hostname, Status: p.Status, Reason: p.Reason,
-					StartedAt: p.StartedAt, EndedAt: p.EndedAt, DurationS: d})
+			d := seconds(w.monitored(p))
+			if d == 0 {
+				continue
 			}
+			end := now
+			if p.EndedAt != nil {
+				end = *p.EndedAt
+			}
+			out = append(out, Incident{Hostname: p.Hostname, Status: p.Status, Reason: p.Reason,
+				StartedAt: p.StartedAt, EndedAt: p.EndedAt, DurationS: d,
+				Clipped: d != seconds([]span{newSpan(p.StartedAt, end)})})
 		}
 	}
 	// Ties: earliest first, then by hostname, so the order is stable.

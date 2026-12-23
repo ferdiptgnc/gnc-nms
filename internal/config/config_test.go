@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -129,7 +130,8 @@ func TestClientRetentionConfig(t *testing.T) {
 func TestLoadTimezone(t *testing.T) {
 	t.Setenv("GNC_DATABASE_URL", "postgres://x")
 	t.Setenv("GNC_SECRET_KEY", key(32))
-	t.Setenv("GNC_TIMEZONE", "")
+	t.Setenv("GNC_TIMEZONE", "") // restored after the test
+	os.Unsetenv("GNC_TIMEZONE")
 	if c, err := Load(); err != nil || c.Timezone.String() != "Asia/Jakarta" {
 		t.Fatalf("default: %v %v", c.Timezone, err)
 	}
@@ -140,5 +142,13 @@ func TestLoadTimezone(t *testing.T) {
 	t.Setenv("GNC_TIMEZONE", "Nope/Zone")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GNC_TIMEZONE") {
 		t.Fatalf("want GNC_TIMEZONE error, got %v", err)
+	}
+	// Go reads "Local" as the host's zone, which the database and the browser
+	// cannot name, and "" as UTC.
+	for _, bad := range []string{"Local", ""} {
+		t.Setenv("GNC_TIMEZONE", bad)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GNC_TIMEZONE") {
+			t.Fatalf("GNC_TIMEZONE=%q: want an error, got %v", bad, err)
+		}
 	}
 }

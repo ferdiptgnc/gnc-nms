@@ -76,7 +76,15 @@ func Load() (Config, error) {
 	if c.ClientRetention, err = time.ParseDuration(env("GNC_CLIENT_RETENTION", "720h")); err != nil || c.ClientRetention < time.Hour {
 		return c, fmt.Errorf("invalid GNC_CLIENT_RETENTION (minimum 1h)")
 	}
-	tz := env("GNC_TIMEZONE", "Asia/Jakarta")
+	// Unlike other settings, set-but-empty is not the default here.
+	tz, ok := os.LookupEnv("GNC_TIMEZONE")
+	if !ok {
+		tz = "Asia/Jakarta"
+	}
+	// Go accepts both, but neither is a zone the database and browser know.
+	if tz == "" || tz == "Local" {
+		return c, fmt.Errorf("invalid GNC_TIMEZONE %q: give an IANA zone name such as Asia/Jakarta, or leave it unset", tz)
+	}
 	if c.Timezone, err = time.LoadLocation(tz); err != nil {
 		return c, fmt.Errorf("invalid GNC_TIMEZONE %q: %w", tz, err)
 	}
