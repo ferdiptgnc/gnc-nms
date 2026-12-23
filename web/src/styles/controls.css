@@ -74,6 +74,8 @@ select:disabled,
 }
 
 .tabs {
+  display: flex;
+  gap: 4px;
   position: relative;
   min-width: 0;
   overflow: hidden;
@@ -88,7 +90,23 @@ select:disabled,
 }
 .tab-more {
   display: flex;
-  margin-left: 4px;
+}
+/* The label and its ghosts share one cell, so the widest sets the width. */
+.tab-more-labels {
+  display: grid;
+}
+.tab-more-labels > * {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tab-more-ghost {
+  visibility: hidden;
+  padding-right: 24px; /* the chevron and its gap */
+}
+.tab-more-ghost::after {
+  content: attr(data-label);
 }
 /* Out of flow and unreachable, but still measurable. */
 .tabs .tab-hidden {

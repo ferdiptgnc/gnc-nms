@@ -180,7 +180,8 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
   const measure = useCallback(() => {
     if (!bar.current || !list.current || !more.current) return;
     const widths = Array.from(list.current.children, (el) => el.getBoundingClientRect().width);
-    setVisible(fitTabs(widths, bar.current.clientWidth, more.current.getBoundingClientRect().width).visible);
+    const gap = parseFloat(getComputedStyle(bar.current).columnGap) || 0;
+    setVisible(fitTabs(widths, bar.current.getBoundingClientRect().width, more.current.getBoundingClientRect().width, gap).visible);
   }, []);
   useLayoutEffect(measure);
   useEffect(() => {
@@ -213,12 +214,20 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
       <div ref={more} className={rest.length ? "tab-more" : "tab-more tab-hidden"}>
         <Menu
           className={current ? "tab on" : "tab"}
-          // When the selected tab is in the menu, the button names it.
+          // When the selected tab is in the menu, the button names it. It is
+          // always as wide as the longest name it could show (drawn by CSS, so
+          // the text is not in the DOM twice): a width that followed the
+          // selection would change what fits, and that would change it back.
           trigger={
-            <>
-              {current ? current.label : t("common.more")}
-              <IconChevronDown />
-            </>
+            <span className="tab-more-labels">
+              <span>
+                {current ? current.label : t("common.more")}
+                <IconChevronDown />
+              </span>
+              {[t("common.more"), ...items.map((it) => it.label)].map((label, i) => (
+                <span key={i} className="tab-more-ghost" data-label={label} aria-hidden="true" />
+              ))}
+            </span>
           }
           items={rest.map((it) => ({
             label: it.count === undefined ? it.label : `${it.label} (${it.count})`,
