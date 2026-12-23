@@ -25,6 +25,7 @@ import (
 	"gncnms/internal/custompoll"
 	"gncnms/internal/db"
 	"gncnms/internal/discovery"
+	"gncnms/internal/forecast"
 	"gncnms/internal/metrics"
 	"gncnms/internal/mib"
 	"gncnms/internal/notify"
@@ -167,6 +168,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 	collector := &clients.Collector{Store: st, Writer: vm, Dial: clients.DialRouterOS, Log: log,
 		OnPools: func(o clients.PoolOutcome) { engine.HandlePools(ctx, o) },
 		OnPass:  func(eligible map[int64]bool) { engine.ReconcilePools(ctx, eligible, time.Now()) }}
+	forecaster := forecast.NewJob(st, vm, cfg.Timezone, log)
 	runner := &discovery.Runner{Store: st, Probe: discovery.SNMPProbe(161, 2*time.Second), Log: log}
 
 	srv := &api.Server{
@@ -197,6 +199,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 	recorder.Beat(ctx, time.Now())
 	recorder.Start(ctx)
 	go sched.Run(ctx)
+	go forecaster.Run(ctx, cfg.ForecastInterval)
 	go csched.Run(ctx)
 	go collector.Run(ctx)
 	go clients.RunPurge(ctx, st, cfg.ClientRetention, 24*time.Hour, log)

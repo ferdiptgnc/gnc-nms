@@ -152,3 +152,22 @@ func TestLoadTimezone(t *testing.T) {
 		}
 	}
 }
+
+func TestForecastIntervalConfig(t *testing.T) {
+	t.Setenv("GNC_DATABASE_URL", "postgres://x")
+	t.Setenv("GNC_SECRET_KEY", key(32))
+	t.Setenv("GNC_FORECAST_INTERVAL", "")
+	if c, err := Load(); err != nil || c.ForecastInterval != time.Hour {
+		t.Fatalf("default: %v %v", c.ForecastInterval, err)
+	}
+	t.Setenv("GNC_FORECAST_INTERVAL", "15m")
+	if c, err := Load(); err != nil || c.ForecastInterval != 15*time.Minute {
+		t.Fatalf("15m: %v %v", c.ForecastInterval, err)
+	}
+	for _, v := range []string{"14m59s", "0", "-1h", "abc"} {
+		t.Setenv("GNC_FORECAST_INTERVAL", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GNC_FORECAST_INTERVAL") {
+			t.Fatalf("%s: want GNC_FORECAST_INTERVAL error, got %v", v, err)
+		}
+	}
+}

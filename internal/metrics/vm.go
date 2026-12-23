@@ -1,8 +1,9 @@
 // Package metrics writes and reads time series in VictoriaMetrics.
 //
 // Clients never send PromQL: BuildPromQL turns a typed Query into expressions
-// that always carry the tenant and device label filters. The one exception is
-// BuildSparklineQuery, which filters on device ids the caller has checked.
+// that always carry the tenant and device label filters. The exceptions are
+// BuildSparklineQuery, which filters on device ids the caller has checked, and
+// QueryRange, whose expression comes from the server (the forecast job).
 package metrics
 
 import (
@@ -263,6 +264,28 @@ func (v *VM) Sparklines(ctx context.Context, deviceIDs []int64, kind string, sta
 		for _, ts := range slices.Sorted(maps.Keys(at)) {
 			out[id] = append(out[id], [2]float64{ts, at[ts]})
 		}
+	}
+	return out, nil
+}
+
+// LabeledSeries is one result series of QueryRange. Points are
+// [unix seconds, value].
+type LabeledSeries struct {
+	Labels map[string]string
+	Points [][2]float64
+}
+
+// QueryRange runs a PromQL expression over [start, end] with step and keeps
+// each series' labels. The caller builds the expression, tenant filter
+// included: never pass it text from a client.
+func (v *VM) QueryRange(ctx context.Context, promql string, start, end time.Time, step time.Duration) ([]LabeledSeries, error) {
+	rr, err := v.queryRange(ctx, promql, start, end, step)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LabeledSeries, 0, len(rr.Data.Result))
+	for _, r := range rr.Data.Result {
+		out = append(out, LabeledSeries{Labels: r.Metric, Points: points(r.Values)})
 	}
 	return out, nil
 }

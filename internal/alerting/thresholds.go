@@ -26,3 +26,20 @@ func Thresholds(rules []store.Rule, d store.Device) map[string]float64 {
 	}
 	return out
 }
+
+// PortThreshold returns the lowest threshold of the enabled if_util_high rules
+// that apply to the device and cover the port, as the engine reads them. It
+// returns false when there is none.
+func PortThreshold(rules []store.Rule, d store.Device, ifIndex int) (float64, bool) {
+	var th float64
+	found := false
+	for _, r := range rules {
+		if r.Kind != KindIfUtilHigh || !r.Enabled || !appliesTo(r, d) || !wantPort(r, ifIndex) {
+			continue
+		}
+		if !found || r.Params.Threshold < th {
+			th, found = r.Params.Threshold, true
+		}
+	}
+	return th, found
+}

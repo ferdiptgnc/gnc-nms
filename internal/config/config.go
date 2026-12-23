@@ -32,6 +32,8 @@ type Config struct {
 	ClientRetention time.Duration
 	// Timezone is where availability reports cut their days.
 	Timezone *time.Location
+	// ForecastInterval is how often the capacity forecast is recomputed.
+	ForecastInterval time.Duration
 }
 
 func env(k, def string) string {
@@ -75,6 +77,9 @@ func Load() (Config, error) {
 	}
 	if c.ClientRetention, err = time.ParseDuration(env("GNC_CLIENT_RETENTION", "720h")); err != nil || c.ClientRetention < time.Hour {
 		return c, fmt.Errorf("invalid GNC_CLIENT_RETENTION (minimum 1h)")
+	}
+	if c.ForecastInterval, err = time.ParseDuration(env("GNC_FORECAST_INTERVAL", "1h")); err != nil || c.ForecastInterval < 15*time.Minute {
+		return c, fmt.Errorf("invalid GNC_FORECAST_INTERVAL (minimum 15m)")
 	}
 	// Unlike other settings, set-but-empty is not the default here.
 	tz, ok := os.LookupEnv("GNC_TIMEZONE")
