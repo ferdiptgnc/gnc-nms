@@ -8,7 +8,7 @@ import { useI18n, type Key } from "../../i18n";
 import { IconAccessPoint, IconArrowsMaximize, IconMinus, IconPlus, IconRouter, IconServer2, IconShieldLock, IconWorld } from "../icons";
 import { Tooltip } from "../ui";
 import {
-  buildModel, collapse, edgeStyle, layout, nodeRing, siteNodeId,
+  buildModel, collapse, edgeStyle, layout, nodeName, nodeRing, siteLabel, siteNodeId,
   type MapEdge, type MapMode, type MapNode, type Pos, type Positions,
 } from "./mapModel";
 
@@ -36,8 +36,6 @@ function deviceIcon(n: MapNode) {
   if (/(^|[-_ ])(sw|switch|dist|agg|core)([-_ 0-9]|$)|catalyst/.test(text)) return IconServer2;
   return IconRouter;
 }
-
-const short = (s: string) => (s.length > 21 ? `${s.slice(0, 20)}…` : s);
 
 function fitView(b: Bounds, width: number, height: number): View {
   const k = Math.min((width - FIT_PAD * 2) / b.w, (height - FIT_PAD * 2) / b.h, MAX_FIT);
@@ -101,6 +99,9 @@ export function NetworkMap({
   }, [bounds, size.w, size.h]);
 
   const v = view ?? { x: 0, y: 0, k: 1 };
+  // Text is scaled back against the view, so that it has the same size on
+  // screen at every zoom: a fitted map would shrink it below reading size.
+  const upright = 1 / v.k;
 
   const expanded = new Set(opened);
   if (view && v.k >= fitK * EXPAND_ZOOM) {
@@ -239,6 +240,16 @@ export function NetworkMap({
     const el = canvas.current!.querySelector<SVGElement>(`[data-node="${CSS.escape(next)}"]`);
     (el ?? canvas.current!).focus({ preventScroll: true });
   });
+  /** Screen pixels from a node to the nearest one beside it, on the same line of names. */
+  const room = (n: MapNode) => {
+    const [x, y] = shown.pos[n.id];
+    let least = Infinity;
+    for (const o of shown.nodes) {
+      const [ox, oy] = shown.pos[o.id];
+      if (o.id !== n.id && Math.abs(oy - y) * v.k < 30) least = Math.min(least, Math.abs(ox - x) * v.k);
+    }
+    return least;
+  };
   const label = (n: MapNode) => (n.external ? t("map.external") : n.name || n.ip);
   const statusWord = (s: string) => t(`status.${s}` as Key);
 
@@ -321,23 +332,27 @@ export function NetworkMap({
                   />
                 );
               })}
-              {shown.boxes.map((b) => (
-                <g key={b.key} className="map-site">
-                  <text
-                    x={b.x + 12}
-                    y={b.y + 20}
-                    {...(edit && {
-                      tabIndex: 0,
-                      role: "button",
-                      "aria-label": t("map.moveSite", { site: b.label }),
-                      onPointerDown: (e: ReactPointerEvent) => startGesture(e, b.nodes),
-                      onKeyDown: (e: ReactKeyboardEvent) => itemKey(e, null, b.nodes),
-                    })}
-                  >
-                    {b.label}
-                  </text>
-                </g>
-              ))}
+              {shown.boxes.map((b) => {
+                // Inside the box, which shrinks with the view while the text does not.
+                const name = siteLabel(b.label, byId.get(b.nodes[0])?.tenant_name ?? "", (b.w - 24) * v.k);
+                return (
+                  <g key={b.key} className="map-site">
+                    <text
+                      transform={`translate(${b.x + 12} ${b.y + 20}) scale(${upright})`}
+                      {...(edit && {
+                        tabIndex: 0,
+                        role: "button",
+                        "aria-label": t("map.moveSite", { site: b.label }),
+                        onPointerDown: (e: ReactPointerEvent) => startGesture(e, b.nodes),
+                        onKeyDown: (e: ReactKeyboardEvent) => itemKey(e, null, b.nodes),
+                      })}
+                    >
+                      {name !== b.label && <title>{b.label}</title>}
+                      {name}
+                    </text>
+                  </g>
+                );
+              })}
               {shown.nodes.map((n) => {
                 const p = shown.pos[n.id];
                 const ring = nodeRing(n, mode);
@@ -386,14 +401,17 @@ export function NetworkMap({
                     ) : (
                       <Icon x={-10} y={-10} size={20} />
                     )}
-                    <text className="map-name" y={38}>
-                      {short(label(n))}
-                    </text>
-                    {under && (
-                      <text className="map-note" y={52}>
-                        {under}
+                    {/* Hung just under the ring, the lines a fixed distance apart on screen. */}
+                    <g transform={`translate(0 22) scale(${upright / scale})`}>
+                      <text className="map-name" y={16}>
+                        {nodeName(label(n), room(n))}
                       </text>
-                    )}
+                      {under && (
+                        <text className="map-note" y={30}>
+                          {under}
+                        </text>
+                      )}
+                    </g>
                   </g>
                 );
               })}
@@ -422,7 +440,7 @@ export function NetworkMap({
                     <title>{`${edgeName(e)} (${t("map.parentLink")})`}</title>
                     <line x1={a[0] + (b[0] - a[0]) * cut} y1={a[1] + (b[1] - a[1]) * cut} x2={b[0] - (b[0] - a[0]) * cut} y2={b[1] - (b[1] - a[1]) * cut} />
                     {style.label && (
-                      <g transform={`translate(${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2})`}>
+                      <g transform={`translate(${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2}) scale(${upright})`}>
                         <rect x={-19} y={-10} width={38} height={20} rx={10} stroke={style.color} />
                         <text y={4}>{style.label}</text>
                       </g>

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import dagre from "@dagrejs/dagre";
-import { buildModel, collapse, edgeStyle, layout, nodeRing, savedPositions, worstStatus } from "./mapModel.ts";
+import { buildModel, collapse, edgeStyle, layout, nodeName, nodeRing, savedPositions, siteLabel, worstStatus } from "./mapModel.ts";
 
 const node = (i, over = {}) => ({
   id: `d:${i}`, device_id: i, name: `sw-${i}`, ip: `10.0.0.${i}`, status: "up", reason: "", vendor: "", model: "",
@@ -185,4 +185,21 @@ test("dagre runs once per structure, however often devices move", (t) => {
   assert.equal(run.mock.callCount(), 1);
   layout(buildModel(topo(nodes, [edge(1, 3)])), {}); // a link less
   assert.equal(run.mock.callCount(), 2);
+});
+
+test("siteLabel keeps a site name inside its box: whole, else the location, else cut", () => {
+  const l = (w, label = "CV Contoh Jaya, Cabang Bogor") => siteLabel(label, "CV Contoh Jaya", w);
+  assert.equal(l(300), "CV Contoh Jaya, Cabang Bogor");
+  assert.equal(l(120), "Cabang Bogor");
+  assert.equal(l(70), "Cabang Bo…");
+  assert.equal(l(10), "Cab…");
+  // a label without the customer's name is only cut
+  assert.equal(siteLabel("Gudang Cikarang Barat", "CV Contoh Jaya", 70), "Gudang Ci…");
+});
+
+test("nodeName cuts a name to the room beside it, never below eight letters", () => {
+  assert.equal(nodeName("router-cabang-bogor", 200), "router-cabang-bogor");
+  assert.equal(nodeName("router-cabang-bogor", 74), "router-ca…");
+  assert.equal(nodeName("router-cabang-bogor", 10), "router-…");
+  assert.equal(nodeName("a-very-long-device-name-indeed", Infinity), "a-very-long-device-n…");
 });

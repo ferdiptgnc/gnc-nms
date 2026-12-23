@@ -131,6 +131,30 @@ function boxOf(ids: string[], pos: Positions, label: string) {
   return { x: left - (w - inner) / 2, y, w, h: Math.max(...ys) + PAD.bottom - y };
 }
 
+/** The mean width of a letter of a site name on screen, 12px. */
+const SITE_CHAR = 6.4;
+
+/**
+ * siteLabel is a site's name cut to a box `width` screen pixels wide: the
+ * whole "customer, location", else the location alone, else its start.
+ */
+export function siteLabel(label: string, tenant: string, width: number): string {
+  const max = Math.floor(width / SITE_CHAR);
+  if (label.length <= max) return label;
+  const short = tenant && label.startsWith(`${tenant}, `) ? label.slice(tenant.length + 2) : label;
+  if (short.length <= max) return short;
+  return `${short.slice(0, Math.max(3, max - 1)).trimEnd()}…`;
+}
+
+/**
+ * nodeName is a device's name cut to the `room` screen pixels between it and
+ * its neighbour: at most 21 letters, and eight are always left.
+ */
+export function nodeName(name: string, room: number): string {
+  const max = Math.min(21, Math.max(8, Math.floor(room / 7)));
+  return name.length > max ? `${name.slice(0, max - 1)}…` : name;
+}
+
 const centre = (b: { x: number; y: number; w: number; h: number }): Pos => [b.x + b.w / 2, b.y + b.h / 2];
 
 /**
