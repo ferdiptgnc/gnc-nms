@@ -1,6 +1,6 @@
 // Pure text and geometry for the capacity forecast, kept free of React and the
 // DOM so it can be tested with node --test.
-import type { Forecast } from "../api";
+import type { Forecast, Forecasts } from "../api";
 import type { Key } from "../i18n";
 import { fmtTarget } from "./reportData.ts";
 
@@ -29,12 +29,41 @@ export function forecastHeadline(f: Pick<Forecast, "kind" | "threshold" | "cross
   const threshold = fmtTarget(f.threshold);
   const full = f.kind === "pool";
   const days = daysUntil(f.crosses_at, today, timeZone);
-  if (days <= SOON_DAYS) {
-    // A stored crossing can be reached before the next run replaces it.
-    return t(full ? "fc.fullIn" : "fc.atIn", { threshold, n: Math.max(1, days) });
-  }
-  const date = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "id-ID", { timeZone, day: "numeric", month: "short" }).format(new Date(f.crosses_at));
+  // A stored crossing can be reached, or passed, before a run replaces it.
+  if (days === 0) return t(full ? "fc.fullToday" : "fc.atToday", { threshold });
+  if (days === 1) return t(full ? "fc.fullIn1" : "fc.atIn1", { threshold, n: days });
+  if (days > 0 && days <= SOON_DAYS) return t(full ? "fc.fullIn" : "fc.atIn", { threshold, n: days });
+  const date = dayMonth(f.crosses_at, timeZone, locale);
+  if (days < 0) return t(full ? "fc.fullPassed" : "fc.atPassed", { threshold, date });
   return t(full ? "fc.fullOn" : "fc.atOn", { threshold, date });
+}
+
+const tag = (locale: string) => (locale === "en" ? "en-GB" : "id-ID");
+
+/** "8 Jan", in timeZone. */
+const dayMonth = (iso: string, timeZone: string, locale: string) =>
+  new Intl.DateTimeFormat(tag(locale), { timeZone, day: "numeric", month: "short" }).format(new Date(iso));
+
+/**
+ * What to say about the run behind an answer: when it was computed, a warning
+ * once that is out of date, and the sentence that stands for a missing result.
+ * "Nothing will cross" is claimed only for an empty, computed and fresh answer.
+ */
+export function forecastState(
+  resp: Pick<Forecasts, "timezone" | "computed_at" | "stale"> & { items: unknown[] },
+  now: Date,
+  t: T,
+  locale = "id",
+): { note: string | null; warning: string | null; empty: string | null } {
+  const { computed_at: at, timezone: timeZone } = resp;
+  if (!at) return { note: null, warning: null, empty: t("fc.never") };
+  const time = new Intl.DateTimeFormat(tag(locale), { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(at));
+  const dated = `${dayMonth(at, timeZone, locale)} ${time}`;
+  return {
+    note: t("fc.computed", { time: daysUntil(at, now, timeZone) === 0 ? time : dated }),
+    warning: resp.stale ? t("fc.stale", { time: dated }) : null,
+    empty: !resp.stale && resp.items.length === 0 ? t("fc.empty") : null,
+  };
 }
 
 export function forecastRate(f: Pick<Forecast, "slope_per_day">, t: T): string {

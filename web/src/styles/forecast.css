@@ -92,6 +92,23 @@
   }
 }
 
+/* How old the result is, and the warning once it is out of date. */
+.fc-note {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: var(--t-13);
+}
+.fc-stale {
+  margin: 0 0 8px;
+  color: var(--st-warning);
+  font-weight: 600;
+}
+.fc-panel-stale {
+  margin: 0;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
 .report .fc-filter {
   width: 140px;
 }

@@ -137,8 +137,13 @@ export interface Forecast {
   points: (number | null)[];
   computed_at: string;
 }
-/** timezone is the server's: count days and format dates in it. */
-export interface Forecasts { timezone: string; items: Forecast[] }
+/**
+ * timezone is the server's: count days and format dates in it. computed_at is
+ * the oldest last successful run behind the answer, null when a customer in it
+ * was never computed; stale marks a result that is missing, old or followed by a
+ * failed run.
+ */
+export interface Forecasts { timezone: string; computed_at: string | null; stale: boolean; items: Forecast[] }
 
 // Availability reports (GET /availability). Durations are in seconds.
 export interface Day {

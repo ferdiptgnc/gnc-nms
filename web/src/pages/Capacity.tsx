@@ -10,7 +10,7 @@ import { ForecastHeadline } from "../components/ForecastHeadline";
 import { ForecastSpark } from "../components/ForecastSpark";
 import { IconRefresh } from "../components/icons";
 import { Empty, ErrorNote, errText, Loading, PageHead, Select, useToast } from "../components/ui";
-import { fmtCurrent, forecastRate, forecastTitle, isCapped, MAX_FORECASTS } from "./forecastData";
+import { fmtCurrent, forecastRate, forecastState, forecastTitle, isCapped, MAX_FORECASTS } from "./forecastData";
 import { fmtTarget } from "./reportData";
 
 const KINDS: ("" | ForecastKind)[] = ["", "pool", "port", "memory"];
@@ -19,7 +19,7 @@ const KINDS: ("" | ForecastKind)[] = ["", "pool", "port", "memory"];
 const RELOAD_AFTER_MS = 5000;
 
 export function Capacity({ tabs }: { tabs: ReactNode }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { me, isStaff, tenant: picked, tenants } = useSession();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
@@ -48,6 +48,7 @@ export function Capacity({ tabs }: { tabs: ReactNode }) {
   const list = useAsync(async () => ({ view, data: await api.get<Forecasts>(`/forecasts${qs({ tenant, kind, limit: MAX_FORECASTS })}`) }), [view]);
   // Never the previous view's rows under the new one's filters.
   const data = list.data?.view === view ? list.data.data : undefined;
+  const state = data && forecastState(data, new Date(), t, locale);
 
   const reload = useRef(list.reload);
   reload.current = list.reload;
@@ -94,11 +95,12 @@ export function Capacity({ tabs }: { tabs: ReactNode }) {
       </PageHead>
       {tabs}
       <ErrorNote error={list.error} onRetry={list.reload} />
+      {state?.note && <p className="fc-note">{state.note}</p>}
+      {state?.warning && <p className="fc-stale">{state.warning}</p>}
+      {state?.empty && <Empty>{state.empty}</Empty>}
       {!data ? (
         !list.error && <Loading />
-      ) : data.items.length === 0 ? (
-        <Empty>{t("fc.empty")}</Empty>
-      ) : (
+      ) : data.items.length === 0 ? null : (
         <div className="table-wrap">
           <table className="table fc-table">
             <thead>

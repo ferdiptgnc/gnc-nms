@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { id } from "../i18n/id.ts";
 import { en } from "../i18n/en.ts";
-import { daysUntil, fmtCurrent, forecastHeadline, forecastRate, forecastTitle, isCapped, MAX_FORECASTS, projection, sparkModel } from "./forecastData.ts";
+import { daysUntil, fmtCurrent, forecastHeadline, forecastRate, forecastState, forecastTitle, isCapped, MAX_FORECASTS, projection, sparkModel } from "./forecastData.ts";
 
 const tr = (dict) => (k, vars = {}) => (dict[k] ?? k).replace(/\{(\w+)\}/g, (m, n) => (n in vars ? String(vars[n]) : m));
 const t = tr(id);
@@ -38,8 +38,29 @@ test("days are counted on the zone's calendar, not in 24-hour steps", () => {
   assert.equal(daysUntil(midnight("2026-12-24"), late, "UTC"), 0);
 });
 
-test("a crossing that has arrived before the next run reads as one day", () => {
-  assert.equal(forecastHeadline(item("pool", "2026-12-23", 100), today, t, zone), "Penuh ±1 hari");
+test("a crossing day that is today says so", () => {
+  assert.equal(forecastHeadline(item("pool", "2026-12-23", 100), today, t, zone), "Penuh hari ini");
+  assert.equal(forecastHeadline(item("port", "2026-12-23"), today, t, zone), "80% hari ini");
+});
+
+test("a crossing day already past names the date as passed", () => {
+  assert.equal(forecastHeadline(item("pool", "2026-12-22", 100), today, t, zone), "Penuh pada 22 Des (terlewati)");
+  assert.equal(forecastHeadline(item("memory", "2026-12-08", 90), today, t, zone), "90% pada 8 Des (terlewati)");
+});
+
+test("tomorrow is ±1 day", () => {
+  assert.equal(forecastHeadline(item("pool", "2026-12-24", 100), today, t, zone), "Penuh ±1 hari");
+});
+
+test("today, passed and one day in English", () => {
+  const h = (kind, date, threshold) => forecastHeadline(item(kind, date, threshold), today, tr(en), zone, "en");
+  assert.equal(h("pool", "2026-12-23", 100), "Full today");
+  assert.equal(h("port", "2026-12-23"), "80% today");
+  assert.equal(h("pool", "2026-12-08", 100), "Full on 8 Dec (passed)");
+  assert.equal(h("port", "2026-12-08"), "80% on 8 Dec (passed)");
+  assert.equal(h("pool", "2026-12-24", 100), "Full in ±1 day");
+  assert.equal(h("port", "2026-12-24"), "80% in ±1 day");
+  assert.equal(h("pool", "2026-12-25", 100), "Full in ±2 days");
 });
 
 test("the threshold has a comma and no trailing zeros", () => {
@@ -109,4 +130,44 @@ test("a full answer from the API is reported as capped", () => {
   assert.equal(isCapped(Array.from({ length: 999 })), false);
   assert.equal(isCapped(Array.from({ length: 1000 })), true);
   assert.equal(t("fc.capped", { n: MAX_FORECASTS }), "Menampilkan 1000 item pertama.");
+});
+
+// The API's answer: computed at 08.05 in Jakarta today, unless overridden.
+const resp = (over = {}) => ({ timezone: zone, computed_at: "2026-12-23T08:05:00+07:00", stale: false, items: [{}], ...over });
+const state = (over) => forecastState(resp(over), today, t);
+
+test("fresh forecasts carry only the time they were computed", () => {
+  assert.deepEqual(state(), { note: "dihitung 08.05", warning: null, empty: null });
+});
+
+test("an empty fresh answer is the all-clear", () => {
+  assert.deepEqual(state({ items: [] }), {
+    note: "dihitung 08.05", warning: null, empty: "Tidak ada yang diperkirakan melewati ambang dalam 90 hari.",
+  });
+});
+
+test("another day in the response's zone adds the date", () => {
+  // 23.50 on the 22nd in Jakarta, although UTC calls it the 22nd at 16.50.
+  assert.equal(state({ computed_at: "2026-12-22T16:50:00Z" }).note, "dihitung 22 Des 23.50");
+  // 00.10 on the 23rd in Jakarta is still the 22nd in UTC.
+  assert.equal(state({ computed_at: "2026-12-22T17:10:00Z" }).note, "dihitung 00.10");
+});
+
+test("stale forecasts warn with the date and keep quiet about the all-clear", () => {
+  const warning = "Prediksi belum diperbarui sejak 23 Des 08.05.";
+  assert.deepEqual(state({ stale: true }), { note: "dihitung 08.05", warning, empty: null });
+  assert.deepEqual(state({ stale: true, items: [] }), { note: "dihitung 08.05", warning, empty: null });
+});
+
+test("never computed is said instead of the all-clear, with or without rows", () => {
+  const never = { note: null, warning: null, empty: "Prediksi belum dihitung." };
+  assert.deepEqual(state({ computed_at: null, stale: true }), never);
+  assert.deepEqual(state({ computed_at: null, stale: true, items: [] }), never);
+});
+
+test("the run state is English in the English dictionary", () => {
+  const at = (over) => forecastState(resp(over), today, tr(en), "en");
+  assert.equal(at({ stale: true }).warning, "Forecasts not updated since 23 Dec 08:05.");
+  assert.equal(at().note, "computed 08:05");
+  assert.equal(at({ computed_at: null }).empty, "Forecasts have not been computed yet.");
 });

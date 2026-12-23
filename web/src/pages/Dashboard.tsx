@@ -18,7 +18,7 @@ import { mapModes, type MapMode } from "../components/map/mapModel";
 import { NetworkMap, type MapSelection } from "../components/map/NetworkMap";
 import { Empty, ErrorNote, Loading, PageHead, Panel, Segmented, StatusStrip } from "../components/ui";
 import { availabilityRows, needsAction, stripItems } from "./dashboardData";
-import { forecastRate, forecastTitle } from "./forecastData";
+import { forecastRate, forecastState, forecastTitle } from "./forecastData";
 import { fmtTarget, monthName } from "./reportData";
 
 /** Alerts shown in "Perlu tindakan"; the rest are behind "Semua alert". */
@@ -221,20 +221,21 @@ function AvailabilityPanel({ polls }: { polls: number }) {
 
 /** The soonest capacity forecasts; its own request, repeated like AvailabilityPanel's. */
 function ForecastPanel({ polls }: { polls: number }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { tenant, scope } = useSession();
   const view = `${tenant}`;
   const list = useAsync(async () => ({ view, data: await api.get<Forecasts>(`/forecasts${qs({ ...scope, limit: FORECASTS_SHOWN })}`) }), [view, polls]);
   // Never the previous customer's forecasts under the new one's name.
   const data = list.data?.view === view ? list.data.data : undefined;
+  const state = data && forecastState(data, new Date(), t, locale);
   return (
-    <Panel title={t("fc.panel")} sub={t("fc.sub")} actions={<Link to="/reports?tab=capacity">{t("fc.report")}</Link>} flush>
+    <Panel title={t("fc.panel")} sub={state?.note ? `${t("fc.sub")} · ${state.note}` : t("fc.sub")} actions={<Link to="/reports?tab=capacity">{t("fc.report")}</Link>} flush>
       <ErrorNote error={list.error} onRetry={list.reload} />
+      {state?.warning && <p className="fc-stale fc-panel-stale">{state.warning}</p>}
+      {state?.empty && <p className="act-none">{state.empty}</p>}
       {!data ? (
         !list.error && <Loading />
-      ) : data.items.length === 0 ? (
-        <p className="act-none">{t("fc.empty")}</p>
-      ) : (
+      ) : data.items.length === 0 ? null : (
         <ul className="fc-list">
           {data.items.map((f) => (
             <li key={f.id} className="fc-row">
