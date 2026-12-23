@@ -90,3 +90,49 @@ func TestRenewedSessionRenewsCookie(t *testing.T) {
 		t.Fatalf("no cookie expected without renewal: %+v", cs)
 	}
 }
+
+// Most requests fall within the hour after a renewal; they must not write.
+func TestSessionLookupWritesOnlyWhenRenewing(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	u := mkUser(t, f.st, "tv@gnc.id", auth.RolePlatformAdmin, nil)
+	tok, err := f.sessions.Create(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A statement trigger fires even for an UPDATE that matches no row.
+	for _, q := range []string{
+		"CREATE TABLE session_writes(n int)",
+		`CREATE FUNCTION count_session_write() RETURNS trigger LANGUAGE plpgsql AS
+			$$ BEGIN INSERT INTO session_writes VALUES (1); RETURN NULL; END $$`,
+		"CREATE TRIGGER count_writes AFTER UPDATE ON sessions FOR EACH STATEMENT EXECUTE FUNCTION count_session_write()",
+	} {
+		if _, err := f.st.Pool().Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writes := func() (n int) {
+		t.Helper()
+		if err := f.st.Pool().QueryRow(ctx, "SELECT count(*) FROM session_writes").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	lookup := func() {
+		t.Helper()
+		if _, err := f.sessions.Lookup(ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lookup()
+	lookup()
+	if n := writes(); n != 0 {
+		t.Fatalf("%d writes within the hour, want none", n)
+	}
+	f.setExpiry(t, 24*time.Hour) // one write of the test's own
+	lookup()
+	lookup()
+	if n := writes(); n != 2 {
+		t.Fatalf("%d writes, want the test's own and one renewal", n)
+	}
+}

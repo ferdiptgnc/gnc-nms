@@ -96,13 +96,24 @@ func TestHeldBehindRecursive(t *testing.T) {
 	db := mk(b.ID, "10.0.0.3", "unreachable", &da.ID)
 	up := mk(a.ID, "10.0.0.4", "up", &root.ID)
 	other := mk(a.ID, "10.0.0.5", "down", nil)
+	// a disabled device is not monitored, so nothing holds its alert; the
+	// devices behind it are still behind the root
+	off := mk(a.ID, "10.0.0.6", "unreachable", &other.ID)
+	behind := mk(a.ID, "10.0.0.7", "unreachable", &off.ID)
+	off.Disabled = true
+	if _, err := s.Devices.Update(ctx, store.Scope{All: true}, off, store.WriteOpts{CrossTenantParent: true}); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := s.Devices.HeldBehind(ctx, []int64{root.ID, other.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []store.HeldDevice{{ID: da.ID, Hostname: da.Hostname, TenantID: a.ID}, {ID: db.ID, Hostname: db.Hostname, TenantID: b.ID}}
-	if !slices.Equal(got[root.ID], want) || len(got[other.ID]) != 0 || len(got[up.ID]) != 0 {
+	if !slices.Equal(got[root.ID], want) || len(got[up.ID]) != 0 {
 		t.Fatalf("held = %+v, want only root → %+v", got, want)
+	}
+	if h := got[other.ID]; len(h) != 1 || h[0].ID != behind.ID {
+		t.Fatalf("held behind a disabled device = %+v, want only %d", h, behind.ID)
 	}
 }

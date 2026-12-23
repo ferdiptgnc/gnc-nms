@@ -300,7 +300,7 @@ func (r *Devices) HeldBehind(ctx context.Context, rootIDs []int64) (map[int64][]
 			SELECT parent_id, id FROM devices WHERE parent_id = ANY($1)
 			UNION SELECT down.root, d.id FROM devices d JOIN down ON d.parent_id = down.id)
 		SELECT down.root, d.id, d.hostname, d.tenant_id FROM down JOIN devices d ON d.id = down.id
-		WHERE d.status = 'unreachable' AND d.id <> down.root
+		WHERE d.status = 'unreachable' AND NOT d.disabled AND d.id <> down.root
 		ORDER BY down.root, d.hostname, d.id`, rootIDs)
 	if err != nil {
 		return nil, err

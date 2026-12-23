@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -61,14 +62,24 @@ func (s *Sessions) Lookup(ctx context.Context, tok string) (store.User, error) {
 func (s *Sessions) lookup(ctx context.Context, tok string) (store.User, bool, error) {
 	h := hashToken(tok)
 	var id int64
-	err := s.pool.QueryRow(ctx, "SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at > now()", h).Scan(&id)
+	var due bool
+	err := s.pool.QueryRow(ctx, `SELECT user_id, expires_at < now() + make_interval(secs => $2) - interval '1 hour'
+		FROM sessions WHERE token_hash=$1 AND expires_at > now()`, h, SessionTTL.Seconds()).Scan(&id, &due)
 	if err != nil {
 		return store.User{}, false, ErrNoSession
 	}
-	// A failed renewal must not end a session that is still valid.
+	if !due {
+		return store.User{ID: id}, false, nil
+	}
+	// The condition is repeated so that of two requests only one renews.
 	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET expires_at = now() + make_interval(secs => $2)
 		WHERE token_hash=$1 AND expires_at < now() + make_interval(secs => $2) - interval '1 hour'`, h, SessionTTL.Seconds())
-	return store.User{ID: id}, err == nil && tag.RowsAffected() > 0, nil
+	// A failed renewal must not end a session that is still valid.
+	if err != nil {
+		slog.Warn("auth: renew session", "user", id, "err", err)
+		return store.User{ID: id}, false, nil
+	}
+	return store.User{ID: id}, tag.RowsAffected() > 0, nil
 }
 
 // Delete ends a session.
