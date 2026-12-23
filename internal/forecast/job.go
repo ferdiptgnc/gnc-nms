@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,9 @@ const (
 	portLimit  = 80              // % of speed, without an if_util_high rule
 	memLimit   = 90              // %, without a mem_high rule
 	poolLimit  = 100             // %: the pool is full
+	fresh      = 4               // the newest slots, one of which needs data
+	portMax    = 105             // % of speed; above it a port value is a glitch
+	errBytes   = 500             // of a run's error text that is stored
 	poolExpr   = `max_over_time(gnc_dhcp_pool_used_percent{%s}[%s])`
 	portInExpr = `max_over_time((rate(gnc_if_in_octets_total{%s}[5m])*8)[%s:5m])`
 	// portOutExpr is the other direction; the busier one counts, day by day.
@@ -115,9 +119,24 @@ func (j *Job) RunOnce(ctx context.Context, now time.Time) error {
 		if err != nil {
 			j.log.Warn("forecast: tenant keeps its previous rows", "tenant", t.ID, "err", err)
 			errs = append(errs, fmt.Errorf("tenant %d (%s): %w", t.ID, t.Name, err))
+			// A shutdown is not a failed run.
+			if ctx.Err() == nil {
+				j.markFailed(ctx, t.ID, err)
+			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// markFailed records a tenant's failed run, so that its old rows are shown as
+// stale. It is best effort.
+func (j *Job) markFailed(ctx context.Context, tenantID int64, cause error) {
+	msg := cause.Error()
+	// Cutting may split a character, which PostgreSQL would refuse.
+	msg = strings.ToValidUTF8(msg[:min(len(msg), errBytes)], "")
+	if err := j.st.Forecasts.MarkFailed(ctx, tenantID, msg); err != nil {
+		j.log.Warn("forecast: record failed run", "tenant", tenantID, "err", err)
+	}
 }
 
 // window is the 30 days of one run.
@@ -245,9 +264,14 @@ func (j *Job) tenant(ctx context.Context, w window, tenantID int64, devices map[
 	var items []store.Forecast
 	add := func(d store.Device, kind, subject string, ys []float64, threshold float64) {
 		// ys always has all 30 slots: Crossing takes the last one for today.
+		// Data that stopped (a deleted pool, an unreachable device) is not
+		// extrapolated.
+		if !slices.ContainsFunc(ys[slots-fresh:], func(y float64) bool { return !math.IsNaN(y) }) {
+			return
+		}
 		dropLowToday(ys)
 		f, ok := LinearFit(ys)
-		if !ok {
+		if !ok || !StillRising(ys, f) {
 			return
 		}
 		at, ok := Crossing(f, threshold, w.now)
@@ -309,6 +333,9 @@ func (j *Job) tenant(ctx context.Context, w window, tenantID int64, devices map[
 		// measured against the new link.
 		for i := range ys {
 			ys[i] = ys[i] / float64(p.SpeedBps) * 100
+			if ys[i] > portMax {
+				ys[i] = math.NaN()
+			}
 		}
 		th, ok := alerting.PortThreshold(rules, d, p.IfIndex)
 		if !ok {

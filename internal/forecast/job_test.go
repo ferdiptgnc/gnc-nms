@@ -531,3 +531,120 @@ func TestJobLowTodayKeepsPoolAndMemory(t *testing.T) {
 		}
 	}
 }
+
+// step is 30 days at low, then at high from index at.
+func step(at int, low, high float64) []float64 {
+	ys := line(30, low, 0)
+	for i := at; i < 30; i++ {
+		ys[i] = high
+	}
+	return ys
+}
+
+// A series that jumped once and then stayed flat is not a trend.
+func TestJobSkipsStepChanges(t *testing.T) {
+	for _, c := range []struct {
+		name, kind string
+		ys         []float64
+	}{
+		{"pool flat for half the window", "pool", step(15, 10, 70)},
+		{"link idle then in use", "port", step(20, 0, 50)},
+		{"failover plateau of 7 days", "port", step(23, 10, 60)},
+		{"memory after an upgrade", "memory", step(15, 40, 70)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			d := e.device(e.a.ID, "10.0.0.1", false)
+			switch c.kind {
+			case "pool":
+				e.vm.add(e.a.ID, "gnc_dhcp_pool_used_percent", c.ys, "device", id(d), "pool", "tamu")
+			case "memory":
+				e.vm.add(e.a.ID, "gnc_mem_used_percent", c.ys, "device", id(d))
+			case "port":
+				e.ports(d, up(1, 100e6))
+				bps := make([]float64, len(c.ys))
+				for i, y := range c.ys {
+					bps[i] = y * 1e6
+				}
+				e.portSeries(d, 1, bps, bps)
+			}
+			e.run()
+			if got := e.list(); len(got) != 0 {
+				t.Fatalf("items %+v", got)
+			}
+		})
+	}
+}
+
+// Data that stopped more than 3 days ago is not extrapolated.
+func TestJobNeedsRecentData(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		last int // newest slot with data
+		want int
+	}{
+		{"last point 4 days ago", 25, 0},
+		{"last point 3 days ago", 26, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			d := e.device(e.a.ID, "10.0.0.1", false)
+			ys := rising(1)
+			for i := c.last + 1; i < 30; i++ {
+				ys[i] = math.NaN()
+			}
+			e.vm.add(e.a.ID, "gnc_dhcp_pool_used_percent", ys, "device", id(d), "pool", "tamu")
+			e.run()
+			if got := e.list(); len(got) != c.want {
+				t.Fatalf("items %+v, want %d", got, c.want)
+			}
+		})
+	}
+}
+
+// A counter glitch far above the port speed is a gap, not a peak.
+func TestJobPortImpossibleValueIsAGap(t *testing.T) {
+	e := newEnv(t)
+	d := e.device(e.a.ID, "10.0.0.1", false)
+	e.ports(d, up(1, 100e6))
+	in := rising(1e6)
+	in[5] = 400e6
+	e.portSeries(d, 1, in, rising(0.5e6))
+	e.run()
+	got := e.list()
+	if len(got) != 1 || !math.IsNaN(got[0].Points[5]) {
+		t.Fatalf("items %+v", got)
+	}
+}
+
+func TestJobRecordsRunStatus(t *testing.T) {
+	e := newEnv(t)
+	status := func(tenant int64) store.RunStatus {
+		t.Helper()
+		st, err := e.st.Forecasts.RunStatus(context.Background(), store.Scope{TenantIDs: []int64{tenant}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	e.device(e.a.ID, "10.0.0.1", false)
+	e.vm.fail = map[int64]error{e.a.ID: errors.New(strings.Repeat("é", 2000))}
+	if err := e.job.RunOnce(context.Background(), e.now); err == nil {
+		t.Fatal("run did not fail")
+	}
+	if st := status(e.a.ID); st.OKAt != nil || !st.Failed {
+		t.Fatalf("failing tenant %+v", st)
+	}
+	if st := status(e.b.ID); st.OKAt == nil || st.Failed {
+		t.Fatalf("other tenant %+v", st)
+	}
+	var n int
+	if err := e.st.Pool().QueryRow(context.Background(), "SELECT octet_length(error) FROM forecast_runs WHERE tenant_id=$1", e.a.ID).Scan(&n); err != nil || n > 500 || n < 400 {
+		t.Fatalf("stored error of %d bytes: %v", n, err)
+	}
+	e.vm.fail = nil
+	e.run()
+	if st := status(e.a.ID); st.OKAt == nil || st.Failed {
+		t.Fatalf("recovered tenant %+v", st)
+	}
+}

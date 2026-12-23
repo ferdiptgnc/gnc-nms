@@ -190,3 +190,35 @@ func TestLinearFitSkipsInfinities(t *testing.T) {
 		}
 	}
 }
+
+func TestStillRising(t *testing.T) {
+	gapsAt := func(ys []float64, idx ...int) []float64 {
+		for _, i := range idx {
+			ys[i] = math.NaN()
+		}
+		return ys
+	}
+	// paused rises for 20 days and then holds, with the given slope after.
+	paused := func(after float64) []float64 {
+		ys := line(30, 0, 1)
+		for i := 20; i < 30; i++ {
+			ys[i] = 20 + after*float64(i-20)
+		}
+		return ys
+	}
+	for _, c := range []struct {
+		name string
+		ys   []float64
+		want bool
+	}{
+		{"straight line", line(30, 40, 1), true},
+		{"flat for the last 10 days", paused(0), false},
+		{"still climbing at half the rate", paused(0.5), true},
+		{"5 valid days of the last 10", gapsAt(line(30, 40, 1), 20, 21, 22, 23, 24), true},
+		{"4 valid days of the last 10", gapsAt(line(30, 40, 1), 20, 21, 22, 23, 24, 25), false},
+	} {
+		if got := StillRising(c.ys, mustFit(t, c.ys)); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

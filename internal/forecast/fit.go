@@ -10,6 +10,11 @@ const (
 	minPoints = 7   // fewer valid points give no fit
 	minR2     = 0.3 // below this the trend is too noisy to extrapolate
 	maxDays   = 90  // forecast horizon
+
+	recentSlots = 10   // StillRising looks at this many trailing days
+	weekSlots   = 7    // and at this many, for a plateau shorter than that
+	recentMin   = 5    // fewer valid points there say nothing
+	recentShare = 0.25 // of the full-window slope the recent one must reach
 )
 
 // Fit is a least-squares line through a series with one value per day.
@@ -31,7 +36,26 @@ func gap(y float64) bool { return math.IsNaN(y) || math.IsInf(y, 0) }
 //
 // A constant series has no variance to explain; its R2 is defined as 0, so a
 // flat line never qualifies for a forecast.
-func LinearFit(ys []float64) (Fit, bool) {
+func LinearFit(ys []float64) (Fit, bool) { return linearFit(ys, minPoints) }
+
+// StillRising reports whether the series still climbs at its end, so that one
+// which jumped once and then stayed flat is not extrapolated: the slope of the
+// last 10 days, and that of the last 7, must reach a quarter of f's slope. It
+// is false with fewer than 5 valid values in the last 10 days; the 7-day check
+// is skipped with fewer than 5 in the last 7.
+func StillRising(ys []float64, f Fit) bool {
+	climbs := func(r Fit) bool { return r.Slope >= recentShare*f.Slope }
+	tail := func(n int) []float64 { return ys[max(0, len(ys)-n):] }
+	ten, ok := linearFit(tail(recentSlots), recentMin)
+	if !ok || !climbs(ten) {
+		return false
+	}
+	week, ok := linearFit(tail(weekSlots), recentMin)
+	return !ok || climbs(week)
+}
+
+// linearFit is LinearFit with its minimum number of valid values.
+func linearFit(ys []float64, atLeast int) (Fit, bool) {
 	f := Fit{Len: len(ys)}
 	var sumX, sumY float64
 	lo, hi := math.Inf(1), math.Inf(-1)
@@ -45,7 +69,7 @@ func LinearFit(ys []float64) (Fit, bool) {
 		sumY += y
 		lo, hi = min(lo, y), max(hi, y)
 	}
-	if f.Points < minPoints {
+	if f.Points < atLeast {
 		return Fit{}, false
 	}
 	if lo == hi {
