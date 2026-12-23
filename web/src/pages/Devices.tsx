@@ -9,6 +9,7 @@ import { canEditTenant, useSession } from "../session";
 import { useI18n } from "../i18n";
 import { fmtAgo, fmtDuration, fmtNum } from "../format";
 import { DeviceForm, fromDevice } from "../components/DeviceForm";
+import { systemName, vendorName } from "../components/deviceNames";
 import { IconDotsVertical, IconPencil, IconPlus, IconRadar2, IconRefresh, IconRouter, IconSearch, IconTrash } from "../components/icons";
 import { ConfirmDelete, Empty, ErrorNote, Loading, Menu, Modal, PageHead, Segmented, Select, Sparkline, StatusBadge, errText, useToast, type MenuItem } from "../components/ui";
 
@@ -139,7 +140,7 @@ export function Devices() {
                 aria-label={t("dev.vendorFilter")}
                 value={vendorOn}
                 onChange={setVendor}
-                options={[{ value: "", label: t("dev.allVendors") }, ...vendors.map((x) => ({ value: x, label: x }))]}
+                options={[{ value: "", label: t("dev.allVendors") }, ...vendors.map((x) => ({ value: x, label: vendorName(x) }))]}
               />
               <Select
                 aria-label={t("dev.locationFilter")}
@@ -237,7 +238,7 @@ function Row({ d, points, onChanged, onDialog }: { d: Device; points?: [number, 
   const navigate = useNavigate();
   const reachable = d.status !== "down" && d.status !== "unreachable";
   const rtt = reachable && d.icmp_rtt_ms > 0 ? `${fmtNum(d.icmp_rtt_ms)} ms` : "—";
-  const system = [d.os, d.version].filter(Boolean).join(" ");
+  const system = systemName(d.os, d.version);
 
   const poll = async () => {
     toast(t("det.polling"));
@@ -275,7 +276,7 @@ function Row({ d, points, onChanged, onDialog }: { d: Device; points?: [number, 
         {d.location && <span className="sub">{d.location}</span>}
       </td>
       <td>
-        {[d.vendor, d.model].filter(Boolean).join(" ") || "—"}
+        {[vendorName(d.vendor), d.model].filter(Boolean).join(" ") || "—"}
         {system && <span className="sub">{system}</span>}
       </td>
       <td className="r num">{reachable && d.uptime_s ? fmtDuration(d.uptime_s, t) : "—"}</td>

@@ -93,14 +93,15 @@
 }
 .add-cols {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 20vw, 380px);
   gap: 24px;
   align-items: start;
 }
 .add-cols > .pnl + .pnl {
   margin-top: 0;
 }
-@media (max-width: 1199px) {
+/* Narrower, the side panel would squeeze the form into one column. */
+@media (max-width: 1439px) {
   .add-cols {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -129,7 +130,7 @@
 .dsec .form-grid {
   align-content: start;
 }
-@container (max-width: 759px) {
+@container (max-width: 719px) {
   .dsec {
     grid-template-columns: minmax(0, 1fr);
     padding: 20px;

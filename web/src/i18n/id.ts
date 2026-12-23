@@ -607,6 +607,7 @@ export const id = {
   "add.locationPlaceholder": "Misalnya POP Bekasi",
   "add.parentOutside": "Induk dipasang oleh tim GNC di luar cakupan Anda",
   "add.tagsHelp": "Tekan Enter atau koma setelah tiap tag, misalnya core, pop-bekasi.",
+  "add.listFailed": "Daftar tidak bisa dimuat",
   "add.removeTag": "Hapus tag {tag}",
   "add.reason.tenant": "Pilih pelanggan dulu untuk menyimpan.",
   "add.reason.ip": "Isi alamat IP dulu untuk menyimpan.",

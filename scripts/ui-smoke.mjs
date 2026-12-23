@@ -103,6 +103,12 @@ try {
   for (const row of await page.locator(".dtable tbody tr").allInnerTexts()) {
     if (!/^\s*(Up|Down|Peringatan|Flapping|Tak terjangkau|Belum dipoll)\b/.test(row)) throw new Error(`a device row has no status word: ${row}`);
   }
+  // Vendors and systems are written by name, not by the drivers' ids.
+  const names = await page.locator(".dtable tbody").innerText();
+  for (const text of ["MikroTik", "Fortinet", "IOS XE", "Instant 8", "FortiOS 7"]) {
+    if (!names.includes(text)) throw new Error(`the device table never says ${text}`);
+  }
+  if (/aruba-instant|iosxe|rgos RGOS|,build/.test(names)) throw new Error("the device table shows a raw system id");
   await page.waitForTimeout(800);
   await shot("03-devices");
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {
@@ -123,6 +129,16 @@ try {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, `add-device-${width}x${height}.png`), fullPage: true });
+  }
+  // From 1280px up every section keeps its explanation beside a two-column grid.
+  for (const width of [1280, 1366, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 768 });
+    await page.waitForTimeout(300);
+    const intro = await page.locator(".dsec-intro").first().boundingBox();
+    const ip = await page.getByLabel("Alamat IP").boundingBox();
+    const name = await page.getByLabel("Nama", { exact: true }).boundingBox();
+    if (intro.x + intro.width > ip.x) throw new Error(`at ${width}px the explanation sits above the fields`);
+    if (Math.abs(ip.y - name.y) > 2) throw new Error(`at ${width}px the fields are in one column`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   // The customer is picked with the keyboard; the reason then asks for the IP.

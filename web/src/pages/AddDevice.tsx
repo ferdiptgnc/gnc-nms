@@ -161,7 +161,9 @@ function Discovery() {
           </Field>
           <fieldset className="field-wide checks">
             <legend>{t("add.creds")}</legend>
-            {(creds.data ?? []).length === 0 ? (
+            {creds.error ? (
+              <ErrorNote error={creds.error} onRetry={creds.reload} />
+            ) : (creds.data ?? []).length === 0 ? (
               <p className="muted">
                 {t("add.needCredential")} <Link to="/credentials">{t("cr.add")}</Link>
               </p>

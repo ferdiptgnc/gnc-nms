@@ -607,6 +607,7 @@ export const en = {
   "add.locationPlaceholder": "For example POP Bekasi",
   "add.parentOutside": "The parent was set by the GNC team, outside your scope",
   "add.tagsHelp": "Press Enter or comma after each tag, for example core, pop-bekasi.",
+  "add.listFailed": "The list could not be loaded",
   "add.removeTag": "Remove tag {tag}",
   "add.reason.tenant": "Choose a customer first to save.",
   "add.reason.ip": "Enter the IP address first to save.",

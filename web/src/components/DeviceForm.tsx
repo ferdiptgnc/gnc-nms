@@ -128,6 +128,8 @@ export function DeviceForm({
   const set = <K extends keyof DeviceFormValue>(k: K, x: DeviceFormValue[K]) => setV((o) => ({ ...o, [k]: x }));
   const pinLine = pinState(apiCreds.data, v.api_credential_id, pin ?? "");
   const reason = saveBlockReason(v, t);
+  // What a list shows for a value it does not hold: still coming, or failed.
+  const waiting = (list: { loading: boolean; error: unknown }) => (list.loading ? t("common.loading") : list.error ? t("add.listFailed") : undefined);
 
   // A parent from the URL that cannot be picked must not be saved unseen.
   useEffect(() => {
@@ -192,13 +194,17 @@ export function DeviceForm({
       <FormSection title={t("add.access")} help={t("add.accessHelp")}>
         <Field label={t("add.credential")}>
           {(id) => (
-            <Select
-              id={id}
-              value={v.snmp_credential_id}
-              placeholder={t("common.loading")}
-              options={[{ value: null, label: t("add.pingOnly"), icon: key }, ...(creds.data ?? []).map((c) => ({ value: c.id as number | null, label: `${c.name} (v${c.version})`, icon: key }))]}
-              onChange={(x) => set("snmp_credential_id", x)}
-            />
+            <>
+              <Select
+                id={id}
+                value={v.snmp_credential_id}
+                placeholder={waiting(creds)}
+                // After a failed load, what is left is another customer's list.
+                options={[{ value: null, label: t("add.pingOnly"), icon: key }, ...(creds.error ? [] : (creds.data ?? [])).map((c) => ({ value: c.id as number | null, label: `${c.name} (v${c.version})`, icon: key }))]}
+                onChange={(x) => set("snmp_credential_id", x)}
+              />
+              <ErrorNote error={creds.error} onRetry={creds.reload} />
+            </>
           )}
         </Field>
         <Field label={t("add.port")}>
@@ -206,13 +212,16 @@ export function DeviceForm({
         </Field>
         <Field label={t("add.apiCredential")} help={t("add.apiCredentialHelp")} wide>
           {(id) => (
-            <Select
-              id={id}
-              value={v.api_credential_id}
-              placeholder={t("common.loading")}
-              options={[{ value: null, label: t("add.noApi") }, ...(apiCreds.data ?? []).map((c) => ({ value: c.id as number | null, label: c.name }))]}
-              onChange={(x) => set("api_credential_id", x)}
-            />
+            <>
+              <Select
+                id={id}
+                value={v.api_credential_id}
+                placeholder={waiting(apiCreds)}
+                options={[{ value: null, label: t("add.noApi") }, ...(apiCreds.error ? [] : (apiCreds.data ?? [])).map((c) => ({ value: c.id as number | null, label: c.name }))]}
+                onChange={(x) => set("api_credential_id", x)}
+              />
+              <ErrorNote error={apiCreds.error} onRetry={apiCreds.reload} />
+            </>
           )}
         </Field>
         {editing !== undefined && initial.api_credential_id !== null && (
@@ -239,14 +248,17 @@ export function DeviceForm({
             parentHidden ? (
               <Select id={id} value={null} disabled options={[]} placeholder={t("map.external")} onChange={() => {}} />
             ) : (
-              <Select
-                id={id}
-                value={v.parent_id}
-                searchable={parents.length > 8}
-                placeholder={t("common.loading")}
-                options={[{ value: null, label: t("add.noParent") }, ...parents]}
-                onChange={(x) => set("parent_id", x)}
-              />
+              <>
+                <Select
+                  id={id}
+                  value={v.parent_id}
+                  searchable={parents.length > 8}
+                  placeholder={waiting(devices)}
+                  options={[{ value: null, label: t("add.noParent") }, ...(devices.error ? [] : parents)]}
+                  onChange={(x) => set("parent_id", x)}
+                />
+                <ErrorNote error={devices.error} onRetry={devices.reload} />
+              </>
             )
           }
         </Field>

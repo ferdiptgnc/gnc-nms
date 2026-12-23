@@ -14,6 +14,7 @@ import { WalkPanel } from "../components/WalkPanel";
 import { metricItems } from "../components/pollerData";
 import { eventLed, plainTitle } from "./dashboardData";
 import { DeviceForm, fromDevice } from "../components/DeviceForm";
+import { systemName, vendorName } from "../components/deviceNames";
 import { ConfirmDelete, Empty, ErrorNote, Led, Loading, Modal, StatusBadge, Tabs, errText, reasonText, useToast } from "../components/ui";
 
 type Tab = "graphs" | "tables" | "ports" | "sensors" | "clients" | "events";
@@ -78,9 +79,9 @@ export function DeviceDetail() {
   };
 
   const facts: [Key, string, string?][] = [
-    ["det.vendor", d.vendor],
+    ["det.vendor", vendorName(d.vendor)],
     ["det.model", d.model],
-    ["det.os", [d.os, d.version].filter(Boolean).join(" ")],
+    ["det.os", systemName(d.os, d.version)],
     ["det.serial", d.serial, "mono"],
     ["det.uptime", d.uptime_s ? fmtDuration(d.uptime_s, t) : "", "num"],
     ["det.rtt", d.icmp_rtt_ms ? `${fmtNum(d.icmp_rtt_ms)} ms` : "", "num"],
