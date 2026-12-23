@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gncnms/internal/store"
+	"gncnms/internal/testutil"
 )
 
 // fakePeriods keeps the open status per device and counts the writes.
@@ -80,7 +81,7 @@ var (
 func testRecorder(interval time.Duration) (*Recorder, *fakePeriods, *fakeMonitor, fakeDevices) {
 	p := &fakePeriods{open: map[int64]string{}, purged: make(chan time.Time, 1)}
 	m, d := &fakeMonitor{}, fakeDevices{}
-	r := NewRecorder(&store.Store{}, interval, slog.New(slog.DiscardHandler))
+	r := NewRecorder(&store.Store{}, interval, wib, slog.New(slog.DiscardHandler))
 	r.periods, r.monitor, r.devices = p, m, d
 	return r, p, m, d
 }
@@ -201,15 +202,75 @@ func TestStartBackfillsEmptyTableThenPurges(t *testing.T) {
 		r, p, _, _ := testRecorder(time.Minute)
 		p.empty = empty
 		ctx, cancel := context.WithCancel(context.Background())
-		before := time.Now().AddDate(0, -24, 0)
+		before := purgeCutoff(time.Now(), wib)
 		r.Start(ctx)
 		// Backfill is done by the time Start returns.
 		if want := map[bool]int{true: 1}[empty]; p.backfill != want {
 			t.Fatalf("empty=%v: backfill = %d, want %d", empty, p.backfill, want)
 		}
-		if cut := <-p.purged; cut.Before(before) || cut.After(time.Now().AddDate(0, -24, 0)) {
-			t.Fatalf("purge cutoff = %v, want 24 months ago", cut)
+		if cut := <-p.purged; cut.Before(before) || cut.After(purgeCutoff(time.Now(), wib)) {
+			t.Fatalf("purge cutoff = %v, want %v", cut, before)
 		}
 		cancel()
+	}
+}
+
+// The API serves the current month and 24 before it, so none of those is purged
+// even in part.
+func TestPurgeCutoffIsStartOfOldestMonth(t *testing.T) {
+	for now, want := range map[string]string{
+		"2026-12-23 19:00": "2024-12-01 00:00",
+		"2026-01-01 00:00": "2024-01-01 00:00",
+		"2026-03-31 23:59": "2024-03-01 00:00",
+	} {
+		// The month is the local one, whatever zone the clock reports.
+		if got := purgeCutoff(at(now), wib); !got.Equal(at(want)) {
+			t.Errorf("purgeCutoff(%s) = %v, want %s", now, got, want)
+		}
+	}
+}
+
+// signalPurge reports when a real store has purged.
+type signalPurge struct {
+	periodStore
+	done chan struct{}
+}
+
+func (s signalPurge) Purge(ctx context.Context, before time.Time) (int64, error) {
+	n, err := s.periodStore.Purge(ctx, before)
+	s.done <- struct{}{}
+	return n, err
+}
+
+func TestPurgeKeepsOldestReportedMonth(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st := store.New(testutil.NewDB(t), nil)
+	tenant, err := st.Tenants.Create(ctx, store.Tenant{Name: "A", Slug: "a", SLATarget: 99.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := st.Devices.Create(ctx, store.Scope{All: true}, store.Device{TenantID: tenant.ID, Hostname: "core", IP: "10.0.0.1"}, store.WriteOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, m, _ := time.Now().In(wib).Date()
+	oldest := time.Date(y, m-24, 1, 0, 0, 0, 0, wib)
+	if err := st.Periods.Transition(ctx, tenant.ID, d.ID, d.Hostname, "down", "", oldest.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Periods.Close(ctx, d.ID, oldest.AddDate(0, 0, 1).Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+
+	r := NewRecorder(st, time.Minute, wib, slog.New(slog.DiscardHandler))
+	purged := signalPurge{st.Periods, make(chan struct{}, 1)}
+	r.periods = purged
+	r.Start(ctx)
+	<-purged.done
+
+	got, err := st.Periods.Range(ctx, []int64{tenant.ID}, oldest, oldest.AddDate(0, 1, 0))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("periods of the oldest month = %+v %v, want the one ending on day 2", got, err)
 	}
 }

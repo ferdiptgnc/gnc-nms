@@ -85,7 +85,7 @@ func (r *Periods) Range(ctx context.Context, tenantIDs []int64, from, to time.Ti
 	return many[Period](r.pool.Query(ctx, `SELECT p.id, p.tenant_id, p.device_id, COALESCE(d.hostname, p.hostname) AS hostname,
 			p.status, p.reason, p.started_at, p.ended_at
 		FROM device_status_periods p LEFT JOIN devices d ON d.id = p.device_id
-		WHERE p.tenant_id = ANY($1) AND p.started_at < $3 AND (p.ended_at IS NULL OR p.ended_at > $2)
+		WHERE p.tenant_id = ANY($1) AND COALESCE(p.ended_at, 'infinity') > $2 AND p.started_at < $3
 		ORDER BY p.tenant_id, p.device_id, p.started_at, p.id`, tenantIDs, from, to))
 }
 

@@ -16,7 +16,7 @@ import (
 func recorderEnv(t *testing.T) (*env, store.Device) {
 	t.Helper()
 	e := newEnv(t)
-	rec := availability.NewRecorder(e.st, time.Minute, nil)
+	rec := availability.NewRecorder(e.st, time.Minute, time.UTC, nil)
 	e.s.DeviceRemoved = func(ctx context.Context, id int64) { rec.Removed(ctx, id, time.Now()) }
 	d := e.device(e.tA.ID, "10.1.0.1")
 	rec.Observe(context.Background(), d, "down", "timeout", time.Now().Add(-time.Hour))

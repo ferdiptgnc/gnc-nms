@@ -145,7 +145,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 
 	sched := poller.NewScheduler(poller.Deps{Store: st, Writer: vm, Dial: snmpx.Dial, Ping: poller.NewICMP(), Log: log},
 		cfg.PollInterval, cfg.PollWorkers)
-	recorder := availability.NewRecorder(st, cfg.PollInterval, log)
+	recorder := availability.NewRecorder(st, cfg.PollInterval, cfg.Timezone, log)
 	sched.OnCycle = func(at time.Time) { recorder.Beat(ctx, at) }
 	sched.OnResult = func(o poller.Outcome) {
 		engine.HandleOutcome(ctx, o)

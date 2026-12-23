@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -452,5 +453,21 @@ func TestDeleteKeepsFinalHostname(t *testing.T) {
 	}
 	if deleted != 2 || kept != 1 {
 		t.Fatalf("deleted = %d, other = %d; want 2 and 1", deleted, kept)
+	}
+}
+
+// The period queries by device and by overlap must not scan the whole table.
+func TestPeriodIndexes(t *testing.T) {
+	s := newStore(t)
+	for name, want := range map[string]string{
+		"dsp_device_time": "(device_id, started_at)",
+		"dsp_tenant_end":  "(tenant_id, COALESCE(ended_at, 'infinity'::timestamp with time zone))",
+	} {
+		var def string
+		err := s.Pool().QueryRow(context.Background(),
+			"SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND indexname=$1", name).Scan(&def)
+		if err != nil || !strings.Contains(def, want) {
+			t.Errorf("index %s = %q %v, want it on %s", name, def, err, want)
+		}
 	}
 }

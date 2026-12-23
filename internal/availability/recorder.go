@@ -41,6 +41,7 @@ type Recorder struct {
 	monitor monitorStore
 	devices deviceStore
 	maxGap  time.Duration
+	loc     *time.Location // where months start
 	log     *slog.Logger
 
 	mu     sync.Mutex // guards states
@@ -57,13 +58,14 @@ type deviceState struct {
 }
 
 // NewRecorder builds a recorder. Silences longer than three poll intervals, and
-// at least three minutes, count as monitor gaps.
-func NewRecorder(st *store.Store, pollInterval time.Duration, log *slog.Logger) *Recorder {
+// at least three minutes, count as monitor gaps. loc is where the reports cut
+// their months.
+func NewRecorder(st *store.Store, pollInterval time.Duration, loc *time.Location, log *slog.Logger) *Recorder {
 	if log == nil {
 		log = slog.Default()
 	}
 	return &Recorder{periods: st.Periods, monitor: st.Monitor, devices: st.Devices,
-		maxGap: max(minMaxGap, 3*pollInterval), log: log, states: map[int64]*deviceState{}}
+		maxGap: max(minMaxGap, 3*pollInterval), loc: loc, log: log, states: map[int64]*deviceState{}}
 }
 
 func (r *Recorder) state(deviceID int64) *deviceState {
@@ -163,7 +165,7 @@ func (r *Recorder) Start(ctx context.Context) {
 		t := time.NewTicker(purgeEvery)
 		defer t.Stop()
 		for {
-			if _, err := r.periods.Purge(ctx, time.Now().AddDate(0, -keepMonths, 0)); err != nil {
+			if _, err := r.periods.Purge(ctx, purgeCutoff(time.Now(), r.loc)); err != nil {
 				r.log.Warn("availability: purge", "err", err)
 			}
 			select {
@@ -173,6 +175,14 @@ func (r *Recorder) Start(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// purgeCutoff is the start of the oldest month that the reports serve: the one
+// keepMonths before the current month. A period that ends after it is kept, so
+// that month is never partly purged.
+func purgeCutoff(now time.Time, loc *time.Location) time.Time {
+	y, m, _ := now.In(loc).Date()
+	return time.Date(y, m-keepMonths, 1, 0, 0, 0, 0, loc)
 }
 
 func (r *Recorder) backfill(ctx context.Context) {
