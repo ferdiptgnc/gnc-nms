@@ -235,7 +235,7 @@ func (c *Collector) collect(ctx context.Context, deviceID int64, ix *Index) erro
 	}
 	rows := make([]store.NeighborRow, len(found))
 	for i, n := range found {
-		remoteID, remotePort, _ := ix.Match(n, d.ID)
+		remoteID, remotePort, _ := ix.Match(n, d.TenantID, d.ID)
 		rows[i] = store.NeighborRow{
 			Protocol: n.Protocol, LocalPortID: nonZero(portIDs[n.LocalIfIndex]), LocalPortName: n.LocalPortName,
 			RemoteChassisID: n.RemoteChassisID, RemoteSysName: n.RemoteSysName, RemotePort: n.RemotePort,

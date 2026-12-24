@@ -18,7 +18,13 @@ func runMatch(t *testing.T, devices []store.Device, ports []store.Port, cases ..
 	t.Helper()
 	ix := NewIndex(devices, ports)
 	for _, c := range cases {
-		dev, port, ok := ix.Match(c.n, c.self)
+		var tenant int64 // 0 when self is not one of the devices
+		for _, d := range devices {
+			if d.ID == c.self {
+				tenant = d.TenantID
+			}
+		}
+		dev, port, ok := ix.Match(c.n, tenant, c.self)
 		if dev != c.dev || port != c.port || ok != (c.dev != 0) {
 			t.Errorf("%s: Match = (%d, %d, %v), want (%d, %d, %v)", c.name, dev, port, ok, c.dev, c.port, c.dev != 0)
 		}
@@ -215,5 +221,63 @@ func TestNameSharedWithSelfSkipped(t *testing.T) {
 	}, nil,
 		matchCase{name: "self and another core-sw", n: Neighbor{RemoteSysName: "core-sw"}, self: 1},
 		matchCase{name: "only self", n: Neighbor{RemoteSysName: "alone"}, self: 3},
+	)
+}
+
+// Customers reuse private ranges: tenant 2's own box at an address tenant 1
+// monitors is not tenant 1's device when its chassis says otherwise.
+func TestCrossTenantIPContradictedByChassis(t *testing.T) {
+	devices := []store.Device{
+		{ID: 1, TenantID: 1, IP: "192.168.88.1", LLDPChassisID: "00:1a:2b:3c:00:01"},
+		{ID: 2, TenantID: 2, IP: "10.0.0.2"},
+		{ID: 3, TenantID: 1, IP: "192.168.88.3"},
+	}
+	ports := []store.Port{
+		{ID: 10, DeviceID: 1, Name: "ether1", MAC: "00:1a:2b:3c:00:02"},
+		{ID: 30, DeviceID: 3, Name: "ether1", MAC: "00:1a:2b:3c:00:03"},
+	}
+	runMatch(t, devices, ports,
+		matchCase{name: "another chassis", n: Neighbor{RemoteMgmtIP: "192.168.88.1", RemoteChassisID: "4c:5e:0c:00:00:01", RemotePort: "ether1"}, self: 2},
+		matchCase{name: "another chassis, port MACs only", n: Neighbor{RemoteMgmtIP: "192.168.88.3", RemoteChassisID: "4c:5e:0c:00:00:01"}, self: 2},
+		matchCase{name: "its chassis", n: Neighbor{RemoteMgmtIP: "192.168.88.1", RemoteChassisID: "00:1A:2B:3C:00:01", RemotePort: "ether1"}, self: 2, dev: 1, port: 10},
+		matchCase{name: "its port MAC", n: Neighbor{RemoteMgmtIP: "192.168.88.1", RemoteChassisID: "00:1a:2b:3c:00:02"}, self: 2, dev: 1},
+		matchCase{name: "row has no MAC", n: Neighbor{RemoteMgmtIP: "192.168.88.1", RemoteChassisID: "core-chassis"}, self: 2, dev: 1},
+	)
+}
+
+// The GNC core (tenant 1, no MAC known) and a customer's router see each other
+// by management address.
+func TestCrossTenantIPMatches(t *testing.T) {
+	runMatch(t,
+		[]store.Device{{ID: 1, TenantID: 1, IP: "10.255.0.1"}, {ID: 2, TenantID: 2, IP: "10.255.0.2"}},
+		[]store.Port{{ID: 10, DeviceID: 1, Name: "xe-0"}},
+		matchCase{name: "customer sees core", n: Neighbor{RemoteMgmtIP: "10.255.0.1", RemoteChassisID: "4c:5e:0c:00:00:01", RemotePort: "xe-0"}, self: 2, dev: 1, port: 10},
+		matchCase{name: "core sees customer", n: Neighbor{RemoteMgmtIP: "10.255.0.2"}, self: 1, dev: 2},
+	)
+}
+
+func TestSameTenantIPComesFirst(t *testing.T) {
+	runMatch(t, []store.Device{
+		{ID: 1, TenantID: 1, IP: "192.168.88.1"},
+		{ID: 2, TenantID: 2, IP: "192.168.88.1"},
+		{ID: 3, TenantID: 2, IP: "192.168.88.2"},
+		{ID: 4, TenantID: 2, IP: "192.168.88.5"},
+		{ID: 5, TenantID: 2, IP: "192.168.88.5"},
+		{ID: 6, TenantID: 1, IP: "192.168.88.5"},
+	}, nil,
+		matchCase{name: "both tenants have it", n: Neighbor{RemoteMgmtIP: "192.168.88.1"}, self: 3, dev: 2},
+		matchCase{name: "ambiguous at home, unique abroad", n: Neighbor{RemoteMgmtIP: "192.168.88.5"}, self: 3},
+		matchCase{name: "the reporter's own address", n: Neighbor{RemoteMgmtIP: "192.168.88.1"}, self: 2},
+	)
+}
+
+// A name never crosses tenants, however unique: default names such as
+// "MikroTik" are everywhere.
+func TestCrossTenantNameNeverMatches(t *testing.T) {
+	runMatch(t,
+		[]store.Device{{ID: 1, TenantID: 1, Hostname: "MikroTik"}, {ID: 2, TenantID: 2, Hostname: "edge"}, {ID: 3, TenantID: 2, SysName: "core"}},
+		[]store.Port{{ID: 10, DeviceID: 1, Name: "ether1"}},
+		matchCase{name: "another tenant's default name", n: Neighbor{RemoteSysName: "MikroTik", RemoteChassisID: "4c:5e:0c:00:00:01", RemotePort: "ether1"}, self: 2},
+		matchCase{name: "own tenant's name", n: Neighbor{RemoteSysName: "core"}, self: 2, dev: 3},
 	)
 }

@@ -300,7 +300,10 @@ Perangkat yang dinonaktifkan, down atau tak terjangkau dilewati.
 
 **Pencocokan.** Tetangga dicocokkan ke perangkat yang dipantau lewat IP
 manajemen, lalu MAC chassis atau port, lalu sysName tanpa nama domain. Kunci
-yang dimiliki lebih dari satu perangkat tidak dipakai.
+yang dimiliki lebih dari satu perangkat tidak dipakai. IP dan nama dicari dulu
+di perangkat pelanggan yang sama dengan pelapor; nama tidak pernah dicocokkan
+lintas pelanggan, dan IP hanya bila pelanggan itu sendiri tidak memakai IP
+tersebut dan MAC chassis-nya tidak bertentangan.
 
 **Tetangga yang hilang.** Tetangga yang tidak terlihat lagi pada pengambilan
 berhasil ditandai "Hilang sejak {waktu}" (di peta: garis putus abu-abu), dan

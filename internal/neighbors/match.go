@@ -13,6 +13,8 @@ import (
 type Index struct {
 	byIP, byMAC, byName candidates
 	ports               map[int64][]store.Port // by device ID
+	tenants             map[int64]int64        // tenant of each device
+	macs                map[int64][]string     // known MACs of each device
 }
 
 // candidates maps a key to the distinct devices that have it.
@@ -23,6 +25,19 @@ func (c candidates) add(key string, id int64) {
 	if key != "" && !slices.Contains(c[key], id) {
 		c[key] = append(c[key], id)
 	}
+}
+
+// split divides the devices under key into those of the tenant and the rest.
+func (ix *Index) split(c candidates, key string, tenantID int64) (own, other candidates) {
+	own, other = candidates{}, candidates{}
+	for _, id := range c[key] {
+		if ix.tenants[id] == tenantID {
+			own.add(key, id)
+		} else {
+			other.add(key, id)
+		}
+	}
+	return own, other
 }
 
 // unique returns the only device under key, not counting exclude.
@@ -39,46 +54,74 @@ func (c candidates) unique(key string, exclude int64) (int64, bool) {
 
 // NewIndex indexes devices and their ports. Ports of other devices are ignored.
 func NewIndex(devices []store.Device, ports []store.Port) *Index {
-	ix := &Index{byIP: candidates{}, byMAC: candidates{}, byName: candidates{}, ports: map[int64][]store.Port{}}
-	known := map[int64]bool{}
+	ix := &Index{byIP: candidates{}, byMAC: candidates{}, byName: candidates{}, ports: map[int64][]store.Port{},
+		tenants: map[int64]int64{}, macs: map[int64][]string{}}
+	mac := func(s string, id int64) {
+		if key := MACKey(s); key != "" {
+			ix.byMAC.add(key, id)
+			ix.macs[id] = append(ix.macs[id], key)
+		}
+	}
 	for _, d := range devices {
-		known[d.ID] = true
+		ix.tenants[d.ID] = d.TenantID
 		ix.byIP.add(ipKey(d.IP), d.ID)
-		ix.byMAC.add(MACKey(d.LLDPChassisID), d.ID)
+		mac(d.LLDPChassisID, d.ID)
 		ix.byName.add(NormalizeName(d.SysName), d.ID)
 		ix.byName.add(NormalizeName(d.Hostname), d.ID)
 	}
 	for _, p := range ports {
-		if !known[p.DeviceID] {
+		if _, known := ix.tenants[p.DeviceID]; !known {
 			continue
 		}
-		ix.byMAC.add(MACKey(p.MAC), p.DeviceID)
+		mac(p.MAC, p.DeviceID)
 		ix.ports[p.DeviceID] = append(ix.ports[p.DeviceID], p)
 	}
 	return ix
 }
 
 // Match finds the monitored device and port that n describes, as seen by the
-// device selfID, which is never the answer. It tries management IP, chassis MAC
-// and name; the first key held by exactly one device wins. selfID does not count
-// as a holder of an IP or MAC, but it does of a name: default names repeat across
-// customers, so sharing one with the reporting device is ambiguous. portID is 0
-// when the remote port is unknown.
-func (ix *Index) Match(n Neighbor, selfID int64) (deviceID int64, portID int64, ok bool) {
-	for _, m := range []struct {
-		index   candidates
-		key     string
-		exclude int64
-	}{
-		{ix.byIP, ipKey(n.RemoteMgmtIP), selfID},
-		{ix.byMAC, MACKey(n.RemoteChassisID), selfID},
-		{ix.byName, NormalizeName(n.RemoteSysName), 0},
+// device selfID of tenant tenantID; selfID is never the answer. It tries
+// management IP, chassis MAC and name; the first key that names one device
+// wins. portID is 0 when the remote port is unknown.
+//
+// Customers reuse private addresses and default names, so an IP or a name is
+// looked up among the reporter's own tenant first, and a name never leaves it.
+// Only a MAC is matched across all tenants alike.
+func (ix *Index) Match(n Neighbor, tenantID, selfID int64) (deviceID int64, portID int64, ok bool) {
+	for _, find := range []func() (int64, bool){
+		func() (int64, bool) { return ix.matchIP(n, tenantID, selfID) },
+		func() (int64, bool) { return ix.byMAC.unique(MACKey(n.RemoteChassisID), selfID) },
+		func() (int64, bool) {
+			// selfID counts as a holder of a name, unlike of an IP or MAC: one
+			// shared with the reporting device is ambiguous.
+			key := NormalizeName(n.RemoteSysName)
+			own, _ := ix.split(ix.byName, key, tenantID)
+			return own.unique(key, 0)
+		},
 	} {
-		if id, ok := m.index.unique(m.key, m.exclude); ok && id != selfID {
+		if id, ok := find(); ok && id != selfID {
 			return id, matchPort(ix.ports[id], n.RemotePort), true
 		}
 	}
 	return 0, 0, false
+}
+
+// matchIP finds the device with the row's management IP. Another tenant's
+// device is taken only when no device of the reporter's tenant, the reporter
+// included, has that address, and the row's chassis MAC is not one the device
+// is known not to have.
+func (ix *Index) matchIP(n Neighbor, tenantID, selfID int64) (int64, bool) {
+	key := ipKey(n.RemoteMgmtIP)
+	own, other := ix.split(ix.byIP, key, tenantID)
+	if len(own) > 0 {
+		return own.unique(key, selfID)
+	}
+	id, ok := other.unique(key, selfID)
+	chassis := MACKey(n.RemoteChassisID)
+	if ok && chassis != "" && len(ix.macs[id]) > 0 && !slices.Contains(ix.macs[id], chassis) {
+		return 0, false
+	}
+	return id, ok
 }
 
 // matchPort returns the ID of the one port that remote names, trying ifName,
