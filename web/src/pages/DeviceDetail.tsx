@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  api, type Alert, type Device, type DeviceClients, type DevicePoller, type Event, type PollerRowsView, type Port, type Sensor, type Thresholds,
+  api, type Alert, type Device, type DeviceClients, type DevicePoller, type Event, type Neighbor, type PollerRowsView, type Port, type Sensor, type Thresholds,
 } from "../api";
 import { useAsync } from "../hooks";
 import { useLive } from "../live";
@@ -15,6 +15,7 @@ import { marks, type Marks } from "../components/chartMarks";
 import { Metrics } from "../components/Metrics";
 import { PollerTables } from "../components/PollerTables";
 import { ClientsTab } from "../components/ClientsTab";
+import { NeighborsPanel, NeighborsTab } from "../components/NeighborsTab";
 import { WalkPanel } from "../components/WalkPanel";
 import { PortFaceplate } from "../components/PortFaceplate";
 import { isPhysical, portName, utilPercent } from "../components/portLayout";
@@ -30,7 +31,7 @@ import {
   Breadcrumb, ConfirmDelete, Empty, ErrorNote, Led, Loading, Menu, Modal, Panel, Tabs, errText, useToast, type MenuItem,
 } from "../components/ui";
 
-type Tab = "summary" | "ports" | "graphs" | "sensors" | "tables" | "clients" | "events";
+type Tab = "summary" | "ports" | "graphs" | "sensors" | "tables" | "clients" | "neighbors" | "events";
 /** The marks of a chart of one kind, on a device or on one of its ports. */
 type Mark = (kind: string, port?: Port) => (from: number, to: number) => Marks;
 
@@ -59,6 +60,7 @@ export function DeviceDetail() {
   const pollers = useAsync(() => api.get<DevicePoller[]>(`/devices/${id}/pollers`), [id]);
   const tables = useAsync(() => api.get<PollerRowsView[]>(`/devices/${id}/poller-rows`), [id]);
   const clients = useAsync(() => api.get<DeviceClients>(`/devices/${id}/clients`), [id]);
+  const neighbors = useAsync(() => api.get<Neighbor[]>(`/devices/${id}/neighbors`), [id]);
   // Two subscriptions, as each keeps only the newest event of its debounce:
   // together an alert would swallow this device's own update. Other devices'
   // events are refused before the debounce for the same reason.
@@ -71,6 +73,7 @@ export function DeviceDetail() {
       events.reload();
       tables.reload();
       clients.reload();
+      neighbors.reload();
     },
     800,
     (e) => e.data.id === id || e.data.device_id === id,
@@ -102,6 +105,7 @@ export function DeviceDetail() {
       ports.reload();
       sensors.reload();
       events.reload();
+      neighbors.reload();
       toast(t("det.polled"));
     } catch (e) {
       toast(errText(e, t), "err");
@@ -213,6 +217,7 @@ export function DeviceDetail() {
             ...(clients.data?.clients.length || clients.data?.sources.length
               ? [{ id: "clients" as const, label: t("det.tab.clients"), count: clients.data.clients.filter((c) => c.connected).length }]
               : []),
+            { id: "neighbors", label: t("det.tab.neighbors"), count: neighbors.data?.filter((n) => !n.missing).length },
             { id: "events", label: t("det.tab.events") },
           ]}
         />
@@ -240,7 +245,7 @@ export function DeviceDetail() {
               ) : ports.data.length === 0 ? (
                 <p className="muted">{t("det.noPorts")}</p>
               ) : (
-                <PortFaceplate deviceId={id} title={model} ports={ports.data} selected={picked?.if_index} onPick={pickPort} />
+                <PortFaceplate deviceId={id} title={model} ports={ports.data} neighbors={neighbors.data} selected={picked?.if_index} onPick={pickPort} />
               )}
             </Panel>
             {picked && (
@@ -274,6 +279,7 @@ export function DeviceDetail() {
                 <EventList groups={groupEvents(events.data).slice(0, 5)} />
               )}
             </Panel>
+            <NeighborsPanel rows={neighbors.data ?? []} onAll={() => go({ tab: "neighbors" })} />
             <Panel title={t("det.info")}>
               <Info device={d} />
             </Panel>
@@ -336,6 +342,9 @@ export function DeviceDetail() {
 
       {tab === "clients" &&
         (clients.data ? <ClientsTab data={clients.data} /> : clients.error ? <ErrorNote error={clients.error} onRetry={clients.reload} /> : <Loading />)}
+
+      {tab === "neighbors" &&
+        (neighbors.data ? <NeighborsTab rows={neighbors.data} /> : neighbors.error ? <ErrorNote error={neighbors.error} onRetry={neighbors.reload} /> : <Loading />)}
 
       {tab === "events" &&
         (!events.data ? (

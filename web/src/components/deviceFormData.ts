@@ -10,7 +10,7 @@ export type DeviceFormValue = {
 
 type T = (k: Key) => string;
 
-function isIP(s: string): boolean {
+export function isIP(s: string): boolean {
   if (/^((25[0-5]|2[0-4]\d|1?\d?\d)(\.|$)){4}$/.test(s)) return !s.endsWith(".");
   if (!s.includes(":") || !/^[0-9a-f:.]+$/i.test(s)) return false;
   // The URL parser knows the IPv6 grammar.

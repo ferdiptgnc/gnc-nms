@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import dagre from "@dagrejs/dagre";
-import { buildModel, collapse, edgeStyle, layout, nodeName, nodeRing, savedPositions, siteLabel, worstStatus } from "./mapModel.ts";
+import { buildModel, collapse, edgeLabel, edgeStyle, edgeWidth, layout, mapModes, nodeName, nodeRing, savedPositions, siteLabel, visibleGraph, worstStatus } from "./mapModel.ts";
 
 const node = (i, over = {}) => ({
   id: `d:${i}`, device_id: i, name: `sw-${i}`, ip: `10.0.0.${i}`, status: "up", reason: "", vendor: "", model: "",
@@ -202,4 +202,54 @@ test("nodeName cuts a name to the room beside it, never below eight letters", ()
   assert.equal(nodeName("router-cabang-bogor", 74), "router-ca…");
   assert.equal(nodeName("router-cabang-bogor", 10), "router-…");
   assert.equal(nodeName("a-very-long-device-name-indeed", Infinity), "a-very-long-device-n…");
+});
+
+const physical = (from, to, over = {}) =>
+  edge(from, to, { id: `n:${from}:${to}`, kind: "lldp", from_port: "Gi1/0/1", to_port: "ether1", parent: false, ...over });
+
+test("port labels show from zoom 1, and never on parent links", () => {
+  assert.equal(edgeLabel(physical(1, 2), 0.8), null);
+  assert.equal(edgeLabel(physical(1, 2), 1), "Gi1/0/1 ↔ ether1");
+  assert.equal(edgeLabel(physical(1, 2), 1.2), "Gi1/0/1 ↔ ether1");
+  assert.equal(edgeLabel(edge(1, 2, { from_port: "a", to_port: "b" }), 1.2), null);
+  assert.equal(edgeLabel(physical(1, 2, { to_port: "" }), 1.2), "Gi1/0/1");
+  assert.equal(edgeLabel(physical(1, 2, { from_port: "", to_port: "" }), 1.2), null);
+});
+
+const unmonitored = (key) => ({ ...node(0), id: `u:${key}`, device_id: undefined, status: "", tenant_id: 0, unmonitored: true });
+const withUnmonitored = () => topo([node(1), node(2), unmonitored("x")], [physical(1, 2), { ...physical(1, 0), id: "n:u", to: "u:x" }]);
+
+test("unmonitored neighbours and their links are hidden unless asked for", () => {
+  const off = visibleGraph(withUnmonitored(), false);
+  assert.deepEqual(off.nodes.map((n) => n.id), ["d:1", "d:2"]);
+  assert.deepEqual(off.edges.map((e) => e.id), ["n:1:2"]);
+  const on = visibleGraph(withUnmonitored(), true);
+  assert.equal(on.nodes.length, 3);
+  assert.equal(on.edges.length, 2);
+});
+
+test("physical links are thicker than parent links, also between collapsed sites", () => {
+  assert.ok(edgeWidth(physical(1, 2), false) > edgeWidth(edge(1, 2), false));
+  assert.ok(edgeWidth(physical(1, 2), true) > edgeWidth(physical(1, 2), false));
+  const nodes = fleet(70, 2);
+  const c = collapse(layout(buildModel(topo(nodes, [edge(1, 2), physical(3, 4)])), {}));
+  assert.equal(c.edges[0].kind, "lldp");
+});
+
+test("an unmonitored node has a dashed ring of its own", () => {
+  const ring = nodeRing({ ...unmonitored("x") }, "status");
+  assert.equal(ring.tone, "unknown");
+  assert.ok(ring.dash);
+});
+
+test("an unmonitored neighbour does not change what a collapsed site says", () => {
+  const nodes = [...fleet(70, 1), { ...unmonitored("x"), site: "1|S0" }];
+  const [site] = collapse(layout(buildModel(topo(nodes)), {})).nodes;
+  assert.equal(site.status, "up");
+  assert.equal(site.count, 70);
+});
+
+test("utilisation is offered once a physical link carries a figure", () => {
+  assert.deepEqual(mapModes(topo([node(1)], [edge(1, 2)])), ["status", "latency"]);
+  assert.deepEqual(mapModes(topo([node(1)], [edge(1, 2), physical(1, 2, { util: 0 })])), ["status", "util", "latency"]);
 });

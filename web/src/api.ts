@@ -173,15 +173,28 @@ export interface TenantAvailability {
 
 /** GET /topology: the map of the caller's view and its saved positions. */
 export interface TopologyNode {
-  /** "d:<deviceId>", or "ext:gnc" for every parent outside the caller's scope. */
+  /** "d:<deviceId>", "ext:gnc" for whatever is outside the caller's scope, or "u:<key>" for an unmonitored neighbour. */
   id: string; device_id?: number; name: string; ip: string; status: string; reason: string; vendor: string;
   model: string; tenant_id: number; tenant_name: string; site: string; rtt_ms: number; external: boolean;
+  /** A neighbour no monitored device matches: no device_id and no status, and tenant_id is 0. */
+  unmonitored: boolean;
 }
 export interface TopologySite { key: string; label: string; tenant_id: number }
 export interface TopologyEdge {
-  /** from is the parent. */
-  id: string; from: string; to: string; kind: "parent"; from_port: string; to_port: string;
+  /** For a parent link, from is the parent; for a physical one, the reporting side. */
+  id: string; from: string; to: string; kind: "parent" | "lldp" | "cdp" | "mndp"; from_port: string; to_port: string;
   status: "up" | "down" | "stale"; util: number | null; speed_bps: number; in_bps: number; out_bps: number;
+  /** A physical link that replaces a parent link. */
+  parent: boolean;
+}
+/** One entry of GET /devices/{id}/neighbors. */
+export interface Neighbor {
+  id: number; protocol: string; protocols: string[]; local_port: string; local_port_id: number | null;
+  remote_name: string; remote_device_id: number | null; remote_outside_scope: boolean; remote_status: string;
+  remote_port: string; remote_mgmt_ip: string; remote_platform: string; remote_chassis_id: string;
+  last_seen: string; missing: boolean; direction: "out" | "in";
+  /** Only when the caller may add the device. */
+  monitor_url?: string;
 }
 export interface Topology {
   nodes: TopologyNode[]; edges: TopologyEdge[]; sites: TopologySite[];

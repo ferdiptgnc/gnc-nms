@@ -21,6 +21,30 @@ export function mapModes(t: Topology): MapMode[] {
   return t.edges.some((e) => e.util !== null) ? ["status", "util", "latency"] : ["status", "latency"];
 }
 
+/** The map with or without the neighbours that are not monitored yet. */
+export function visibleGraph(t: Topology, showUnmonitored: boolean): Topology {
+  if (showUnmonitored) return t;
+  const hidden = new Set(t.nodes.filter((n) => n.unmonitored).map((n) => n.id));
+  if (!hidden.size) return t;
+  return {
+    ...t,
+    nodes: t.nodes.filter((n) => !hidden.has(n.id)),
+    edges: t.edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to)),
+  };
+}
+
+/** The port names of a physical link from this zoom on; below it they show only on hover. */
+export function edgeLabel(e: TopologyEdge, zoom: number): string | null {
+  if (e.kind === "parent" || zoom < 1) return null;
+  return [e.from_port, e.to_port].filter(Boolean).join(" ↔ ") || null;
+}
+
+/** A cable is drawn thicker than a configured parent link. */
+export function edgeWidth(e: TopologyEdge, selected: boolean): number {
+  if (selected) return 5;
+  return e.kind === "parent" ? 1.5 : 3;
+}
+
 export const NO_LOCATION = "Tanpa lokasi";
 export const COLLAPSE_AT = 60;
 
@@ -211,22 +235,24 @@ export function worstStatus(list: string[]): string {
  * zooming in shows them where the node stood.
  */
 export function collapse(p: Positioned, threshold = COLLAPSE_AT, expanded: Set<string> = new Set()): Positioned {
-  if (p.nodes.filter((n) => !n.external).length <= threshold) return p;
+  if (p.nodes.filter((n) => !n.external && !n.unmonitored).length <= threshold) return p;
   const into = new Map<string, string>();
   const byId = new Map(p.nodes.map((n) => [n.id, n]));
   const pos: Positions = {};
   const nodes: MapNode[] = [];
   for (const b of p.boxes) {
     if (expanded.has(b.key)) continue;
-    const members = b.nodes.map((id) => byId.get(id)!);
+    const all = b.nodes.map((id) => byId.get(id)!);
     const id = siteNodeId(b.key);
-    for (const n of members) into.set(n.id, id);
+    for (const n of all) into.set(n.id, id);
+    // Unmonitored neighbours have no status and are not counted as devices.
+    const members = all.filter((n) => !n.unmonitored);
     pos[id] = centre(b);
     nodes.push({
       id, name: b.label, ip: "", status: worstStatus(members.map((n) => n.status)), reason: "", vendor: "", model: "",
       tenant_id: members[0].tenant_id, tenant_name: members[0].tenant_name, site: b.key,
       rtt_ms: Math.max(0, ...members.filter((n) => n.status !== "down" && n.status !== "unreachable").map((n) => n.rtt_ms)),
-      external: false, count: members.length, collapsed: true,
+      external: false, unmonitored: false, count: members.length, collapsed: true,
     });
   }
   for (const n of p.nodes) {
@@ -247,6 +273,7 @@ export function collapse(p: Positioned, threshold = COLLAPSE_AT, expanded: Set<s
     }
     had.count += 1;
     had.id = key;
+    if (e.kind !== "parent") had.kind = e.kind;
     if (e.status === "down" || had.status === "up") had.status = e.status;
     if (e.util !== null) had.util = Math.max(had.util ?? 0, e.util);
   }
@@ -278,7 +305,8 @@ const LINE: Record<string, { width: number; dash: string }> = {
   unknown: { width: 2.5, dash: "2 3" },
 };
 
-export function nodeRing(n: Pick<MapNode, "status" | "rtt_ms" | "external" | "collapsed">, mode: MapMode): Ring {
+export function nodeRing(n: Pick<MapNode, "status" | "rtt_ms" | "external" | "collapsed" | "unmonitored">, mode: MapMode): Ring {
+  if (n.unmonitored) return { tone: "unknown", width: 2, dash: "4 3" };
   let tone = (LINE[n.status] ? n.status : "unknown") as Status;
   if (mode === "latency") {
     const silent = !n.collapsed && (n.status === "down" || n.status === "unreachable");

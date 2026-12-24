@@ -703,3 +703,36 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- neighbours ---------- */
+
+.nb-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.nb-gone {
+  display: block;
+}
+.nb-protocols {
+  display: flex;
+  gap: 4px;
+}
+.nb-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nb-list li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 18px;
+}
+.nb-list li + li {
+  border-top: 1px solid var(--lineSoft);
+}
+.nb-ports {
+  color: var(--muted);
+  font-size: var(--t-12);
+}

@@ -9,9 +9,11 @@ import { useLive } from "../live";
 import { useSession } from "../session";
 import { IconArrowsMove } from "../components/icons";
 import { MapSidePanel } from "../components/map/MapSidePanel";
-import { buildModel, layout, mapModes, savedPositions, type MapMode, type Positions } from "../components/map/mapModel";
+import { buildModel, layout, mapModes, savedPositions, visibleGraph, type MapMode, type Positions } from "../components/map/mapModel";
 import { NetworkMap, type MapFocus, type MapSelection } from "../components/map/NetworkMap";
 import { Empty, ErrorNote, errText, Loading, PageHead, Segmented, Select, useToast } from "../components/ui";
+
+const UNMONITORED_KEY = "gnc.map.unmonitored";
 
 export function NetworkMapPage() {
   const { tenant } = useSession();
@@ -26,6 +28,7 @@ function MapView({ tenant }: { tenant: number }) {
   const { t } = useI18n();
   const { me } = useSession();
   const toast = useToast();
+  const [showUnmonitored, setShowUnmonitored] = useState(() => localStorage.getItem(UNMONITORED_KEY) === "1");
   const topo = useAsync(() => api.get<Topology>(`/topology${qs({ tenant })}`), [tenant]);
   useLive(["device"], topo.reload);
   useInterval(topo.reload, 60_000);
@@ -36,14 +39,15 @@ function MapView({ tenant }: { tenant: number }) {
   const [saving, setSaving] = useState(false);
 
   const data = topo.data;
-  const shown = useMemo(() => (data && draft ? { ...data, positions: draft.positions } : data), [data, draft]);
+  const visible = useMemo(() => data && visibleGraph(data, showUnmonitored), [data, showUnmonitored]);
+  const shown = useMemo(() => (visible && draft ? { ...visible, positions: draft.positions } : visible), [visible, draft]);
 
   const head = (actions?: React.ReactNode) => (
-    <PageHead title={t("map.title")} sub={data && t("map.sub", { n: data.nodes.filter((n) => !n.external).length, m: data.sites.length })}>
+    <PageHead title={t("map.title")} sub={data && t("map.sub", { n: data.nodes.filter((n) => !n.external && !n.unmonitored).length, m: data.sites.length })}>
       {actions}
     </PageHead>
   );
-  if (!data || !shown) {
+  if (!data || !visible || !shown) {
     return (
       <>
         {head()}
@@ -70,11 +74,11 @@ function MapView({ tenant }: { tenant: number }) {
     );
   }
 
-  const positionsOf = (saved: Positions) => savedPositions(layout(buildModel(data), saved));
-  const modes = mapModes(data);
+  const positionsOf = (saved: Positions) => savedPositions(layout(buildModel(visible), saved));
+  const modes = mapModes(visible);
   const current = modes.includes(mode) ? mode : "status";
   // What was selected may have gone with the last refresh.
-  const open = selected && (selected.kind === "node" ? data.nodes : data.edges).some((x) => x.id === selected.id) ? selected : null;
+  const open = selected && (selected.kind === "node" ? visible.nodes : visible.edges).some((x) => x.id === selected.id) ? selected : null;
   const close = () => {
     // Back to where the panel was opened from, for keyboard users.
     const from = open && document.querySelector<SVGElement>(`[data-${open.kind}="${CSS.escape(open.id)}"]`);
@@ -83,7 +87,10 @@ function MapView({ tenant }: { tenant: number }) {
   };
 
   const save = async () => {
-    const positions = draft!.auto ? {} : positionsOf(draft!.positions);
+    // Neighbours hidden right now keep the place they were given.
+    const drawn = new Set(visible.nodes.map((n) => n.id));
+    const kept = Object.entries(data.positions).filter(([k]) => k.startsWith("u:") && !drawn.has(k));
+    const positions = draft!.auto ? {} : { ...Object.fromEntries(kept), ...positionsOf(draft!.positions) };
     setSaving(true);
     try {
       await api.put("/topology/layout", { layout_key: data.layout_key, positions });
@@ -139,10 +146,21 @@ function MapView({ tenant }: { tenant: number }) {
             searchable
             value={focus?.id ?? null}
             onChange={(id) => id && setFocus((f) => ({ id, seq: (f?.seq ?? 0) + 1 }))}
-            options={data.nodes.filter((n) => !n.external).map((n) => ({ value: n.id, label: `${n.name || n.ip} (${n.ip})` }))}
+            options={visible.nodes.filter((n) => !n.external).map((n) => ({ value: n.id, label: n.ip ? `${n.name || n.ip} (${n.ip})` : n.name }))}
           />
         </div>
         <Segmented label={t("map.mode")} value={current} onChange={setMode} items={modes.map((id) => ({ id, label: t(`map.mode.${id}`) }))} />
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={showUnmonitored}
+            onChange={(e) => {
+              localStorage.setItem(UNMONITORED_KEY, e.target.checked ? "1" : "0");
+              setShowUnmonitored(e.target.checked);
+            }}
+          />
+          {t("map.showUnmonitored")}
+        </label>
       </div>
       {draft && <p className="map-hint">{t("map.arrangeHint")}</p>}
       <div className={open ? "map-layout with-side" : "map-layout"}>
@@ -155,7 +173,7 @@ function MapView({ tenant }: { tenant: number }) {
           focus={focus}
           onMove={(moved) => setDraft((d) => d && { positions: { ...d.positions, ...moved }, auto: false })}
         />
-        {open && <MapSidePanel topology={data} selected={open} onClose={close} />}
+        {open && <MapSidePanel topology={visible} selected={open} onClose={close} />}
       </div>
     </div>
   );

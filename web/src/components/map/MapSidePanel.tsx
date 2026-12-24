@@ -6,8 +6,9 @@ import { fmtBps, fmtDuration, fmtSpeed } from "../../format";
 import { useAsync } from "../../hooks";
 import { useI18n, type Key } from "../../i18n";
 import { useLive } from "../../live";
-import { useSession } from "../../session";
 import { alertDescription } from "../../pages/dashboardData";
+import { canEditTenant, useSession } from "../../session";
+import { unmonitoredLink } from "../neighborsData";
 import { IconX } from "../icons";
 import { ErrorNote, Panel, SevBadge, StatusBadge, Tooltip } from "../ui";
 import { reasonText } from "../deviceStatus";
@@ -28,9 +29,21 @@ export function MapSidePanel({ topology, selected, onClose }: { topology: Topolo
   if (selected.kind === "node") {
     const n = node(selected.id);
     if (!n || n.external) return null;
+    if (n.unmonitored) {
+      return (
+        <Panel title={name(n)} actions={close}>
+          <UnmonitoredFacts topology={topology} node={n} />
+        </Panel>
+      );
+    }
+    // A parent outside the scope shows as a link from the external node, or as
+    // the cable to it that replaced that link.
+    const outside = topology.edges.some(
+      (e) => (e.to === n.id && e.from === "ext:gnc") || (e.parent && e.from === n.id && e.to === "ext:gnc"),
+    );
     return (
       <Panel title={name(n)} actions={close}>
-        <DeviceFacts key={n.id} node={n} outside={topology.edges.some((e) => e.to === n.id && e.from === "ext:gnc")} />
+        <DeviceFacts key={n.id} node={n} outside={outside} />
       </Panel>
     );
   }
@@ -40,7 +53,15 @@ export function MapSidePanel({ topology, selected, onClose }: { topology: Topolo
   if (!e || !from || !to) return null;
   return (
     <Panel title={t("map.panel.link")} actions={close}>
-      <LinkFacts edge={e} ends={[[t("map.panel.from"), from, e.from_port], [t("map.panel.to"), to, e.to_port]]} name={name} />
+      <LinkFacts
+        edge={e}
+        ends={
+          e.kind === "parent"
+            ? [[t("map.panel.from"), from, e.from_port], [t("map.panel.to"), to, e.to_port]]
+            : [[t("map.panel.endA"), from, e.from_port], [t("map.panel.endB"), to, e.to_port]]
+        }
+        name={name}
+      />
     </Panel>
   );
 }
@@ -55,6 +76,27 @@ function Facts({ items }: { items: [string, ReactNode][] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function UnmonitoredFacts({ topology, node }: { topology: Topology; node: TopologyNode }) {
+  const { t } = useI18n();
+  const { me } = useSession();
+  const link = unmonitoredLink(topology, node);
+  return (
+    <>
+      <Facts
+        items={[
+          [t("map.panel.status"), t("nb.unmonitored")],
+          ["IP", node.ip ? <span className="mono">{node.ip}</span> : "—"],
+        ]}
+      />
+      {link && canEditTenant(me, link.tenant) && (
+        <Link className="btn" to={link.href}>
+          {t("nb.monitor")}
+        </Link>
+      )}
+    </>
   );
 }
 
@@ -115,7 +157,7 @@ function LinkFacts({ edge, ends, name }: { edge: TopologyEdge; ends: [string, To
         ...ends.map(([role, n, port]): [string, ReactNode] => [
           role,
           <>
-            {n.external ? name(n) : <Link to={`/devices/${n.device_id}`}>{name(n)}</Link>}
+            {n.device_id ? <Link to={`/devices/${n.device_id}`}>{name(n)}</Link> : name(n)}
             <small>{port ? <span className="mono">{port}</span> : t("map.panel.port", { name: "—" })}</small>
           </>,
         ]),
@@ -124,7 +166,12 @@ function LinkFacts({ edge, ends, name }: { edge: TopologyEdge; ends: [string, To
         [t("map.panel.in"), rate(edge.in_bps)],
         [t("map.panel.out"), rate(edge.out_bps)],
         [t("map.panel.util"), edge.util === null ? "—" : `${Math.floor(edge.util)}%`],
-        [t("map.panel.source"), t("map.parentLink")],
+        ...(edge.kind === "parent"
+          ? [[t("map.panel.source"), t("map.parentLink")] as [string, ReactNode]]
+          : [
+              [t("map.panel.protocol"), edge.kind.toUpperCase()] as [string, ReactNode],
+              ...(edge.parent ? [[t("map.panel.source"), t("map.parentLink")] as [string, ReactNode]] : []),
+            ]),
       ]}
     />
   );

@@ -131,6 +131,22 @@
   text-anchor: middle;
 }
 
+.map-edge .map-ports text {
+  font-family: var(--mono);
+  font-weight: 400;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.map-ports.is-hover {
+  visibility: hidden;
+}
+.map-edge:hover .map-ports.is-hover,
+.map-edge:focus-visible .map-ports.is-hover {
+  visibility: visible;
+}
+
 .map-node {
   color: var(--ink2);
   outline: none;

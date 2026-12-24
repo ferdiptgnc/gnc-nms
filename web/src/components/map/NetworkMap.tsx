@@ -8,7 +8,7 @@ import { useI18n, type Key } from "../../i18n";
 import { IconAccessPoint, IconArrowsMaximize, IconMinus, IconPlus, IconRouter, IconServer2, IconShieldLock, IconWorld } from "../icons";
 import { Tooltip } from "../ui";
 import {
-  buildModel, collapse, edgeStyle, layout, nodeName, nodeRing, siteLabel, siteNodeId,
+  buildModel, collapse, edgeLabel, edgeStyle, edgeWidth, layout, nodeName, nodeRing, siteLabel, siteNodeId, visibleGraph,
   type MapEdge, type MapMode, type MapNode, type Pos, type Positions,
 } from "./mapModel";
 
@@ -43,7 +43,7 @@ function fitView(b: Bounds, width: number, height: number): View {
 }
 
 export function NetworkMap({
-  topology,
+  topology: given,
   mode,
   editable,
   onSelect,
@@ -72,6 +72,8 @@ export function NetworkMap({
   const dragged = useRef(false);
   const edit = editable && !compact;
 
+  // The overview never draws unmonitored neighbours; the map page decides for itself.
+  const topology = useMemo(() => (compact ? visibleGraph(given, false) : given), [given, compact]);
   const model = useMemo(() => buildModel(topology), [topology]);
   const full = useMemo(() => layout(model, topology.positions), [model, topology.positions]);
 
@@ -255,6 +257,7 @@ export function NetworkMap({
 
   /** The line under a node's name, so that no state is told by colour alone. */
   const note = (n: MapNode): string => {
+    if (n.unmonitored) return t("nb.unmonitored");
     const parts: string[] = [];
     if (n.collapsed) parts.push(t("map.devices", { n: n.count }));
     const silent = n.status === "down" || n.status === "unreachable";
@@ -283,6 +286,8 @@ export function NetworkMap({
 
   const edgeName = (e: MapEdge) => {
     const parts = [t("map.edge", { a: label(byId.get(e.from)!), b: label(byId.get(e.to)!) })];
+    const ports = e.count > 1 ? null : edgeLabel(e, 1);
+    if (ports) parts.push(ports);
     const style = edgeStyle(e, mode);
     if (e.status !== "up") parts.push(t(`map.link.${e.status}` as Key));
     if (style.label) parts.push(style.label);
@@ -327,7 +332,7 @@ export function NetworkMap({
                     x2={b[0]}
                     y2={b[1]}
                     stroke={style.color}
-                    strokeWidth={on ? 4 : style.label ? 2.5 : 1.5}
+                    strokeWidth={edgeWidth(e, on)}
                     strokeDasharray={style.dashed ? "6 5" : undefined}
                   />
                 );
@@ -364,7 +369,7 @@ export function NetworkMap({
                   <g
                     key={n.id}
                     data-node={n.id}
-                    className={`map-node${n.status === "down" ? " is-down" : ""}${n.external ? " is-external" : ""}${on ? " on" : ""}`}
+                    className={`map-node${n.status === "down" ? " is-down" : ""}${n.external ? " is-external" : ""}${n.unmonitored ? " is-unmonitored" : ""}${on ? " on" : ""}`}
                     transform={`translate(${p[0]} ${p[1]}) scale(${scale})`}
                     onPointerDown={(e) => startGesture(e, edit ? [n.id] : null)}
                     onFocus={(e) => {
@@ -386,7 +391,7 @@ export function NetworkMap({
                           role: "button",
                           "aria-label": n.collapsed
                             ? t("map.expand", { site: n.name, n: n.count, status: statusWord(n.status) })
-                            : [label(n), statusWord(n.status), mode === "latency" ? under : ""].filter(Boolean).join(", "),
+                            : [label(n), n.unmonitored ? under : statusWord(n.status), mode === "latency" && !n.unmonitored ? under : ""].filter(Boolean).join(", "),
                           onClick: n.external ? undefined : () => activate(n),
                           onKeyDown: (e: ReactKeyboardEvent) => itemKey(e, n.external ? null : () => activate(n), [n.id]),
                         })}
@@ -394,7 +399,7 @@ export function NetworkMap({
                     <title>{label(n)}</title>
                     <circle className="map-halo" r={28} />
                     <circle className="map-disc" r={20} stroke={`var(--led-${ring.tone})`} strokeWidth={ring.width} strokeDasharray={ring.dash || undefined} />
-                    {n.collapsed ? (
+                    {n.unmonitored ? null : n.collapsed ? (
                       <text className="map-count" y={5}>
                         {n.count}
                       </text>
@@ -424,6 +429,9 @@ export function NetworkMap({
                 const cut = Math.min(34 / (len || 1), 0.45);
                 // The overview has no place for link details: its links are not buttons.
                 const open = compact || e.count > 1 ? undefined : () => !dragged.current && onSelect({ kind: "edge", id: e.id });
+                // The overview and lines between collapsed sites have no port names.
+                const ports = compact || e.count > 1 ? null : edgeLabel(e, 1);
+                const hoverOnly = ports !== null && edgeLabel(e, v.k) === null;
                 return (
                   <g
                     key={e.id}
@@ -437,12 +445,17 @@ export function NetworkMap({
                       onKeyDown: (k: ReactKeyboardEvent) => itemKey(k, open, null),
                     })}
                   >
-                    <title>{`${edgeName(e)} (${t("map.parentLink")})`}</title>
+                    <title>{`${edgeName(e)} (${e.kind === "parent" ? t("map.parentLink") : e.kind.toUpperCase()})`}</title>
                     <line x1={a[0] + (b[0] - a[0]) * cut} y1={a[1] + (b[1] - a[1]) * cut} x2={b[0] - (b[0] - a[0]) * cut} y2={b[1] - (b[1] - a[1]) * cut} />
                     {style.label && (
                       <g transform={`translate(${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2}) scale(${upright})`}>
                         <rect x={-19} y={-10} width={38} height={20} rx={10} stroke={style.color} />
                         <text y={4}>{style.label}</text>
+                      </g>
+                    )}
+                    {ports && (
+                      <g className={hoverOnly ? "map-ports is-hover" : "map-ports"} transform={`translate(${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2}) scale(${upright})`}>
+                        <text y={style.label ? 23 : -7}>{ports}</text>
                       </g>
                     )}
                   </g>
@@ -485,7 +498,7 @@ function shift(from: Positions, dx: number, dy: number): Positions {
 function Legend({ mode }: { mode: MapMode }) {
   const { t } = useI18n();
   const ring = (status: string, text: string, rtt = 0) => {
-    const r = nodeRing({ status, rtt_ms: rtt, external: false, collapsed: false }, rtt ? "latency" : "status");
+    const r = nodeRing({ status, rtt_ms: rtt, external: false, collapsed: false, unmonitored: false }, rtt ? "latency" : "status");
     return (
       <li key={text}>
         <svg width="18" height="18" aria-hidden="true">
@@ -495,10 +508,10 @@ function Legend({ mode }: { mode: MapMode }) {
       </li>
     );
   };
-  const line = (color: string, text: string, dashed = false) => (
+  const line = (color: string, text: string, dashed = false, width = 2.5) => (
     <li key={text}>
       <svg width="20" height="8" aria-hidden="true">
-        <line x1="0" y1="4" x2="20" y2="4" stroke={color} strokeWidth="2.5" strokeDasharray={dashed ? "5 3" : undefined} />
+        <line x1="0" y1="4" x2="20" y2="4" stroke={color} strokeWidth={width} strokeDasharray={dashed ? "5 3" : undefined} />
       </svg>
       {text}
     </li>
@@ -518,7 +531,8 @@ function Legend({ mode }: { mode: MapMode }) {
         line("var(--led-down)", t("map.legend.util.high")),
         line("var(--led-unreachable)", t("map.legend.util.none")),
       ]}
-      {mode !== "util" && line("var(--navMuted)", t("map.parentLink"))}
+      {mode !== "util" && line("var(--navMuted)", t("map.parentLink"), false, 1.5)}
+      {mode !== "util" && line("var(--navMuted)", t("map.physicalLink"), false, 3.5)}
       {line("var(--led-unreachable)", t("map.linkDown"), true)}
     </ul>
   );

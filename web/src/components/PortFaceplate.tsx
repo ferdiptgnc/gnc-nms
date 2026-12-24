@@ -2,7 +2,8 @@
 // by utilisation, with its figures on hover or focus. Devices that cannot be
 // drawn get a short table of their ports instead.
 import { useEffect, useRef, useState } from "react";
-import { api, qs, type Port, type Series } from "../api";
+import { api, qs, type Neighbor, type Port, type Series } from "../api";
+import { portNeighbor } from "./neighborsData";
 import { useAsync } from "../hooks";
 import { useI18n, type Key } from "../i18n";
 import { fmtNum, fmtSpeed } from "../format";
@@ -40,8 +41,8 @@ function useTotals(deviceId: number): Totals {
   };
 }
 
-export function PortFaceplate({ deviceId, title, ports, selected, onPick }: {
-  deviceId: number; title: string; ports: Port[]; selected?: number; onPick: (ifIndex: number) => void;
+export function PortFaceplate({ deviceId, title, ports, neighbors = [], selected, onPick }: {
+  deviceId: number; title: string; ports: Port[]; neighbors?: Neighbor[]; selected?: number; onPick: (ifIndex: number) => void;
 }) {
   const { t } = useI18n();
   const totals = useTotals(deviceId);
@@ -49,7 +50,7 @@ export function PortFaceplate({ deviceId, title, ports, selected, onPick }: {
   if (!face) return <CompactPorts ports={ports} selected={selected} onPick={onPick} />;
   // A top port's tooltip opens above it, so that it never covers the port below.
   const jack = (cell: FacePort, top: boolean) => (
-    <Jack key={cell.port.id} cell={cell} top={top} on={cell.port.if_index === selected} onPick={onPick} totals={totals} />
+    <Jack key={cell.port.id} cell={cell} top={top} on={cell.port.if_index === selected} onPick={onPick} totals={totals} neighbor={portNeighbor(neighbors, cell.port.id)} />
   );
   return (
     <div className="face-wrap">
@@ -106,14 +107,16 @@ function FaceUnit({ unit, stacked, jack }: { unit: Unit; stacked: boolean; jack:
   );
 }
 
-function Jack({ cell, top, on, onPick, totals }: { cell: FacePort; top: boolean; on: boolean; onPick: (ifIndex: number) => void; totals: Totals }) {
+function Jack({ cell, top, on, onPick, totals, neighbor }: {
+  cell: FacePort; top: boolean; on: boolean; onPick: (ifIndex: number) => void; totals: Totals; neighbor: string | null;
+}) {
   const { t } = useI18n();
   const { port, label } = cell;
   const color = portColor(port);
   const util = utilPercent(port);
   const state = up(color) && color !== "unknown" ? `${t(`face.${color}`)}, ${percent(util)}` : t(`face.${color}`);
   return (
-    <Tooltip above={top} label={<PortTip port={port} totals={totals} />}>
+    <Tooltip above={top} label={<PortTip port={port} totals={totals} neighbor={neighbor} />}>
       <button
         type="button"
         className={`jack port-${color}`}
@@ -130,7 +133,7 @@ function Jack({ cell, top, on, onPick, totals }: { cell: FacePort; top: boolean;
 }
 
 /** PortTip is mounted only while its tooltip shows, so the totals load on demand. */
-function PortTip({ port, totals }: { port: Port; totals: Totals }) {
+function PortTip({ port, totals, neighbor }: { port: Port; totals: Totals; neighbor: string | null }) {
   const { t } = useI18n();
   const [due, setDue] = useState(false);
   useEffect(() => {
@@ -157,6 +160,7 @@ function PortTip({ port, totals }: { port: Port; totals: Totals }) {
       <span className="ptip-head">
         <strong className="mono">{portName(port)}</strong> {port.alias}
       </span>
+      {neighbor && <span className="ptip-head">{t("nb.tip", { text: neighbor })}</span>}
       {rows.map(([k, v]) => (
         <span key={k} className="ptip-row">
           <span>{t(k)}</span>
