@@ -139,6 +139,10 @@
   stroke-width: 3px;
   stroke-linejoin: round;
 }
+/* Drawn above the nodes and wider than a short link: clicks go to the device. */
+.map-ports {
+  pointer-events: none;
+}
 .map-ports.is-hover {
   visibility: hidden;
 }

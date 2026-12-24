@@ -1,6 +1,7 @@
 // Run with: npm test (node --test with TypeScript type stripping).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import dagre from "@dagrejs/dagre";
 import { buildModel, collapse, edgeLabel, edgeStyle, edgeWidth, layout, mapModes, nodeName, nodeRing, savedPositions, siteLabel, visibleGraph, worstStatus } from "./mapModel.ts";
 
@@ -252,4 +253,12 @@ test("an unmonitored neighbour does not change what a collapsed site says", () =
 test("utilisation is offered once a physical link carries a figure", () => {
   assert.deepEqual(mapModes(topo([node(1)], [edge(1, 2)])), ["status", "latency"]);
   assert.deepEqual(mapModes(topo([node(1)], [edge(1, 2), physical(1, 2, { util: 0 })])), ["status", "util", "latency"]);
+});
+
+test("port names never take a click meant for a device", () => {
+  // They are drawn above the nodes and are wider than a short link.
+  const css = readFileSync(new URL("../../styles/map.css", import.meta.url), "utf8");
+  assert.match(css, /(^|\n)\.map-ports\s*\{[^}]*pointer-events:\s*none;/);
+  // The line still opens the link and shows the names on hover.
+  assert.doesNotMatch(css, /\.map-edge(\s*>\s*line)?\s*\{[^}]*pointer-events:\s*none/);
 });
