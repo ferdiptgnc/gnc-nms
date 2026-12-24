@@ -73,7 +73,31 @@ tidak pernah ditimpa. Pengaturan opsional lewat variabel lingkungan:
 `GNC_ADMIN_EMAIL` (bawaan `admin@gnc.local`) dan `GNC_HTTP_PORT` (bawaan `8080`)
 untuk pemasangan pertama, `GNC_DIR` (folder pemasangan) dan `GNC_BRANCH`.
 Contoh: `curl -fsSL .../install.sh | sudo GNC_ADMIN_EMAIL=noc@gnc.co.id bash`.
-Dari folder kode yang sudah ada: `sudo ./install.sh`.
+Dari folder kode yang sudah ada: `sudo ./install.sh` (memakai kode di folder itu
+apa adanya, tanpa mengambil versi baru).
+
+### Perintah `gncnms` di server
+
+`install.sh` juga memasang perintah `gncnms` (dari `deploy/gncnms-cli.sh`) di
+`/usr/local/bin`. Ketik `gncnms` saja untuk menu bernomor, atau langsung:
+
+| Perintah | Fungsi |
+|---|---|
+| `gncnms update` | cadangkan, ambil versi terbaru, bangun ulang, tunggu sampai web menjawab |
+| `gncnms update --force` | bangun ulang walau sudah versi terbaru |
+| `gncnms status` | versi, kondisi web dan container |
+| `gncnms logs [baris]` | ikuti log aplikasi |
+| `gncnms backup` | cadangkan `deploy/.env` dan database ke `/var/backups/gnc-nms` |
+| `gncnms restart`, `start`, `stop` | jalankan ulang, jalankan, atau hentikan layanan |
+| `gncnms info` | alamat web, admin awal dan lokasi file |
+
+Setiap cadangan berada di foldernya sendiri (`env`, `database.sql.gz`, `version`);
+10 cadangan terbaru disimpan. Folder pemasangan dicatat di `/etc/gnc-nms.conf`
+(`GNC_APP_DIR`); tambahkan `GNC_BACKUP_DIR=/path` di file itu untuk memindahkan
+cadangan.
+
+Server yang dipasang sebelum perintah ini ada mendapatkannya setelah menjalankan
+perintah `curl ... | sudo bash` di atas sekali lagi.
 
 ## Mulai cepat dengan Docker Compose
 

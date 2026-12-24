@@ -7,7 +7,8 @@
 #   sudo ./install.sh
 #
 # Running it again updates the code and restarts the stack. deploy/.env, which holds
-# the secret key, is created once and never overwritten.
+# the secret key, is created once and never overwritten. It also installs the gncnms
+# command (deploy/gncnms-cli.sh): after that, "gncnms update" backs up and upgrades.
 #
 # Optional settings (environment variables):
 #   GNC_DIR          install directory when not run from a checkout (default /opt/gnc-nms)
@@ -181,6 +182,22 @@ if [ -z "$ready" ]; then
 	die "GNC NMS belum menjawab setelah 3 menit; lihat log di atas"
 fi
 
+# --- gncnms command -------------------------------------------------------------------
+
+# The copy goes in under a temporary name and is renamed, so a running "gncnms update"
+# keeps reading its own (old) file while this replaces it.
+CONF_FILE=/etc/gnc-nms.conf
+if [ -f "$APP_DIR/deploy/gncnms-cli.sh" ]; then
+	install -m 755 "$APP_DIR/deploy/gncnms-cli.sh" /usr/local/bin/.gncnms.new
+	mv -f /usr/local/bin/.gncnms.new /usr/local/bin/gncnms
+	if [ ! -f "$CONF_FILE" ]; then
+		printf '# Read by the gncnms command.\nGNC_APP_DIR=%s\n' "$APP_DIR" >"$CONF_FILE"
+	elif [ "$(env_get GNC_APP_DIR "$CONF_FILE")" != "$APP_DIR" ]; then
+		sed -i '/^GNC_APP_DIR=/d' "$CONF_FILE"
+		printf 'GNC_APP_DIR=%s\n' "$APP_DIR" >>"$CONF_FILE"
+	fi
+fi
+
 ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 cat <<EOF
 
@@ -204,9 +221,9 @@ cat <<EOF
   Pengaturan: $ENV_FILE
               Cadangkan file ini; GNC_SECRET_KEY di dalamnya tidak bisa dibuat ulang.
 
-  Log      : docker compose -f $COMPOSE_FILE logs -f gncnms
-  Berhenti : docker compose -f $COMPOSE_FILE down
-  Perbarui : jalankan install.sh ini lagi
+  Menu     : gncnms          (semua perintah: gncnms help)
+  Perbarui : gncnms update   (mencadangkan dulu, lalu mengambil versi terbaru)
+  Log      : gncnms logs
 
 Untuk produksi, pasang reverse proxy HTTPS (Caddy atau Nginx) di depan port $port.
 EOF
