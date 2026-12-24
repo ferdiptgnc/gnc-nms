@@ -683,3 +683,46 @@ func TestMissingCableBesideLiveOne(t *testing.T) {
 		t.Fatalf("unresolved: edges %q, want %q", got, want)
 	}
 }
+
+// A device that is down or unreachable keeps its last port figures, which say
+// nothing about the link now.
+func TestLinkToDeadDevice(t *testing.T) {
+	stale, live := port(21, 1, 2, "ether1"), port(11, 1, 1, "Gi1/0/1")
+	stale.OutBps = 900e6
+	live.OutBps = 100e6
+	row := []store.Neighbor{seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")}
+	for _, status := range []string{"down", "unreachable"} {
+		g := Build([]store.Device{dev(1, 1, "a", "up", 0), dev(2, 1, "b", status, 0)}, nil, scopeA, false)
+		AddNeighbors(&g, row, portMap(live, stale), scopeA)
+		if e := g.Edges[0]; e.Status != "down" || e.Util == nil || *e.Util != 10 || e.OutBps != 100e6 {
+			t.Errorf("%s far side: edge %+v util %v", status, e, e.Util)
+		}
+		g = Build([]store.Device{dev(1, 1, "a", status, 0), dev(2, 1, "b", status, 0)}, nil, scopeA, false)
+		AddNeighbors(&g, row, portMap(live, stale), scopeA)
+		if e := g.Edges[0]; e.Status != "down" || e.Util != nil || e.SpeedBps != 0 || e.InBps != 0 || e.OutBps != 0 {
+			t.Errorf("%s both sides: edge %+v util %v", status, e, e.Util)
+		}
+		// Only the reporter's side counts toward an external or unmonitored node.
+		out := seen("lldp", 1, 11, "Gi1/0/1", 9, 0, "xe-0")
+		out.RemoteTenantID = 2
+		g = Build([]store.Device{dev(1, 1, "a", status, 0)}, nil, scopeA, false)
+		AddNeighbors(&g, []store.Neighbor{out}, portMap(live), scopeA)
+		if e := g.Edges[0]; e.Status != "down" || e.Util != nil || e.OutBps != 0 {
+			t.Errorf("%s reporter, external: edge %+v util %v", status, e, e.Util)
+		}
+	}
+}
+
+func TestDownChildKeepsItsReplacedParentEdgeDown(t *testing.T) {
+	a, b := dev(1, 1, "a", "up", 0), dev(2, 1, "b", "down", 1)
+	g := Build([]store.Device{a, b}, map[int64]store.Device{1: a}, scopeA, false)
+	if len(g.Edges) != 1 || g.Edges[0].Status != "down" {
+		t.Fatalf("parent edge %+v", g.Edges)
+	}
+	stale := port(21, 1, 2, "ether1")
+	stale.OutBps = 900e6
+	AddNeighbors(&g, []store.Neighbor{seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")}, portMap(portsAB[11], stale), scopeA)
+	if e := g.Edges[0]; len(g.Edges) != 1 || !e.Parent || e.Status != "down" || e.Util == nil || *e.Util != 0 {
+		t.Fatalf("edges %+v", g.Edges)
+	}
+}

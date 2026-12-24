@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gncnms/internal/status"
 	"gncnms/internal/store"
 )
 
@@ -148,7 +149,9 @@ func (l *link) add(i int, n store.Neighbor, localKey, remoteKey string) {
 	remote.seen = append(remote.seen, n.RemotePort)
 }
 
-func (l *link) edge(ps ports) Edge {
+// edge draws the link. The ports of a device in dead say nothing about the link
+// now, as they keep the figures of its last poll.
+func (l *link) edge(ps ports, dead map[int64]bool) Edge {
 	sides := l.current()
 	from, to := sides[0], sides[1]
 	newest := slices.MaxFunc(l.rows, func(a, b store.Neighbor) int {
@@ -160,6 +163,10 @@ func (l *link) edge(ps ports) Edge {
 		e.Status = "stale"
 	}
 	for _, s := range sides {
+		if dead[s.device] {
+			e.Status = "down"
+			continue
+		}
 		for _, key := range s.keys {
 			p, ok := ps.byEnd[end{s.device, key}]
 			if !ok {
@@ -177,7 +184,7 @@ func (l *link) edge(ps ports) Edge {
 		}
 	}
 	for _, s := range sides {
-		if p, ok := ps.byEnd[end{s.device, s.key()}]; ok {
+		if p, ok := ps.byEnd[end{s.device, s.key()}]; ok && !dead[s.device] {
 			e.SpeedBps, e.InBps, e.OutBps = p.SpeedBps, p.InBps, p.OutBps
 			break
 		}
@@ -188,12 +195,15 @@ func (l *link) edge(ps ports) Edge {
 // AddNeighbors draws the physical links that the neighbour rows describe. Only
 // rows reported by a device on the map are drawn. A neighbour outside sc goes
 // to the external node, with nothing but what the reporter's own port shows. A
-// parent edge between the two nodes of a physical link is replaced by it.
+// parent edge between the two nodes of a physical link is replaced by it. A link
+// to a device that is down or unreachable is down.
 func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc store.Scope) {
 	onMap := map[int64]Node{}
+	dead := map[int64]bool{} // the statuses that take a parent edge down
 	for _, n := range g.Nodes {
 		if n.DeviceID != 0 {
 			onMap[n.DeviceID] = n
+			dead[n.DeviceID] = n.Status == status.Down || n.Status == status.Unreachable
 		}
 	}
 	rows := slices.Clone(ns)
@@ -264,7 +274,7 @@ func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc st
 		return true
 	})
 	for _, l := range links {
-		e := l.edge(ps)
+		e := l.edge(ps, dead)
 		e.Parent = replaced[pair(e.From, e.To)]
 		g.Edges = append(g.Edges, e)
 	}
