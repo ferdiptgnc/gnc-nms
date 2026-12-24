@@ -1,5 +1,5 @@
 // Package routerostest runs a small fake RouterOS API server for tests and
-// the dev stack. It answers /login and three print commands from fixed rows,
+// the dev stack. It answers /login and four print commands from fixed rows,
 // honouring .proplist.
 package routerostest
 
@@ -35,6 +35,7 @@ type Options struct {
 	User, Password      string
 	Plain               bool
 	Leases, Pools, Used []map[string]string
+	Neighbors           []map[string]string
 	CertFile, KeyFile   string // when set: load, or create there if missing
 }
 
@@ -64,6 +65,7 @@ func Start(opts Options) (*Server, error) {
 			"/ip/dhcp-server/lease/print": opts.Leases,
 			"/ip/pool/print":              opts.Pools,
 			"/ip/pool/used/print":         opts.Used,
+			"/ip/neighbor/print":          opts.Neighbors,
 		},
 		conns: map[net.Conn]struct{}{},
 	}

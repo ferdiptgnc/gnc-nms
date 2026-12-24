@@ -34,6 +34,7 @@ type Store struct {
 	Periods        *Periods
 	Monitor        *Monitor
 	Forecasts      *Forecasts
+	Neighbors      *Neighbors
 }
 
 // New builds a Store. box encrypts secrets at rest.
@@ -59,6 +60,7 @@ func New(pool *pgxpool.Pool, box *secret.Box) *Store {
 	s.Periods = &Periods{pool: pool}
 	s.Monitor = &Monitor{pool: pool}
 	s.Forecasts = &Forecasts{pool: pool}
+	s.Neighbors = &Neighbors{pool: pool}
 	return s
 }
 

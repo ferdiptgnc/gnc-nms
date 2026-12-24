@@ -38,6 +38,7 @@ type Router interface {
 	Leases(ctx context.Context) ([]routeros.Lease, error)
 	Pools(ctx context.Context) ([]routeros.Pool, error)
 	PoolsUsed(ctx context.Context) (map[string]int, error)
+	Neighbors(ctx context.Context) ([]map[string]string, error)
 	Close() error
 }
 

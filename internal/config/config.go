@@ -34,6 +34,8 @@ type Config struct {
 	Timezone *time.Location
 	// ForecastInterval is how often the capacity forecast is recomputed.
 	ForecastInterval time.Duration
+	// TopologyInterval is how often neighbour tables are collected.
+	TopologyInterval time.Duration
 }
 
 func env(k, def string) string {
@@ -80,6 +82,9 @@ func Load() (Config, error) {
 	}
 	if c.ForecastInterval, err = time.ParseDuration(env("GNC_FORECAST_INTERVAL", "1h")); err != nil || c.ForecastInterval < 15*time.Minute {
 		return c, fmt.Errorf("invalid GNC_FORECAST_INTERVAL (minimum 15m)")
+	}
+	if c.TopologyInterval, err = time.ParseDuration(env("GNC_TOPOLOGY_INTERVAL", "30m")); err != nil || c.TopologyInterval < 5*time.Minute {
+		return c, fmt.Errorf("invalid GNC_TOPOLOGY_INTERVAL (minimum 5m)")
 	}
 	// Unlike other settings, set-but-empty is not the default here.
 	tz, ok := os.LookupEnv("GNC_TIMEZONE")

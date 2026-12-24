@@ -96,7 +96,7 @@ const deviceCols = `d.id, d.tenant_id, d.hostname, d.ip, d.snmp_credential_id, d
 	d.version, d.serial, d.sys_name, d.sys_descr, d.sys_object_id, d.location, d.status, d.status_reason,
 	d.status_state, d.last_polled_at, d.last_poll_ms, d.uptime_s, d.icmp_rtt_ms, d.icmp_loss, d.disabled, d.tags,
 	d.created_at, t.name AS tenant_name, t.down_after AS tenant_down_after,
-	d.api_credential_id, d.api_cert_sha256,
+	d.api_credential_id, d.api_cert_sha256, d.lldp_chassis_id,
 	(SELECT p.tenant_id FROM devices p WHERE p.id = d.parent_id) AS parent_tenant_id`
 
 const deviceFrom = " FROM devices d JOIN tenants t ON t.id = d.tenant_id "
@@ -281,6 +281,13 @@ func (r *Devices) Delete(ctx context.Context, sc Scope, id int64) error {
 // is unscoped (collector only).
 func (r *Devices) SetAPIPin(ctx context.Context, id int64, sha string) error {
 	_, err := r.pool.Exec(ctx, "UPDATE devices SET api_cert_sha256=$2 WHERE id=$1 AND api_cert_sha256=''", id, sha)
+	return err
+}
+
+// SetLLDPChassis records the chassis ID a device announces over LLDP. It is
+// unscoped (collector only).
+func (r *Devices) SetLLDPChassis(ctx context.Context, id int64, chassis string) error {
+	_, err := r.pool.Exec(ctx, "UPDATE devices SET lldp_chassis_id=$2 WHERE id=$1", id, chassis)
 	return err
 }
 

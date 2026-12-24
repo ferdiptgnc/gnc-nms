@@ -147,6 +147,8 @@ GNC_HTTP_PORT=$GNC_HTTP_PORT
 GNC_POLL_INTERVAL=60s
 # Jarak antar perhitungan prediksi kapasitas (minimal 15m).
 GNC_FORECAST_INTERVAL=1h
+# Jarak antar pengumpulan tetangga LLDP/CDP/MikroTik (minimal 5m).
+GNC_TOPOLOGY_INTERVAL=30m
 GNC_POLL_WORKERS=64
 # Zona waktu batas hari dan bulan laporan ketersediaan.
 GNC_TIMEZONE=Asia/Jakarta

@@ -171,3 +171,22 @@ func TestForecastIntervalConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestTopologyIntervalConfig(t *testing.T) {
+	t.Setenv("GNC_DATABASE_URL", "postgres://x")
+	t.Setenv("GNC_SECRET_KEY", key(32))
+	t.Setenv("GNC_TOPOLOGY_INTERVAL", "")
+	if c, err := Load(); err != nil || c.TopologyInterval != 30*time.Minute {
+		t.Fatalf("default: %v %v", c.TopologyInterval, err)
+	}
+	t.Setenv("GNC_TOPOLOGY_INTERVAL", "5m")
+	if c, err := Load(); err != nil || c.TopologyInterval != 5*time.Minute {
+		t.Fatalf("5m: %v %v", c.TopologyInterval, err)
+	}
+	for _, v := range []string{"4m", "0", "-1h", "abc"} {
+		t.Setenv("GNC_TOPOLOGY_INTERVAL", v)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "GNC_TOPOLOGY_INTERVAL") {
+			t.Fatalf("%s: want GNC_TOPOLOGY_INTERVAL error, got %v", v, err)
+		}
+	}
+}

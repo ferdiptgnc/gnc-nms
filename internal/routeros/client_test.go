@@ -178,13 +178,13 @@ func TestPlainOnlyWhenChosen(t *testing.T) {
 	}
 }
 
-func TestOnlyThreeReadCommands(t *testing.T) {
+func TestOnlyFourReadCommands(t *testing.T) {
 	typ := reflect.TypeFor[*routeros.Conn]()
 	var methods []string
 	for i := range typ.NumMethod() {
 		methods = append(methods, typ.Method(i).Name)
 	}
-	if want := []string{"Close", "Leases", "Pools", "PoolsUsed"}; !slices.Equal(methods, want) {
+	if want := []string{"Close", "Leases", "Neighbors", "Pools", "PoolsUsed"}; !slices.Equal(methods, want) {
 		t.Fatalf("exported methods of *Conn = %v, want %v", methods, want)
 	}
 
@@ -199,7 +199,10 @@ func TestOnlyThreeReadCommands(t *testing.T) {
 	if _, err := conn.PoolsUsed(t.Context()); err != nil {
 		t.Fatalf("PoolsUsed: %v", err)
 	}
-	want := []string{"/login", "/ip/dhcp-server/lease/print", "/ip/pool/print", "/ip/pool/used/print"}
+	if _, err := conn.Neighbors(t.Context()); err != nil {
+		t.Fatalf("Neighbors: %v", err)
+	}
+	want := []string{"/login", "/ip/dhcp-server/lease/print", "/ip/pool/print", "/ip/pool/used/print", "/ip/neighbor/print"}
 	if got := srv.Commands(); !slices.Equal(got, want) {
 		t.Fatalf("commands = %q, want %q", got, want)
 	}
@@ -208,6 +211,7 @@ func TestOnlyThreeReadCommands(t *testing.T) {
 		{"/ip/dhcp-server/lease/print", "=.proplist=active-address,address,active-mac-address,mac-address,host-name,comment,status,server,expires-after"},
 		{"/ip/pool/print", "=.proplist=name,ranges"},
 		{"/ip/pool/used/print", "=.proplist=pool"},
+		{"/ip/neighbor/print", "=.proplist=interface,address,mac-address,identity,platform,interface-name,discovered-by"},
 	}
 	if got := srv.Sentences()[1:]; !slices.EqualFunc(got, wantWords, slices.Equal[[]string]) {
 		t.Fatalf("sentences = %q, want %q", got, wantWords)
@@ -532,5 +536,25 @@ func TestTwentyThousandLeasesFit(t *testing.T) {
 	}
 	if l := leases[19999]; l.IP != "10.0.78.31" || l.Name != "laptop-keuangan-19999" || l.Status != "bound" || l.ExpiresAfter != 24*time.Hour-time.Second {
 		t.Fatalf("last lease = %+v", l)
+	}
+}
+
+func TestNeighbors(t *testing.T) {
+	row := map[string]string{"interface": "ether1", "address": "10.0.0.2", "mac-address": "00:1A:2B:3C:4D:5E",
+		"identity": "sw", "platform": "MikroTik", "interface-name": "ether2", "discovered-by": "mndp"}
+	extra := maps.Clone(row)
+	extra["version"] = "7.16" // not asked for
+	srv := startFake(t, routerostest.Options{Neighbors: []map[string]string{extra}})
+	conn, _ := mustDial(t, configFor(srv))
+	got, err := conn.Neighbors(t.Context())
+	if err != nil {
+		t.Fatalf("Neighbors: %v", err)
+	}
+	if len(got) != 1 || !maps.Equal(got[0], row) {
+		t.Fatalf("got %v", got)
+	}
+	want := []string{"/ip/neighbor/print", "=.proplist=interface,address,mac-address,identity,platform,interface-name,discovered-by"}
+	if last := srv.Sentences()[len(srv.Sentences())-1]; !slices.Equal(last, want) {
+		t.Fatalf("sentence %v", last)
 	}
 }

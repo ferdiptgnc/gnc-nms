@@ -10,7 +10,7 @@ import (
 )
 
 func TestDemoData(t *testing.T) {
-	leases, pools, used := routerostest.Demo()
+	leases, pools, used, _ := routerostest.Demo()
 	srv, err := routerostest.Start(routerostest.Options{
 		User: "gnc-nms", Password: "gnc-demo-api",
 		Leases: leases, Pools: pools, Used: used,

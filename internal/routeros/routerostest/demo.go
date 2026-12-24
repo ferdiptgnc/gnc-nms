@@ -2,10 +2,10 @@ package routerostest
 
 import "strconv"
 
-// Demo returns the DHCP leases, pools and used addresses of the demo router
-// in the dev stack: an office pool with room to spare and a guest pool that
-// is 90.9% used.
-func Demo() (leases, pools, used []map[string]string) {
+// Demo returns the DHCP leases, pools, used addresses and neighbours of the
+// demo router in the dev stack: an office pool with room to spare and a guest
+// pool that is 90.9% used. It has no neighbours yet.
+func Demo() (leases, pools, used, neighbors []map[string]string) {
 	bound := func(key, name, ip, mac, expires string) map[string]string {
 		return map[string]string{
 			key: name, "active-address": ip, "active-mac-address": mac,
@@ -29,5 +29,5 @@ func Demo() (leases, pools, used []map[string]string) {
 	for i := 10; i <= 19; i++ {
 		used = append(used, map[string]string{"pool": "pool-tamu", "address": "10.20.0." + strconv.Itoa(i)})
 	}
-	return leases, pools, used
+	return leases, pools, used, nil
 }

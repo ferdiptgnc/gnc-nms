@@ -35,7 +35,8 @@ func (f *fakeRouter) Pools(context.Context) ([]routeros.Pool, error)   { return 
 func (f *fakeRouter) PoolsUsed(context.Context) (map[string]int, error) {
 	return f.used, nil
 }
-func (f *fakeRouter) Close() error { return nil }
+func (f *fakeRouter) Neighbors(context.Context) ([]map[string]string, error) { return nil, nil }
+func (f *fakeRouter) Close() error                                           { return nil }
 
 type memWriter struct {
 	mu      sync.Mutex

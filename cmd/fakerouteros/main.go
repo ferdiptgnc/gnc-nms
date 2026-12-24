@@ -31,12 +31,12 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	leases, pools, used := routerostest.Demo()
+	leases, pools, used, neighbors := routerostest.Demo()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv, err := routerostest.Start(routerostest.Options{
 		Listen: *listen, User: *user, Password: *password,
-		Leases: leases, Pools: pools, Used: used,
+		Leases: leases, Pools: pools, Used: used, Neighbors: neighbors,
 		CertFile: *certFile, KeyFile: *keyFile,
 	})
 	if err != nil {

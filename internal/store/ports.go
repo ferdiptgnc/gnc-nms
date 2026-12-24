@@ -71,6 +71,12 @@ func (r *Ports) ListByDevice(ctx context.Context, sc Scope, deviceID int64) ([]P
 		WHERE p.device_id=$1 AND ($2::bool OR p.tenant_id = ANY($3)) ORDER BY p.if_index`, deviceID, all, ids))
 }
 
+// All returns every port across tenants (background jobs only).
+func (r *Ports) All(ctx context.Context) ([]Port, error) {
+	return many[Port](r.pool.Query(ctx, "SELECT "+portCols+` FROM ports p JOIN devices d ON d.id=p.device_id
+		ORDER BY p.device_id, p.if_index`))
+}
+
 // Top returns the busiest ports in the scope by max(in,out) bps.
 func (r *Ports) Top(ctx context.Context, sc Scope, limit int) ([]Port, error) {
 	all, ids := sc.args()

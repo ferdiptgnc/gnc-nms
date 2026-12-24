@@ -1,5 +1,5 @@
-// Package routeros reads DHCP leases and pools from a MikroTik router over
-// the RouterOS API, by TLS with a pinned certificate unless plain is chosen.
+// Package routeros reads DHCP leases, pools and neighbours from a MikroTik
+// router over the RouterOS API, by TLS with a pinned certificate unless plain is chosen.
 package routeros
 
 import (
@@ -24,10 +24,12 @@ const (
 	cmdLeases    = "/ip/dhcp-server/lease/print"
 	cmdPools     = "/ip/pool/print"
 	cmdPoolsUsed = "/ip/pool/used/print"
+	cmdNeighbors = "/ip/neighbor/print"
 
 	propsLeases    = "=.proplist=active-address,address,active-mac-address,mac-address,host-name,comment,status,server,expires-after"
 	propsPools     = "=.proplist=name,ranges"
 	propsPoolsUsed = "=.proplist=pool"
+	propsNeighbors = "=.proplist=interface,address,mac-address,identity,platform,interface-name,discovered-by"
 )
 
 const defaultTimeout = 15 * time.Second
@@ -44,7 +46,8 @@ type Config struct {
 	Timeout        time.Duration // bounds dial+login and each command; 0 means 15s
 }
 
-// Conn is a logged-in router connection that can only read leases and pools.
+// Conn is a logged-in router connection that can only read leases, pools and
+// neighbours.
 type Conn struct {
 	nc      net.Conn
 	lc      *limitedConn // nc as the library reads it
@@ -193,6 +196,12 @@ func (c *Conn) PoolsUsed(ctx context.Context) (map[string]int, error) {
 		used[m["pool"]]++
 	}
 	return used, nil
+}
+
+// Neighbors reads the neighbours the router discovered, as the properties it
+// sent.
+func (c *Conn) Neighbors(ctx context.Context) ([]map[string]string, error) {
+	return c.rows(ctx, cmdNeighbors, propsNeighbors)
 }
 
 // Close ends the connection.

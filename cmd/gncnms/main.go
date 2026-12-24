@@ -28,6 +28,7 @@ import (
 	"gncnms/internal/forecast"
 	"gncnms/internal/metrics"
 	"gncnms/internal/mib"
+	"gncnms/internal/neighbors"
 	"gncnms/internal/notify"
 	"gncnms/internal/poller"
 	"gncnms/internal/pollerpack"
@@ -168,6 +169,8 @@ func server(ctx context.Context, log *slog.Logger) error {
 	collector := &clients.Collector{Store: st, Writer: vm, Dial: clients.DialRouterOS, Log: log,
 		OnPools: func(o clients.PoolOutcome) { engine.HandlePools(ctx, o) },
 		OnPass:  func(eligible map[int64]bool) { engine.ReconcilePools(ctx, eligible, time.Now()) }}
+	neighborCollector := neighbors.NewCollector(neighbors.Deps{Store: st, DialSNMP: snmpx.Dial,
+		DialRouter: clients.DialRouterOS, Log: log}, cfg.TopologyInterval, 4)
 	// Its 30-day queries over a big tenant's ports outlast a chart's timeout.
 	forecaster := forecast.NewJob(st, metrics.NewVMWithTimeout(cfg.VMURL, 2*time.Minute), cfg.Timezone, log)
 	runner := &discovery.Runner{Store: st, Probe: discovery.SNMPProbe(161, 2*time.Second), Log: log}
@@ -177,7 +180,16 @@ func server(ctx context.Context, log *slog.Logger) error {
 		Store:    st, Sessions: auth.NewSessions(pool), Graph: vm, Hub: hub, Static: web.Dist(), Log: log,
 		ForecastInterval: cfg.ForecastInterval,
 		RunForecast:      func(context.Context) error { forecaster.Kick(); return nil },
-		PollNow:          func(ctx context.Context, id int64) error { _, err := sched.PollNow(ctx, id); return err },
+		PollNow: func(pctx context.Context, id int64) error {
+			_, err := sched.PollNow(pctx, id)
+			// Neighbours follow in the background, until the app shuts down.
+			go func() {
+				if err := neighborCollector.CollectDevice(ctx, id); err != nil && ctx.Err() == nil {
+					log.Warn("neighbors: collect", "device", id, "err", err)
+				}
+			}()
+			return err
+		},
 		Discover: func(job store.DiscoveryJob) {
 			go func() {
 				if err := runner.Execute(context.Background(), job); err != nil {
@@ -205,6 +217,7 @@ func server(ctx context.Context, log *slog.Logger) error {
 	go forecaster.Run(ctx, cfg.ForecastInterval)
 	go csched.Run(ctx)
 	go collector.Run(ctx)
+	go neighborCollector.Run(ctx)
 	go clients.RunPurge(ctx, st, cfg.ClientRetention, 24*time.Hour, log)
 	go func() {
 		<-ctx.Done()
