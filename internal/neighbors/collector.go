@@ -1,6 +1,7 @@
 package neighbors
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -210,6 +211,11 @@ func (c *Collector) collect(ctx context.Context, deviceID int64, ix *Index) erro
 	}
 	if useAPI {
 		found, err := c.readRouterOS(rctx, d, ports)
+		if err == nil {
+			// The router's list includes what it learned over LLDP, so it
+			// replaces the rows read by SNMP, which can only be LLDP's.
+			res.found = nil
+		}
 		res.table("RouterOS", found, false, err)
 	}
 	// A shutdown is not a failure of the device.
@@ -220,7 +226,7 @@ func (c *Collector) collect(ctx context.Context, deviceID int64, ix *Index) erro
 		return errors.Join(res.errs...)
 	}
 
-	found, complete := res.found, len(res.errs) == 0 && !res.cut
+	found, complete := merge(res.found), len(res.errs) == 0 && !res.cut
 	if len(found) > maxNeighbors {
 		c.d.Log.Warn("neighbors: list cut short", "device", d.ID, "neighbors", len(found), "kept", maxNeighbors)
 		found, complete = found[:maxNeighbors], false
@@ -241,6 +247,32 @@ func (c *Collector) collect(ctx context.Context, deviceID int64, ix *Index) erro
 		return fmt.Errorf("save neighbors: %w", err)
 	}
 	return errors.Join(res.errs...)
+}
+
+// merge joins the entries that would be stored in one row, which would
+// otherwise overwrite each other. Each field takes its first non-empty value,
+// and the entries keep their order. LLDP can list a neighbour twice, as a stale
+// and a fresh entry.
+func merge(found []Neighbor) []Neighbor {
+	type key struct{ protocol, localPort, chassis, port string }
+	at := map[key]int{}
+	var out []Neighbor
+	for _, n := range found {
+		k := key{n.Protocol, n.LocalPortName, n.RemoteChassisID, n.RemotePort}
+		i, ok := at[k]
+		if !ok {
+			at[k] = len(out)
+			out = append(out, n)
+			continue
+		}
+		m := &out[i]
+		m.LocalIfIndex = cmp.Or(m.LocalIfIndex, n.LocalIfIndex)
+		m.RemoteSysName = cmp.Or(m.RemoteSysName, n.RemoteSysName)
+		m.RemotePortDescr = cmp.Or(m.RemotePortDescr, n.RemotePortDescr)
+		m.RemoteMgmtIP = cmp.Or(m.RemoteMgmtIP, n.RemoteMgmtIP)
+		m.RemotePlatform = cmp.Or(m.RemotePlatform, n.RemotePlatform)
+	}
+	return out
 }
 
 func nonZero(id int64) *int64 {

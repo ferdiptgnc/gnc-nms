@@ -468,3 +468,47 @@ func TestCollectorRunOnce(t *testing.T) {
 		t.Fatalf("rows %v", got)
 	}
 }
+
+func TestCollectorMergesDuplicateKeys(t *testing.T) {
+	e := newEnv(t)
+	d := e.device(t, "10.0.0.1", deviceOpts{})
+	// A stale and a fresh entry of one neighbour differ only in remIndex, so
+	// they share the key of a row. Each has something the other lacks.
+	e.snmp.data = append(remEntry("0.1.1", 7, []byte("sw"), 7, []byte("p1"), "first", "sw"),
+		remEntry("0.1.2", 7, []byte("sw"), 7, []byte("p1"), "", "sw-later")...)
+	e.snmp.data = append(e.snmp.data, pdu(manRoot, "3.0.1.2.1.4.10.0.0.9", snmpx.Int(2)))
+	e.collect(t, d.ID)
+	got := e.rows(t)
+	if len(got) != 1 || got[0].RemotePortDescr != "first" || got[0].RemoteSysName != "sw" || got[0].RemoteMgmtIP != "10.0.0.9" {
+		t.Fatalf("rows %+v", got)
+	}
+}
+
+func TestCollectorRouterOSReplacesLLDP(t *testing.T) {
+	for name, apiDown := range map[string]bool{"API answers": false, "API fails": true} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			srv, cred := e.router(t, []map[string]string{{"interface": "ether1", "identity": "from-api", "discovered-by": "lldp"}})
+			d := e.device(t, "127.0.0.1", deviceOpts{vendor: "mikrotik", apiCred: &cred})
+			e.snmp.data = append(lldpOne("0.1.1", "from-snmp"), snmpx.PDU{OID: lldpLocChassis, Value: snmpx.Bytes(testMAC)})
+			want, complete := "from-api", true
+			if apiDown {
+				srv.Close()
+				want, complete = "from-snmp", false
+			}
+			if err := e.c.CollectDevice(context.Background(), d.ID); (err != nil) != apiDown {
+				t.Fatalf("err %v", err)
+			}
+			if got := e.rows(t); len(got) != 1 || got[0].RemoteSysName != want {
+				t.Fatalf("rows %+v", got)
+			}
+			if at := e.neighborsAt(t, d.ID); (at != nil) != complete {
+				t.Fatalf("neighbors_at %v", at)
+			}
+			got, err := e.st.Devices.ByID(context.Background(), d.ID)
+			if err != nil || got.LLDPChassisID != testMACText {
+				t.Fatalf("chassis %q %v", got.LLDPChassisID, err)
+			}
+		})
+	}
+}
