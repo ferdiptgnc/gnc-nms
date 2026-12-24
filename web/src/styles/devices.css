@@ -432,6 +432,8 @@
 }
 .chart-legend strong {
   color: var(--ink);
+  /* Room for "999.99 Mbps", so that a longer value does not push the row around. */
+  min-width: 9ch;
 }
 .chart-key {
   width: 10px;
@@ -445,6 +447,9 @@
 .chart-when {
   flex-basis: 100%;
   justify-content: flex-end;
+}
+.chart-when-idle {
+  visibility: hidden;
 }
 
 /* ---------- device tabs: ports, graphs, clients, tables, SNMP walk ---------- */

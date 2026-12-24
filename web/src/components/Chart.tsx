@@ -192,7 +192,10 @@ export function Chart({ deviceId, kind, range, ifIndex, title, height = 200, par
               </li>
             )}
             {offScale && marksNow?.threshold && <li>{t("chart.thresholdOff", { label: marksNow.threshold.label })}</li>}
-            {when !== undefined && <li className="chart-when num">{fmtClock(new Date(when * 1000).toISOString(), locale)} WIB</li>}
+            {/* Always present, so that the plot below does not move when the pointer enters it. */}
+            <li className={`chart-when num${when === undefined ? " chart-when-idle" : ""}`} aria-hidden={when === undefined}>
+              {when !== undefined ? `${fmtClock(new Date(when * 1000).toISOString(), locale)} WIB` : "\u00a0"}
+            </li>
           </ul>
           <div ref={box} className="chart-plot" />
           {marksNow && <MarkText marks={marksNow} />}
