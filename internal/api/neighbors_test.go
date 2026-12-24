@@ -631,6 +631,10 @@ func TestNeighborsNameFoldKeepsChassisApart(t *testing.T) {
 		{"two chassis, one name", false, func(m *int64) []store.NeighborRow {
 			return []store.NeighborRow{row("cdp", "", "", m), row("lldp", macY, "", nil), row("mndp", macZ, "", nil)}
 		}, []string{"matched [cdp]", macY + " [lldp]", macZ + " [mndp]"}},
+		// One router reports different interface MACs over LLDP and MNDP.
+		{"two MACs on the matched side", false, func(m *int64) []store.NeighborRow {
+			return []store.NeighborRow{row("lldp", macX, "", m), row("mndp", macZ, "", m), row("cdp", "", "", nil)}
+		}, []string{"matched [lldp cdp mndp]"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t)

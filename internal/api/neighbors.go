@@ -296,13 +296,11 @@ func (g *grouping) union(i, j int) {
 	}
 }
 
-// chassisCount is the number of distinct MAC chassis in the groups together.
-func (g *grouping) chassisCount(roots ...int) int {
-	all := map[string]bool{}
-	for _, r := range roots {
-		maps.Copy(all, g.macs[g.find(r)])
-	}
-	return len(all)
+// conflict reports whether both groups have MAC chassis and share none. A
+// group's own MACs may differ: one router reports several interface MACs.
+func (g *grouping) conflict(i, j int) bool {
+	a, b := g.macs[g.find(i)], g.macs[g.find(j)]
+	return len(a) > 0 && len(b) > 0 && !overlaps(a, b)
 }
 
 // identity is the management IPs and names a group reports for its neighbour.
@@ -340,7 +338,7 @@ func (g *grouping) identities(links []link) map[int]identity {
 // groupLinks groups the rows that describe one neighbour on one local port.
 // Matched rows go by device. Unmatched rows join each other, and then fold into
 // matched groups, by MAC chassis or management IP before anything goes by name.
-// A name never brings two different chassis together. A group lists its matched
+// A name never joins two groups whose chassis differ. A group lists its matched
 // rows first, newest first, then by preferred protocol.
 func groupLinks(links []link) [][]link {
 	slices.SortFunc(links, func(a, b link) int {
@@ -458,7 +456,7 @@ func (g *grouping) foldByAddress(links []link) (ambiguous map[int]bool) {
 }
 
 // joinByName joins the unmatched groups left over that share a name on a port,
-// as far as that does not put two chassis together.
+// as far as their chassis do not conflict.
 func (g *grouping) joinByName(links []link, ambiguous map[int]bool) {
 	var names []string // in order of first appearance, for a stable result
 	named := map[string][]int{}
@@ -485,7 +483,7 @@ func (g *grouping) joinByName(links []link, ambiguous map[int]bool) {
 			}
 		}
 		// With several chassis around, a row without one could belong to any.
-		if len(withMAC) == 1 && g.chassisCount(withMAC[0]) == 1 {
+		if len(withMAC) == 1 {
 			without = append(without, withMAC[0])
 		}
 		for _, root := range without {
@@ -495,9 +493,9 @@ func (g *grouping) joinByName(links []link, ambiguous map[int]bool) {
 }
 
 // foldByName folds each unmatched group left over into the one matched group on
-// its port that shares its name without adding a second chassis. When different
-// chassis claim the same matched group, only one of them could be it, so none
-// of them folds.
+// its port that shares its name and has no conflicting chassis. When groups with
+// different chassis claim the same matched group, only one of them could be it,
+// so none of them folds.
 func (g *grouping) foldByName(links []link, ambiguous map[int]bool) {
 	matched, unmatched := g.roots(links)
 	// A matched group is known by what its matched rows say, not by what has
@@ -522,7 +520,7 @@ func (g *grouping) foldByName(links []link, ambiguous map[int]bool) {
 		}
 		var fits []int
 		for _, m := range matched {
-			if links[m].place() == links[u].place() && overlaps(ids[u].names, names[m]) && g.chassisCount(u, m) < 2 {
+			if links[m].place() == links[u].place() && overlaps(ids[u].names, names[m]) && !g.conflict(u, m) {
 				fits = append(fits, m)
 			}
 		}
@@ -534,8 +532,9 @@ func (g *grouping) foldByName(links []link, ambiguous map[int]bool) {
 			claims[fits[0]] = append(claims[fits[0]], u)
 		}
 	}
+	// Groups still apart share no MAC, so two claims are two different boxes.
 	for _, rivals := range claims {
-		if g.chassisCount(rivals...) > 1 {
+		if len(rivals) > 1 {
 			for _, u := range rivals {
 				delete(folds, u)
 			}
