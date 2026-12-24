@@ -25,10 +25,7 @@ func ParseMikroTikSNMP(table []snmpx.PDU, ports []LocalPort) []Neighbor {
 			continue
 		}
 		if i := integer(r.cols[8]); i > 0 {
-			n.LocalIfIndex = i
-			if p, ok := portByIndex(ports, i); ok {
-				n.LocalPortName = p.label()
-			}
+			n.LocalIfIndex, n.LocalPortName = i, ifIndexName(ports, i)
 		}
 		out = append(out, n)
 	}

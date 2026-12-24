@@ -82,6 +82,19 @@ func portByIndex(ports []LocalPort, ifIndex int) (LocalPort, bool) {
 	return ports[i], true
 }
 
+// ifIndexName names the local port at ifIndex. A port that is unknown or has no
+// name is called by its number, so that rows of different ports stay apart; it
+// is "" when there is no ifIndex.
+func ifIndexName(ports []LocalPort, ifIndex int) string {
+	if ifIndex <= 0 {
+		return ""
+	}
+	if p, ok := portByIndex(ports, ifIndex); ok && p.label() != "" {
+		return p.label()
+	}
+	return "ifIndex " + strconv.Itoa(ifIndex)
+}
+
 // FormatMAC renders six octets as "aa:bb:cc:dd:ee:ff"; any other length is "".
 func FormatMAC(b []byte) string {
 	if len(b) != 6 {
@@ -91,14 +104,14 @@ func FormatMAC(b []byte) string {
 }
 
 // clean makes device-supplied text safe to store: valid UTF-8 without control
-// characters.
+// characters or surrounding space.
 func clean(s string) string {
-	return strings.Map(func(r rune) rune {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
-	}, snmpx.Sanitize([]byte(s)))
+	}, snmpx.Sanitize([]byte(s))))
 }
 
 // text is the cleaned content of an OCTET STRING; other value types are "".

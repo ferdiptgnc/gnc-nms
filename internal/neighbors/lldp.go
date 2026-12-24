@@ -1,8 +1,10 @@
 package neighbors
 
 import (
+	"cmp"
 	"net/netip"
 	"slices"
+	"strconv"
 
 	"gncnms/internal/snmpx"
 )
@@ -71,25 +73,25 @@ func lldpID(v snmpx.Value, subtype, macType, netType int) string {
 }
 
 // lldpLocalPort finds the port behind localPortNum, which is not necessarily an
-// ifIndex. When none matches, the index is 0 and the name is the raw port id.
+// ifIndex. When none matches, the index is 0. A port without a name is called by
+// its raw port id, else its description, else localPortNum: never "".
 func lldpLocalPort(portNum int, loc row, ports []LocalPort) (int, string) {
 	subtype := integer(loc.cols[2])
 	id := lldpID(loc.cols[3], subtype, portMAC, portNetAddr)
+	desc := text(loc.cols[4])
 	var p LocalPort
 	ok := false
 	if subtype == portIfName || subtype == portLocal {
 		p, ok = findPort(ports, id, byName, byDescr)
 	}
 	if !ok {
-		p, ok = findPort(ports, text(loc.cols[4]), byDescr, byAlias)
+		p, ok = findPort(ports, desc, byDescr, byAlias)
 	}
 	if !ok {
 		p, ok = portByIndex(ports, portNum)
 	}
-	if !ok {
-		return 0, id
-	}
-	return p.IfIndex, p.label()
+	// p is the zero port when nothing matched.
+	return p.IfIndex, cmp.Or(p.label(), id, desc, "port "+strconv.Itoa(portNum))
 }
 
 // lldpMgmtAddrs maps (localPortNum, remIndex) to a management address, IPv4

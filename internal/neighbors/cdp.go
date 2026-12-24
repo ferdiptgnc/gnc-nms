@@ -24,9 +24,7 @@ func ParseCDP(cache []snmpx.PDU, ports []LocalPort) []Neighbor {
 		if !n.identified() {
 			continue
 		}
-		if p, ok := portByIndex(ports, n.LocalIfIndex); ok {
-			n.LocalPortName = p.label()
-		}
+		n.LocalPortName = ifIndexName(ports, n.LocalIfIndex)
 		out = append(out, n)
 	}
 	return out

@@ -69,8 +69,9 @@ func TestParseLLDP(t *testing.T) {
 		remEntry("0.12.1", 4, testMAC, 5, []byte("Gi1/0/1"), "uplink", coreName)...)
 	got := ParseLLDP(rem, nil, nil, nil)
 	want := []Neighbor{
-		{Protocol: "lldp", RemoteChassisID: testMACText, RemoteSysName: coreName, RemotePort: "Gi1/0/1", RemotePortDescr: "uplink"},
-		{Protocol: "lldp", RemoteChassisID: "sw-b", RemoteSysName: "sw-b", RemotePort: "port-3"},
+		{Protocol: "lldp", RemoteChassisID: testMACText, RemoteSysName: coreName, RemotePort: "Gi1/0/1", RemotePortDescr: "uplink",
+			LocalPortName: "port 12"},
+		{Protocol: "lldp", RemoteChassisID: "sw-b", RemoteSysName: "sw-b", RemotePort: "port-3", LocalPortName: "port 13"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -173,6 +174,44 @@ func TestLLDPLocalPortAmbiguousKeyIsSkipped(t *testing.T) {
 	}
 }
 
+func TestLLDPLocalPortNameIsNeverEmpty(t *testing.T) {
+	for name, c := range map[string]struct {
+		loc  []snmpx.PDU
+		want string
+	}{
+		"port id":          {locEntry("55", 5, "wlan9", "radio"), "wlan9"},
+		"port description": {locEntry("55", 5, "", "radio"), "radio"},
+		"port number":      {locEntry("55", 5, " \x00", ""), "port 55"},
+		"no local entry":   {nil, "port 55"},
+	} {
+		n := one(t, ParseLLDP(remEntry("0.55.1", 4, testMAC, 5, []byte("p"), "", "x"), nil, c.loc, lldpPorts))
+		if n.LocalPortName != c.want {
+			t.Errorf("%s: LocalPortName = %q, want %q", name, n.LocalPortName, c.want)
+		}
+	}
+}
+
+func TestUnknownLocalPortIsNamedByIfIndex(t *testing.T) {
+	ports := []LocalPort{{IfIndex: 8}} // a port with no name at all
+	for _, i := range []string{"7", "8"} {
+		cdp := one(t, ParseCDP(cdpEntry(i+".1", 1, []byte{10, 0, 0, 5}, "d", "p", ""), ports))
+		mtk := one(t, ParseMikroTikSNMP([]snmpx.PDU{
+			pdu(mtkRoot, "6.1", snmpx.Str("ap")),
+			pdu(mtkRoot, "8.1", snmpx.Str(i)),
+		}, ports))
+		if want := "ifIndex " + i; cdp.LocalPortName != want || mtk.LocalPortName != want {
+			t.Errorf("cdp %q, mikrotik %q, want %q", cdp.LocalPortName, mtk.LocalPortName, want)
+		}
+	}
+}
+
+func TestTextIsTrimmedAfterCleaning(t *testing.T) {
+	n := one(t, ParseRouterOS([]map[string]string{{"identity": " \x1b core \x07", "platform": "x \x00"}}, nil))
+	if n.RemoteSysName != "core" || n.RemotePlatform != "x" {
+		t.Errorf("got %q %q", n.RemoteSysName, n.RemotePlatform)
+	}
+}
+
 func cdpEntry(idx string, addrType int64, addr []byte, device, port, platform string) []snmpx.PDU {
 	return []snmpx.PDU{
 		pdu(cdpRoot, "3."+idx, snmpx.Int(addrType)),
@@ -194,7 +233,7 @@ func TestParseCDP(t *testing.T) {
 	}
 
 	other := one(t, ParseCDP(cdpEntry("4.1", 20, []byte{10, 0, 0, 5}, "d", "p", ""), ports))
-	if other.RemoteMgmtIP != "" || other.LocalIfIndex != 4 || other.LocalPortName != "" {
+	if other.RemoteMgmtIP != "" || other.LocalIfIndex != 4 || other.LocalPortName != "ifIndex 4" {
 		t.Errorf("non-IP address type, unknown port: %+v", other)
 	}
 }
