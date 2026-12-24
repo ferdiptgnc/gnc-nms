@@ -195,7 +195,8 @@ func (l *link) edge(ps ports, dead map[int64]bool) Edge {
 // AddNeighbors draws the physical links that the neighbour rows describe. Only
 // rows reported by a device on the map are drawn. A neighbour outside sc goes
 // to the external node, with nothing but what the reporter's own port shows. A
-// parent edge between the two nodes of a physical link is replaced by it. A link
+// parent edge between the two nodes of a physical link is replaced by it, and
+// the link keeps its direction: From is the parent. A link
 // to a device that is down or unreachable is down.
 func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc store.Scope) {
 	onMap := map[int64]Node{}
@@ -264,18 +265,24 @@ func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc st
 	for _, l := range links {
 		physical[pair(l.sides[0].node, l.sides[1].node)] = true
 	}
-	replaced := map[[2]string]bool{}
+	replaced := map[[2]string]string{} // the parent's node, by pair
 	g.Edges = slices.DeleteFunc(g.Edges, func(e Edge) bool {
 		p := pair(e.From, e.To)
 		if e.Kind != "parent" || !physical[p] {
 			return false
 		}
-		replaced[p] = true
+		replaced[p] = e.From
 		return true
 	})
 	for _, l := range links {
+		parent, ok := replaced[pair(l.sides[0].node, l.sides[1].node)]
+		// The layout ranks From above To. The ID is already set and stays.
+		if ok && l.sides[0].node != parent {
+			l.sides[0], l.sides[1] = l.sides[1], l.sides[0]
+			l.gone[0], l.gone[1] = l.gone[1], l.gone[0]
+		}
 		e := l.edge(ps, dead)
-		e.Parent = replaced[pair(e.From, e.To)]
+		e.Parent = ok
 		g.Edges = append(g.Edges, e)
 	}
 	slices.SortFunc(g.Nodes, func(a, b Node) int { return cmp.Compare(a.ID, b.ID) })

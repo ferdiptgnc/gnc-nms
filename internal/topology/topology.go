@@ -40,7 +40,7 @@ type Site struct {
 // Edge is a link between two nodes.
 type Edge struct {
 	ID       string   `json:"id"`
-	From     string   `json:"from"` // the parent, for Kind "parent"
+	From     string   `json:"from"` // the parent, for Kind "parent" or Parent
 	To       string   `json:"to"`
 	Kind     string   `json:"kind"` // "parent" | "lldp" | "cdp" | "mndp"
 	FromPort string   `json:"from_port"`

@@ -36,11 +36,9 @@ export function MapSidePanel({ topology, selected, onClose }: { topology: Topolo
         </Panel>
       );
     }
-    // A parent outside the scope shows as a link from the external node, or as
-    // the cable to it that replaced that link.
-    const outside = topology.edges.some(
-      (e) => (e.to === n.id && e.from === "ext:gnc") || (e.parent && e.from === n.id && e.to === "ext:gnc"),
-    );
+    // A parent outside the scope shows as a link from the external node: the
+    // parent link, or the cable that replaced it.
+    const outside = topology.edges.some((e) => e.to === n.id && e.from === "ext:gnc");
     return (
       <Panel title={name(n)} actions={close}>
         <DeviceFacts key={n.id} node={n} outside={outside} />

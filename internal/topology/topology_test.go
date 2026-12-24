@@ -273,8 +273,31 @@ func TestNeighborReplacesExternalParentEdge(t *testing.T) {
 	row := seen("lldp", 1, 11, "Gi1/0/1", 9, 0, "xe-0")
 	row.RemoteTenantID = 2
 	AddNeighbors(&g, []store.Neighbor{row}, portsAB, scopeA)
-	if got := edges(g); !slices.Equal(got, []string{"n:1:ext:id:11 d:1 ext:gnc lldp up"}) || !g.Edges[0].Parent || len(g.Nodes) != 2 {
+	if got := edges(g); !slices.Equal(got, []string{"n:1:ext:id:11 ext:gnc d:1 lldp up"}) || !g.Edges[0].Parent || len(g.Nodes) != 2 {
 		t.Fatalf("edges %q nodes %+v", got, g.Nodes)
+	}
+	// The parent end has no port name; the figures are still the reporter's.
+	if e := g.Edges[0]; e.FromPort != "" || e.ToPort != "Gi1/0/1" || e.SpeedBps != 1e9 {
+		t.Fatalf("edge %+v", e)
+	}
+}
+
+// The layout ranks From above To, so a link that replaces a parent edge runs
+// from the parent even when the child has the lower ID. The edge ID, which
+// saved state may hold, does not change with it.
+func TestReplacedParentEdgeKeepsItsDirection(t *testing.T) {
+	a, b := dev(1, 1, "a", "up", 2), dev(2, 1, "b", "up", 0)
+	g := Build([]store.Device{a, b}, map[int64]store.Device{2: b}, scopeA, false)
+	child, parent := port(11, 1, 1, "Gi1/0/1"), port(21, 1, 2, "ether1")
+	child.OutBps, parent.OutBps = 100e6, 200e6
+	AddNeighbors(&g, []store.Neighbor{
+		seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1"),
+		seen("lldp", 2, 21, "ether1", 1, 11, "Gi1/0/1"),
+	}, portMap(child, parent), scopeA)
+	e := g.Edges[0]
+	if len(g.Edges) != 1 || e.ID != "n:1:2:id:11|id:21" || e.From != "d:2" || e.To != "d:1" || !e.Parent ||
+		e.FromPort != "ether1" || e.ToPort != "Gi1/0/1" || e.OutBps != 200e6 {
+		t.Fatalf("edges %+v", g.Edges)
 	}
 }
 

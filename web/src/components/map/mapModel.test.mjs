@@ -262,3 +262,10 @@ test("port names never take a click meant for a device", () => {
   // The line still opens the link and shows the names on hover.
   assert.doesNotMatch(css, /\.map-edge(\s*>\s*line)?\s*\{[^}]*pointer-events:\s*none/);
 });
+
+test("a link that replaces a parent edge ranks the parent above the child", () => {
+  // It runs From the parent, here the device with the higher id.
+  const m = buildModel(topo([node(1), node(2)], [physical(2, 1, { parent: true })]));
+  const { pos } = layout(m, {});
+  assert.ok(pos["d:2"][1] < pos["d:1"][1], `parent ${pos["d:2"]} child ${pos["d:1"]}`);
+});
