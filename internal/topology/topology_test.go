@@ -433,13 +433,21 @@ func TestUnmatchedRowJoinsMatchedLink(t *testing.T) {
 		g := graphAB()
 		row.LastSeen = t0.Add(time.Minute)
 		AddNeighbors(&g, []store.Neighbor{row, lldp}, portsAB, scopeA)
-		// The joined row counts for Kind and Missing. As the only live row it
-		// also decides the ports, and it knows none on the far side.
-		if got := edges(g); !slices.Equal(got, []string{"n:1:2:|id:11 d:1 d:2 cdp up"}) || len(g.Nodes) != 2 {
+		// The joined row counts for Kind and Missing. It names no far port, so
+		// that side comes from the missing LLDP row.
+		if got := edges(g); !slices.Equal(got, []string{"n:1:2:id:11|id:21 d:1 d:2 cdp up"}) || len(g.Nodes) != 2 {
 			t.Fatalf("%s: edges %q nodes %+v", name, got, g.Nodes)
 		}
-		if g.Edges[0].ToPort != "" {
+		if g.Edges[0].ToPort != "ether1" {
 			t.Fatalf("%s: edge %+v", name, g.Edges[0])
+		}
+		// Its status and figures count too.
+		far := port(21, 1, 2, "ether1")
+		far.OperStatus, far.SpeedBps, far.OutBps = 2, 1e8, 5e7
+		g = graphAB()
+		AddNeighbors(&g, []store.Neighbor{row, lldp}, portMap(portsAB[11], far), scopeA)
+		if e := g.Edges[0]; e.Status != "down" || *e.Util != 50 {
+			t.Fatalf("%s: far port %+v", name, e)
 		}
 	}
 }
@@ -628,5 +636,50 @@ func TestUnmatchedRowJoinsFarSideMatch(t *testing.T) {
 	}, portsAB, scopeA)
 	if len(g.Edges) != 3 || len(g.Nodes) != 4 {
 		t.Fatalf("edges %q", edges(g))
+	}
+}
+
+// cable is one cable between ports of a and b, as both ends report it.
+func cable(missing bool, aPort int64, aName string, bPort int64, bName string) []store.Neighbor {
+	ns := []store.Neighbor{seen("lldp", 1, aPort, aName, 2, bPort, bName), seen("lldp", 2, bPort, bName, 1, aPort, aName)}
+	for i := range ns {
+		ns[i].Missing = missing
+	}
+	return ns
+}
+
+var portsTwoCables = portMap(port(11, 1, 1, "Gi1/0/1"), port(12, 1, 1, "Gi1/0/2"),
+	port(21, 1, 2, "ether1"), port(22, 1, 2, "ether2"))
+
+func TestSwappedCablesStayTwo(t *testing.T) {
+	g := graphAB()
+	AddNeighbors(&g, slices.Concat(
+		cable(true, 11, "Gi1/0/1", 21, "ether1"), cable(true, 12, "Gi1/0/2", 22, "ether2"),
+		cable(false, 11, "Gi1/0/1", 22, "ether2"), cable(false, 12, "Gi1/0/2", 21, "ether1"),
+	), portsTwoCables, scopeA)
+	want := []string{"n:1:2:id:11|id:22 d:1 d:2 lldp up", "n:1:2:id:12|id:21 d:1 d:2 lldp up"}
+	if got := edges(g); !slices.Equal(got, want) {
+		t.Fatalf("edges %q, want %q", got, want)
+	}
+}
+
+func TestMissingCableBesideLiveOne(t *testing.T) {
+	g := graphAB()
+	AddNeighbors(&g, slices.Concat(cable(false, 11, "Gi1/0/1", 21, "ether1"), cable(true, 12, "Gi1/0/2", 22, "ether2")),
+		portsTwoCables, scopeA)
+	want := []string{"n:1:2:id:11|id:21 d:1 d:2 lldp up", "n:1:2:id:12|id:22 d:1 d:2 lldp stale"}
+	if got := edges(g); !slices.Equal(got, want) {
+		t.Fatalf("edges %q, want %q", got, want)
+	}
+
+	// The halves of a missing cable pair up among themselves, not with a half
+	// of a live one.
+	a, b := seen("lldp", 1, 11, "Gi1/0/1", 2, 0, "x"), seen("lldp", 2, 21, "ether1", 1, 0, "y")
+	goneA, goneB := seen("lldp", 1, 12, "Gi1/0/2", 2, 0, "x2"), seen("lldp", 2, 22, "ether2", 1, 0, "y2")
+	goneA.Missing, goneB.Missing = true, true
+	g = graphAB()
+	AddNeighbors(&g, []store.Neighbor{a, b, goneA, goneB}, portsTwoCables, scopeA)
+	if got := edges(g); !slices.Equal(got, want) {
+		t.Fatalf("unresolved: edges %q, want %q", got, want)
 	}
 }

@@ -111,17 +111,22 @@ type link struct {
 }
 
 // current returns the sides to draw the link by. A missing row can name the
-// port a cable has since been moved from, so it counts only when every row of
-// the link is missing.
+// port a cable has since been moved from, so a side takes its port from the
+// missing rows only when no other row names one.
 func (l *link) current() [2]side {
-	if slices.ContainsFunc(l.rows, func(n store.Neighbor) bool { return !n.Missing }) {
-		return l.sides
-	}
-	sides := l.gone
+	sides := l.sides
 	for i := range sides {
-		sides[i].node, sides[i].device = l.sides[i].node, l.sides[i].device
+		if !sides[i].named() {
+			sides[i].keys, sides[i].own, sides[i].seen = l.gone[i].keys, l.gone[i].own, l.gone[i].seen
+		}
 	}
 	return sides
+}
+
+// named reports whether any row says which port the side uses.
+func (s side) named() bool {
+	isName := func(name string) bool { return name != "" }
+	return len(s.keys) > 0 || slices.ContainsFunc(s.own, isName) || slices.ContainsFunc(s.seen, isName)
 }
 
 // add records a row reported by side i. localKey and remoteKey are the port

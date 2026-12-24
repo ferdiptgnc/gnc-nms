@@ -83,6 +83,11 @@ type point struct {
 // and every protocol of a cable collapse, and parallel cables stay apart. A
 // cable whose remote port neither side resolved has no shared end: see
 // pairOneSided.
+//
+// The rows that are not missing make the links first, so that an old row
+// cannot bridge two cables. A missing row then joins the one such link it
+// touches, is dropped from the map if it touches two, and otherwise makes
+// links with the other missing rows.
 func directLinks(rows []store.Neighbor, ps ports) []*link {
 	parent := map[point]point{}
 	var find func(point) point
@@ -95,31 +100,74 @@ func directLinks(rows []store.Neighbor, ps ports) []*link {
 		parent[p] = root
 		return root
 	}
-	at := make([]point, len(rows)) // one end of each row
+	ends := make([][]point, len(rows)) // the port ends each row names
 	localKeys, remoteKeys := make([]string, len(rows)), make([]string, len(rows))
 	for i, n := range rows {
 		remote := *n.RemoteDeviceID
 		low, high := min(n.DeviceID, remote), max(n.DeviceID, remote)
 		localKeys[i] = ps.end(n.DeviceID, n.LocalPortID, n.LocalPortName)
 		remoteKeys[i] = ps.end(remote, n.RemotePortID, n.RemotePort)
-		local := point{low, high, end{n.DeviceID, localKeys[i]}}
-		far := point{low, high, end{remote, remoteKeys[i]}}
-		switch {
-		case localKeys[i] != "" && remoteKeys[i] != "":
-			parent[find(local)] = find(far)
-			at[i] = local
-		case localKeys[i] != "":
-			at[i] = local
-		case remoteKeys[i] != "":
-			at[i] = far
-		default: // no port at all: a link of its own
-			at[i] = point{low, high, end{int64(-i - 1), ""}}
+		for _, e := range []end{{n.DeviceID, localKeys[i]}, {remote, remoteKeys[i]}} {
+			if e.port != "" {
+				ends[i] = append(ends[i], point{low, high, e})
+			}
 		}
 	}
-	pairOneSided(rows, at, localKeys, remoteKeys, find, parent)
+	at := make([]point, len(rows)) // where each row's link is found
+	join := func(i int) {
+		if len(ends[i]) == 0 { // no port at all: a link of its own
+			n := rows[i]
+			remote := *n.RemoteDeviceID
+			at[i] = point{min(n.DeviceID, remote), max(n.DeviceID, remote), end{int64(-i - 1), ""}}
+			return
+		}
+		at[i] = ends[i][0]
+		for _, p := range ends[i][1:] {
+			parent[find(at[i])] = find(p)
+		}
+	}
+
+	var live, gone []int
+	liveEnds := map[point]bool{}
+	for i, n := range rows {
+		if n.Missing {
+			continue
+		}
+		join(i)
+		live = append(live, i)
+		for _, p := range ends[i] {
+			liveEnds[p] = true
+		}
+	}
+	pairOneSided(rows, live, at, localKeys, remoteKeys, find, parent)
+	dropped := make([]bool, len(rows))
+	for i, n := range rows {
+		if !n.Missing {
+			continue
+		}
+		touched := map[point]bool{} // the links of live rows
+		for _, p := range ends[i] {
+			if liveEnds[p] {
+				touched[find(p)] = true
+				at[i] = p
+			}
+		}
+		switch len(touched) {
+		case 0:
+			join(i)
+			gone = append(gone, i)
+		case 2:
+			dropped[i] = true
+		}
+	}
+	pairOneSided(rows, gone, at, localKeys, remoteKeys, find, parent)
+
 	var links []*link
 	byRoot := map[point]*link{}
 	for i, n := range rows {
+		if dropped[i] {
+			continue
+		}
 		root := find(at[i])
 		l := byRoot[root]
 		if l == nil {
@@ -150,13 +198,15 @@ func directLinks(rows []store.Neighbor, ps ports) []*link {
 // resolved: in one device pair, a link only the low device reported with no
 // port ID on the high side, and one only the high device reported with none on
 // the low side. Their resolved ends cannot conflict. With more than one of
-// either, which belongs to which is unknown, and all stay apart.
-func pairOneSided(rows []store.Neighbor, at []point, localKeys, remoteKeys []string,
+// either, which belongs to which is unknown, and all stay apart. Only the rows
+// listed in among are looked at.
+func pairOneSided(rows []store.Neighbor, among []int, at []point, localKeys, remoteKeys []string,
 	find func(point) point, parent map[point]point) {
 	type seenBy struct{ low, high, lowID, highID bool }
 	links := map[point]*seenBy{}
 	var roots []point
-	for i, n := range rows {
+	for _, i := range among {
+		n := rows[i]
 		root := find(at[i])
 		l := links[root]
 		if l == nil {
