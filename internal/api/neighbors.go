@@ -111,6 +111,10 @@ func (s *Server) viewsOfRows(ctx context.Context, p auth.Principal, d store.Devi
 		return dev, true, nil
 	}
 
+	rows, err = linkToReporters(rows, d.ID, portName, load)
+	if err != nil {
+		return nil, err
+	}
 	var links []link
 	for _, n := range rows {
 		switch {
@@ -174,6 +178,62 @@ func (s *Server) viewsOfRows(ctx context.Context, p auth.Principal, d store.Devi
 			cmp.Compare(a.ID, b.ID))
 	})
 	return views, nil
+}
+
+// linkToReporters returns rows with each unmatched row of device self matched
+// to the reporter that sees self on the same port and that the row identifies.
+// A row that fits two reporters stays unmatched. load returns only devices in
+// the caller's scope.
+func linkToReporters(rows []store.Neighbor, self int64, portName func(*int64, string) string,
+	load func(int64) (store.Device, bool, error)) ([]store.Neighbor, error) {
+	out := slices.Clone(rows)
+	for i, own := range rows {
+		if own.DeviceID != self || own.RemoteDeviceID != nil {
+			continue
+		}
+		fits := map[int64]store.Device{}
+		for _, back := range rows {
+			if back.DeviceID == self || !samePort(own.LocalPortID, portName(own.LocalPortID, own.LocalPortName),
+				back.RemotePortID, portName(back.RemotePortID, back.RemotePort)) {
+				continue
+			}
+			reporter, found, err := load(back.DeviceID)
+			if err != nil {
+				return nil, err
+			}
+			if found && identifies(own, reporter) {
+				fits[reporter.ID] = reporter
+			}
+		}
+		if len(fits) != 1 {
+			continue
+		}
+		for id, reporter := range fits {
+			out[i].RemoteDeviceID, out[i].RemoteTenantID = &id, reporter.TenantID
+		}
+	}
+	return out, nil
+}
+
+// samePort compares two ports of one device by ID when both are known, else by
+// name.
+func samePort(aID *int64, a string, bID *int64, b string) bool {
+	if aID != nil && bID != nil {
+		return *aID == *bID
+	}
+	return strings.EqualFold(a, b)
+}
+
+// identifies reports whether what n says about its neighbour points at d: the
+// same MAC chassis or management IP, or the same name without two different
+// chassis.
+func identifies(n store.Neighbor, d store.Device) bool {
+	said, stored := neighbors.MACKey(n.RemoteChassisID), neighbors.MACKey(d.LLDPChassisID)
+	if said != "" && said == stored || n.RemoteMgmtIP != "" && n.RemoteMgmtIP == d.IP {
+		return true
+	}
+	name := neighbors.NormalizeName(n.RemoteSysName)
+	return name != "" && name == neighbors.NormalizeName(d.Hostname) && (said == "" || stored == "")
 }
 
 // reportedByUs reports whether device self has its own row for the link that in,

@@ -536,3 +536,74 @@ func TestNeighborsDeviceGoneAfterRead(t *testing.T) {
 	check(t, "remote_status", n.RemoteStatus, "")
 	check(t, "monitor_url", n.MonitorURL, "")
 }
+
+// R23a: an own unmatched row is linked to the reporter in scope that sees this
+// device on the same port and that the row identifies.
+func TestNeighborsLinkOwnRowToReporter(t *testing.T) {
+	const macB = "aa:bb:cc:00:00:0b"
+	row := func(proto, port, name, ip, chassis string) store.NeighborRow {
+		return store.NeighborRow{Protocol: proto, LocalPortName: port, RemoteSysName: name, RemoteMgmtIP: ip, RemoteChassisID: chassis}
+	}
+	for _, tc := range []struct {
+		name      string
+		own       []store.NeighborRow // LocalPortID is filled in by port name
+		noPortIDs bool
+		linked    bool
+		protocols []string
+	}{
+		{name: "by name", own: []store.NeighborRow{row("cdp", "A1", "SW-B.lab", "", "")}, linked: true, protocols: []string{"cdp"}},
+		{name: "by IP", own: []store.NeighborRow{row("cdp", "A1", "other", "10.1.0.2", "")}, linked: true, protocols: []string{"cdp"}},
+		{name: "by MAC", own: []store.NeighborRow{row("mndp", "A1", "", "", "AA-BB-CC-00-00-0B")}, linked: true, protocols: []string{"mndp"}},
+		{name: "by port name", own: []store.NeighborRow{row("cdp", "a1", "sw-b", "", "")}, noPortIDs: true, linked: true, protocols: []string{"cdp"}},
+		{name: "two protocols", own: []store.NeighborRow{row("cdp", "A1", "sw-b", "", ""), row("mndp", "A1", "", "10.1.0.2", "")},
+			linked: true, protocols: []string{"cdp", "mndp"}},
+		{name: "another port", own: []store.NeighborRow{row("cdp", "A2", "sw-b", "", "")}},
+		{name: "another chassis", own: []store.NeighborRow{row("cdp", "A1", "sw-b", "", "aa:bb:cc:00:00:ff")}},
+		{name: "nothing in common", own: []store.NeighborRow{row("cdp", "A1", "stranger", "10.9.9.9", "")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			a := e.device(e.tA.ID, "10.1.0.1")
+			b, err := e.st.Devices.Create(context.Background(), store.Scope{All: true},
+				store.Device{TenantID: e.tA.ID, Hostname: "sw-b", IP: "10.1.0.2"}, store.WriteOpts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.identify(b, "up", "cisco", "C9200", macB)
+			ports := e.ports(a, "A1", "A2")
+			back := store.NeighborRow{Protocol: "lldp", LocalPortName: "B1", RemotePort: "A1", RemoteDeviceID: &a.ID, RemotePortID: ports["A1"]}
+			own := slices.Clone(tc.own)
+			for i := range own {
+				own[i].LocalPortID = ports[own[i].LocalPortName]
+				if tc.noPortIDs {
+					own[i].LocalPortID, back.RemotePortID = nil, nil
+				}
+			}
+			e.saw(b, time.Now(), back)
+			e.saw(a, time.Now(), own...)
+			_, admA := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+
+			got, raw := e.neighbors(admA, a)
+			if tc.linked {
+				check(t, "entries", len(got), 1)
+				n := got[0]
+				check(t, "direction", n.Direction, "out")
+				check(t, "linked to B", n.RemoteDeviceID != nil && *n.RemoteDeviceID == b.ID, true)
+				check(t, "remote_name", n.RemoteName, "sw-b")
+				check(t, "remote_status", n.RemoteStatus, "up")
+				check(t, "protocols", n.Protocols, tc.protocols)
+				check(t, "monitor_url in body", strings.Contains(raw, "monitor_url"), false)
+			} else {
+				check(t, "entries", len(got), 2)
+				if len(got) == 2 {
+					check(t, "own row linked", got[0].RemoteDeviceID, (*int64)(nil))
+					check(t, "own row has monitor_url", got[0].MonitorURL != "", true)
+					check(t, "reverse row", got[1].Direction, "in")
+				}
+			}
+			if t.Failed() {
+				t.Log(raw)
+			}
+		})
+	}
+}
