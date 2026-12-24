@@ -8,51 +8,68 @@ import (
 	"gncnms/internal/store"
 )
 
-// joinMatched moves the unmatched rows that name a neighbour already matched
-// on the same reporter port (CDP often fails to match where LLDP did) to that
-// row's list, and returns the rest. A moved row takes the matched remote and
-// no remote port, so it adds nothing about the far side.
-func joinMatched(unmatched []store.Neighbor, ps ports, matched ...*[]store.Neighbor) []store.Neighbor {
+// joinMatched moves the unmatched rows that belong to a link already known on
+// the same reporter port (CDP often fails to match where LLDP did) to that
+// link's list, and returns the rest. A row belongs when it names the neighbour
+// a matched row of the port names, or, for a link between two devices on the
+// map, the device at its far end. A moved row takes the matched remote and no
+// remote port, so it adds nothing about the far side.
+func joinMatched(unmatched []store.Neighbor, onMap map[int64]Node, ps ports, direct, outside *[]store.Neighbor) []store.Neighbor {
 	local := func(n store.Neighbor) end {
 		return end{n.DeviceID, ps.end(n.DeviceID, n.LocalPortID, n.LocalPortName)}
 	}
-	joined := make([][]store.Neighbor, len(matched))
-	var rest []store.Neighbor
-next:
+	// farAt lists the devices that a port of a device is linked to, as either
+	// side's rows tell it.
+	farAt := map[end][]int64{}
+	for _, m := range *direct {
+		remote := *m.RemoteDeviceID
+		near, far := local(m), end{remote, ps.end(remote, m.RemotePortID, m.RemotePort)}
+		farAt[near] = append(farAt[near], remote)
+		farAt[far] = append(farAt[far], m.DeviceID)
+	}
+	var toDirect, toOutside, rest []store.Neighbor
+	join := func(to *[]store.Neighbor, u store.Neighbor, remote *int64, tenant int64) {
+		u.RemoteDeviceID, u.RemoteTenantID = remote, tenant
+		u.RemotePortID, u.RemotePort = nil, ""
+		*to = append(*to, u)
+	}
 	for _, u := range unmatched {
 		at := local(u)
-		for i, list := range matched {
-			j := slices.IndexFunc(*list, func(m store.Neighbor) bool {
-				return at.port != "" && local(m) == at && sameIdentity(u, m)
-			})
-			if j < 0 {
-				continue
-			}
-			u.RemoteDeviceID, u.RemoteTenantID = (*list)[j].RemoteDeviceID, (*list)[j].RemoteTenantID
-			u.RemotePortID, u.RemotePort = nil, ""
-			joined[i] = append(joined[i], u)
-			continue next
+		if at.port == "" {
+			rest = append(rest, u)
+			continue
 		}
-		rest = append(rest, u)
+		same := func(m store.Neighbor) bool { return local(m) == at && sameIdentity(u, m) }
+		if i := slices.IndexFunc(*direct, same); i >= 0 {
+			join(&toDirect, u, (*direct)[i].RemoteDeviceID, (*direct)[i].RemoteTenantID)
+		} else if i := slices.IndexFunc(*outside, same); i >= 0 {
+			join(&toOutside, u, (*outside)[i].RemoteDeviceID, (*outside)[i].RemoteTenantID)
+		} else if i := slices.IndexFunc(farAt[at], func(id int64) bool { return names(u, onMap[id]) }); i >= 0 {
+			id := farAt[at][i]
+			join(&toDirect, u, &id, onMap[id].TenantID)
+		} else {
+			rest = append(rest, u)
+		}
 	}
-	for i, list := range matched {
-		*list = append(*list, joined[i]...)
-	}
+	*direct = append(*direct, toDirect...)
+	*outside = append(*outside, toOutside...)
 	return rest
+}
+
+// names reports whether a row's sysName or management IP is that of a node.
+func names(n store.Neighbor, node Node) bool {
+	name := normalizeName(n.RemoteSysName)
+	return name != "" && name == normalizeName(node.Name) || n.RemoteMgmtIP != "" && n.RemoteMgmtIP == node.IP
 }
 
 // sameIdentity reports whether two rows name their neighbour by the same
 // sysName, chassis ID or management IP.
 func sameIdentity(a, b store.Neighbor) bool {
-	chassis := func(n store.Neighbor) string {
-		if mac := macID(n.RemoteChassisID); mac != "" {
-			return mac
-		}
-		return n.RemoteChassisID
-	}
 	same := func(x, y string) bool { return x != "" && x == y }
+	ca, _ := chassisID(a.RemoteChassisID)
+	cb, _ := chassisID(b.RemoteChassisID)
 	return same(normalizeName(a.RemoteSysName), normalizeName(b.RemoteSysName)) ||
-		same(chassis(a), chassis(b)) || same(a.RemoteMgmtIP, b.RemoteMgmtIP)
+		same(ca, cb) || same(a.RemoteMgmtIP, b.RemoteMgmtIP)
 }
 
 // point is a port end within one device pair, for union-find.
@@ -118,8 +135,9 @@ func directLinks(rows []store.Neighbor, ps ports) []*link {
 	}
 	used := map[string]int{}
 	for _, l := range links {
-		a, b := l.sides[0].key(), l.sides[1].key()
-		l.id = fmt.Sprintf("n:%d:%d:%s|%s", l.sides[0].device, l.sides[1].device, min(a, b), max(a, b))
+		sides := l.current()
+		a, b := sides[0].key(), sides[1].key()
+		l.id = fmt.Sprintf("n:%d:%d:%s|%s", sides[0].device, sides[1].device, min(a, b), max(a, b))
 		// Ports known by name only can give two cables the same sorted keys.
 		if used[l.id]++; used[l.id] > 1 {
 			l.id += fmt.Sprintf("#%d", used[l.id])

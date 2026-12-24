@@ -104,16 +104,35 @@ func (s side) label(ps ports) string {
 
 // link is one edge in the making: the rows that describe one cable.
 type link struct {
-	id    string // empty for a link between two devices until all rows are in
-	sides [2]side
+	id    string  // empty for a link between two devices until all rows are in
+	sides [2]side // the nodes, and the ports of the rows that are not missing
+	gone  [2]side // the ports of the missing rows
 	rows  []store.Neighbor
+}
+
+// current returns the sides to draw the link by. A missing row can name the
+// port a cable has since been moved from, so it counts only when every row of
+// the link is missing.
+func (l *link) current() [2]side {
+	if slices.ContainsFunc(l.rows, func(n store.Neighbor) bool { return !n.Missing }) {
+		return l.sides
+	}
+	sides := l.gone
+	for i := range sides {
+		sides[i].node, sides[i].device = l.sides[i].node, l.sides[i].device
+	}
+	return sides
 }
 
 // add records a row reported by side i. localKey and remoteKey are the port
 // ends of the reporter and of the neighbour.
 func (l *link) add(i int, n store.Neighbor, localKey, remoteKey string) {
 	l.rows = append(l.rows, n)
-	local, remote := &l.sides[i], &l.sides[1-i]
+	sides := &l.sides
+	if n.Missing {
+		sides = &l.gone
+	}
+	local, remote := &sides[i], &sides[1-i]
 	if localKey != "" {
 		local.keys = append(local.keys, localKey)
 	}
@@ -125,7 +144,8 @@ func (l *link) add(i int, n store.Neighbor, localKey, remoteKey string) {
 }
 
 func (l *link) edge(ps ports) Edge {
-	from, to := l.sides[0], l.sides[1]
+	sides := l.current()
+	from, to := sides[0], sides[1]
 	newest := slices.MaxFunc(l.rows, func(a, b store.Neighbor) int {
 		return cmp.Or(a.LastSeen.Compare(b.LastSeen), cmp.Compare(protocolRank[a.Protocol], protocolRank[b.Protocol]))
 	})
@@ -134,7 +154,7 @@ func (l *link) edge(ps ports) Edge {
 	if !slices.ContainsFunc(l.rows, func(n store.Neighbor) bool { return !n.Missing }) {
 		e.Status = "stale"
 	}
-	for _, s := range l.sides {
+	for _, s := range sides {
 		for _, key := range s.keys {
 			p, ok := ps.byEnd[end{s.device, key}]
 			if !ok {
@@ -151,7 +171,7 @@ func (l *link) edge(ps ports) Edge {
 			}
 		}
 	}
-	for _, s := range l.sides {
+	for _, s := range sides {
 		if p, ok := ps.byEnd[end{s.device, s.key()}]; ok {
 			e.SpeedBps, e.InBps, e.OutBps = p.SpeedBps, p.InBps, p.OutBps
 			break
@@ -194,7 +214,7 @@ func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc st
 		}
 	}
 
-	unmatched = joinMatched(unmatched, ps, &direct, &outside)
+	unmatched = joinMatched(unmatched, onMap, ps, &direct, &outside)
 	links := directLinks(direct, ps)
 	byID := map[string]*link{}
 	// oneEnded adds a row to the link of its reporter port and the far node.
@@ -264,10 +284,7 @@ func unmonitoredKeys(rows []store.Neighbor, onMap map[int64]Node, ps ports) []st
 	var all []*box
 	for _, withChassis := range []bool{true, false} {
 		for i, n := range rows {
-			chassis := n.RemoteChassisID
-			if mac := macID(chassis); mac != "" {
-				chassis = mac
-			}
+			chassis, _ := chassisID(n.RemoteChassisID)
 			if (chassis != "") != withChassis {
 				continue
 			}
@@ -300,8 +317,9 @@ func unmonitoredKeys(rows []store.Neighbor, onMap map[int64]Node, ps ports) []st
 	keys := make([]string, len(rows))
 	for _, b := range all {
 		var key string
+		_, isMAC := chassisID(b.chassis)
 		switch t := fmt.Sprintf("t%d:", b.tenant); {
-		case macID(b.chassis) != "":
+		case isMAC:
 			key = b.chassis
 		case b.chassis != "":
 			key = t + "c:" + b.chassis
@@ -336,7 +354,9 @@ func unmonitoredNodes(rows []store.Neighbor, keys []string, onMap map[int64]Node
 		}
 		nodes[j].Name = cmp.Or(nodes[j].Name, n.RemoteSysName)
 		nodes[j].IP = cmp.Or(nodes[j].IP, n.RemoteMgmtIP)
-		chassis[j] = cmp.Or(chassis[j], n.RemoteChassisID)
+		if id, _ := chassisID(n.RemoteChassisID); id != "" {
+			chassis[j] = cmp.Or(chassis[j], n.RemoteChassisID)
+		}
 	}
 	for i := range nodes {
 		// A node with neither has a name, as its key came from one.
@@ -345,18 +365,19 @@ func unmonitoredNodes(rows []store.Neighbor, keys []string, onMap map[int64]Node
 	return nodes
 }
 
-// macID is the lowercase colon form of a chassis ID that is a MAC-48 address,
-// or "". The all-zero and broadcast addresses identify nothing. It follows the
+// chassisID is a chassis ID as an identity: a MAC-48 address in lowercase
+// colon form, with isMAC set, and any other ID as it is. The all-zero and
+// broadcast addresses identify nothing, so they are "". It follows the
 // matcher's rule, without depending on the collector.
-func macID(s string) string {
+func chassisID(s string) (id string, isMAC bool) {
 	b, err := hex.DecodeString(strings.NewReplacer(":", "", "-", "", ".", "").Replace(strings.TrimSpace(s)))
 	if err != nil || len(b) != 6 {
-		return ""
+		return s, false
 	}
 	if mac := net.HardwareAddr(b).String(); mac != "00:00:00:00:00:00" && mac != "ff:ff:ff:ff:ff:ff" {
-		return mac
+		return mac, true
 	}
-	return ""
+	return "", false
 }
 
 // normalizeName is neighbors.NormalizeName, copied so that the map does not

@@ -433,11 +433,12 @@ func TestUnmatchedRowJoinsMatchedLink(t *testing.T) {
 		g := graphAB()
 		row.LastSeen = t0.Add(time.Minute)
 		AddNeighbors(&g, []store.Neighbor{row, lldp}, portsAB, scopeA)
-		// The joined row counts for Kind and Missing.
-		if got := edges(g); !slices.Equal(got, []string{"n:1:2:id:11|id:21 d:1 d:2 cdp up"}) || len(g.Nodes) != 2 {
+		// The joined row counts for Kind and Missing. As the only live row it
+		// also decides the ports, and it knows none on the far side.
+		if got := edges(g); !slices.Equal(got, []string{"n:1:2:|id:11 d:1 d:2 cdp up"}) || len(g.Nodes) != 2 {
 			t.Fatalf("%s: edges %q nodes %+v", name, got, g.Nodes)
 		}
-		if g.Edges[0].ToPort != "ether1" {
+		if g.Edges[0].ToPort != "" {
 			t.Fatalf("%s: edge %+v", name, g.Edges[0])
 		}
 	}
@@ -534,5 +535,98 @@ func TestDefaultIdentitiesStayPerTenant(t *testing.T) {
 		"u:t2:c:ether1 ether1", "u:t2:ip:192.168.88.1 192.168.88.1", "u:t2:n:mikrotik MikroTik"}
 	if !slices.Equal(got, want) || len(g.Edges) != 8 {
 		t.Fatalf("nodes %q, want %q; edges %d", got, want, len(g.Edges))
+	}
+}
+
+func TestMovedCableIsDecidedByLiveRows(t *testing.T) {
+	// old is down and slower figures show if it is used; ids are ordered so
+	// that the old port would win the smallest-key choice.
+	moved := func(id, device int64, name string) store.Port {
+		p := port(id, 1, device, name)
+		p.OperStatus, p.SpeedBps, p.InBps = 2, 1e8, 9e7
+		return p
+	}
+	gone := func(n store.Neighbor) store.Neighbor {
+		n.Missing, n.LastSeen = true, t0.Add(-time.Hour)
+		return n
+	}
+	for _, tc := range []struct {
+		name  string
+		rows  []store.Neighbor
+		ports map[int64]store.Port
+		want  Edge
+	}{
+		{"B end", []store.Neighbor{
+			gone(seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")),
+			gone(seen("lldp", 2, 21, "ether1", 1, 11, "Gi1/0/1")),
+			seen("lldp", 1, 11, "Gi1/0/1", 2, 22, "ether2"),
+			seen("lldp", 2, 22, "ether2", 1, 11, "Gi1/0/1"),
+		}, portMap(port(11, 1, 1, "Gi1/0/1"), moved(21, 2, "ether1"), port(22, 1, 2, "ether2")),
+			Edge{ID: "n:1:2:id:11|id:22", FromPort: "Gi1/0/1", ToPort: "ether2"}},
+		{"A end", []store.Neighbor{
+			gone(seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")),
+			gone(seen("lldp", 2, 21, "ether1", 1, 11, "Gi1/0/1")),
+			seen("lldp", 1, 12, "Gi1/0/2", 2, 21, "ether1"),
+			seen("lldp", 2, 21, "ether1", 1, 12, "Gi1/0/2"),
+		}, portMap(moved(11, 1, "Gi1/0/1"), port(12, 1, 1, "Gi1/0/2"), port(21, 1, 2, "ether1")),
+			Edge{ID: "n:1:2:id:12|id:21", FromPort: "Gi1/0/2", ToPort: "ether1"}},
+	} {
+		e := physical(t, tc.rows, tc.ports)
+		want := tc.want
+		want.From, want.To, want.Kind, want.Status, want.SpeedBps, want.Util = "d:1", "d:2", "lldp", "up", 1e9, e.Util
+		if e != want || e.Util == nil || *e.Util != 0 {
+			t.Fatalf("%s: edge %+v, want %+v", tc.name, e, want)
+		}
+		// With every row missing, all their ports still count.
+		for i := range tc.rows {
+			tc.rows[i].Missing = true
+		}
+		if e := physical(t, tc.rows, tc.ports); e.Status != "down" {
+			t.Fatalf("%s all missing: %+v", tc.name, e)
+		}
+	}
+}
+
+func TestNullChassisIsNoIdentity(t *testing.T) {
+	for _, null := range []string{"00:00:00:00:00:00", "FF-FF-FF-FF-FF-FF"} {
+		g := graphAB()
+		AddNeighbors(&g, []store.Neighbor{
+			unmatched("lldp", 1, 11, "Gi1/0/1", null, "10.9.0.1", ""),
+			unmatched("lldp", 1, 11, "Gi1/0/1", null, "10.9.0.2", ""),
+			unmatched("lldp", 2, 21, "ether1", null, "", "cam"),
+		}, portsAB, scopeA)
+		got := []string{}
+		for _, n := range g.Nodes[2:] {
+			got = append(got, n.ID+" "+n.Name)
+		}
+		want := []string{"u:t1:ip:10.9.0.1 10.9.0.1", "u:t1:ip:10.9.0.2 10.9.0.2", "u:t1:n:cam cam"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: nodes %q, want %q", null, got, want)
+		}
+	}
+}
+
+func TestUnmatchedRowJoinsFarSideMatch(t *testing.T) {
+	// Only B matched the cable; what A reports names B as the map does.
+	b := seen("lldp", 2, 21, "ether1", 1, 11, "Gi1/0/1")
+	b.RemoteSysName = "a"
+	for name, row := range map[string]store.Neighbor{
+		"name": unmatched("cdp", 1, 11, "Gi1/0/1", "", "", "B.lan"),
+		"ip":   unmatched("cdp", 1, 0, "gi1/0/1", "aa:bb:cc:00:00:07", "10.0.0.b", ""),
+	} {
+		g := graphAB()
+		AddNeighbors(&g, []store.Neighbor{row, b}, portsAB, scopeA)
+		if got := edges(g); !slices.Equal(got, []string{"n:1:2:id:11|id:21 d:1 d:2 lldp up"}) || len(g.Nodes) != 2 {
+			t.Fatalf("%s: edges %q nodes %+v", name, got, g.Nodes)
+		}
+	}
+	// Another name, or another port, is another box.
+	g := graphAB()
+	AddNeighbors(&g, []store.Neighbor{b,
+		unmatched("cdp", 1, 11, "Gi1/0/1", "", "10.9.0.1", "phone"),
+		unmatched("cdp", 1, 12, "Gi1/0/2", "", "", "b"),
+	}, portsAB, scopeA)
+	if len(g.Edges) != 3 || len(g.Nodes) != 4 {
+		t.Fatalf("edges %q", edges(g))
 	}
 }
