@@ -1,0 +1,302 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"gncnms/internal/auth"
+	"gncnms/internal/store"
+)
+
+// identify stores what a poll would learn about d.
+func (e *env) identify(d store.Device, status, vendor, model, chassis string) {
+	e.t.Helper()
+	ctx := context.Background()
+	if err := e.st.Devices.SaveStatus(ctx, d.ID, store.StatusUpdate{Status: status, PolledAt: time.Now(),
+		Identity: &store.DeviceIdentity{Vendor: vendor, Model: model}}); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := e.st.Devices.SetLLDPChassis(ctx, d.ID, chassis); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// ports gives d the named ports and returns their IDs by name.
+func (e *env) ports(d store.Device, names ...string) map[string]*int64 {
+	e.t.Helper()
+	ctx := context.Background()
+	in := make([]store.Port, len(names))
+	for i, n := range names {
+		in[i] = store.Port{IfIndex: i + 1, Name: n}
+	}
+	if err := e.st.Ports.Upsert(ctx, d.TenantID, d.ID, in); err != nil {
+		e.t.Fatal(err)
+	}
+	ps, err := e.st.Ports.ListByDevice(ctx, store.Scope{All: true}, d.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	out := map[string]*int64{}
+	for i := range ps {
+		out[ps[i].Name] = &ps[i].ID
+	}
+	return out
+}
+
+func (e *env) saw(d store.Device, at time.Time, rows ...store.NeighborRow) {
+	e.t.Helper()
+	if err := e.st.Neighbors.Save(context.Background(), d.ID, d.TenantID, rows, at, true); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) neighbors(c *http.Client, d store.Device) ([]neighborView, string) {
+	e.t.Helper()
+	code, body := e.do(c, "GET", fmt.Sprintf("/api/v1/devices/%d/neighbors", d.ID), nil)
+	if code != 200 {
+		e.t.Fatalf("neighbors: %d %s", code, body)
+	}
+	var out []neighborView
+	if err := json.Unmarshal(body, &out); err != nil {
+		e.t.Fatal(err)
+	}
+	return out, string(body)
+}
+
+func TestNeighborsMaskOutOfScope(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	core, err := e.st.Devices.Create(context.Background(), store.Scope{All: true},
+		store.Device{TenantID: e.tB.ID, Hostname: "cisco-core-01", IP: "192.0.2.77"}, store.WriteOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.identify(core, "down", "stored-vendor", "stored-model", "de:ad:be:ef:00:01")
+	corePorts := e.ports(core, "stored-port")
+	e.saw(mine, time.Now(), store.NeighborRow{Protocol: "lldp", LocalPortName: "ether1", RemoteSysName: "core-gnc",
+		RemoteMgmtIP: "10.0.0.1", RemotePort: "Gi0/1", RemoteDeviceID: &core.ID, RemotePortID: corePorts["stored-port"]})
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	_, admA := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+	_, root := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+
+	for _, c := range []*http.Client{va, admA} {
+		got, raw := e.neighbors(c, mine)
+		if len(got) != 1 {
+			t.Fatalf("customer: %s", raw)
+		}
+		n := got[0]
+		if n.RemoteName != "core-gnc" || n.RemoteMgmtIP != "10.0.0.1" || n.RemotePort != "Gi0/1" ||
+			n.RemoteDeviceID != nil || !n.RemoteOutsideScope || n.RemoteStatus != "" || n.RemotePlatform != "" ||
+			n.RemoteChassisID != "" || n.MonitorURL != "" || n.Direction != "out" {
+			t.Fatalf("customer: %s", raw)
+		}
+		for _, secret := range []string{"cisco-core-01", "192.0.2.77", `"down"`, "stored-", "de:ad:be:ef", "monitor_url"} {
+			if strings.Contains(raw, secret) {
+				t.Fatalf("customer sees %q: %s", secret, raw)
+			}
+		}
+	}
+
+	got, raw := e.neighbors(root, mine)
+	if len(got) != 1 {
+		t.Fatalf("staff: %s", raw)
+	}
+	n := got[0]
+	if n.RemoteName != "cisco-core-01" || n.RemoteStatus != "down" || n.RemoteDeviceID == nil || *n.RemoteDeviceID != core.ID ||
+		n.RemoteOutsideScope || n.RemotePlatform != "stored-vendor stored-model" || n.RemoteChassisID != "de:ad:be:ef:00:01" || n.MonitorURL != "" {
+		t.Fatalf("staff: %s", raw)
+	}
+}
+
+// What the report says wins over the matched device's record; a masked row
+// without a sysName is named by its chassis ID.
+func TestNeighborsReportedValuesWin(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	peer := e.device(e.tA.ID, "10.1.0.2")
+	other := e.device(e.tB.ID, "10.2.0.1")
+	e.identify(peer, "up", "stored-vendor", "stored-model", "de:ad:be:ef:00:01")
+	e.saw(mine, time.Now(),
+		store.NeighborRow{Protocol: "lldp", LocalPortName: "ether1", RemoteChassisID: "aa:aa:aa:aa:aa:aa",
+			RemotePlatform: "RB5009", RemoteDeviceID: &peer.ID},
+		store.NeighborRow{Protocol: "lldp", LocalPortName: "ether2", RemoteChassisID: "bb:bb:bb:bb:bb:bb", RemoteDeviceID: &other.ID})
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+
+	got, raw := e.neighbors(va, mine)
+	if len(got) != 2 || got[0].RemotePlatform != "RB5009" || got[0].RemoteChassisID != "aa:aa:aa:aa:aa:aa" ||
+		got[0].RemoteName != peer.Hostname || got[1].RemoteName != "bb:bb:bb:bb:bb:bb" || !got[1].RemoteOutsideScope {
+		t.Fatalf("%s", raw)
+	}
+}
+
+func TestNeighborsReverseNeedsReporterInScope(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	gnc := e.device(e.tB.ID, "10.2.0.1")
+	e.identify(gnc, "up", "cisco", "C9300", "de:ad:be:ef:00:02")
+	minePorts := e.ports(mine, "ether7")
+	e.saw(gnc, time.Now(), store.NeighborRow{Protocol: "lldp", LocalPortName: "Gi1/0/1", RemoteSysName: "cpe",
+		RemotePort: "old-name", RemoteMgmtIP: "10.1.0.1", RemoteDeviceID: &mine.ID, RemotePortID: minePorts["ether7"]})
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	_, root := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+
+	if got, raw := e.neighbors(va, mine); len(got) != 0 || raw != "[]\n" {
+		t.Fatalf("viewer: %s", raw)
+	}
+	got, raw := e.neighbors(root, mine)
+	if len(got) != 1 {
+		t.Fatalf("staff: %s", raw)
+	}
+	n := got[0]
+	if n.Direction != "in" || n.LocalPort != "ether7" || n.LocalPortID == nil || *n.LocalPortID != *minePorts["ether7"] ||
+		n.RemoteName != gnc.Hostname || n.RemoteDeviceID == nil || *n.RemoteDeviceID != gnc.ID || n.RemoteStatus != "up" ||
+		n.RemoteMgmtIP != gnc.IP || n.RemotePort != "Gi1/0/1" || n.RemotePlatform != "cisco C9300" ||
+		n.RemoteChassisID != "de:ad:be:ef:00:02" || n.RemoteOutsideScope || n.MonitorURL != "" {
+		t.Fatalf("staff: %s", raw)
+	}
+}
+
+// R23: the device's own row to a reporter on the same port replaces the
+// reporter's row.
+func TestNeighborsReverseDuplicateOmitted(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	peer := e.device(e.tA.ID, "10.1.0.2")
+	p := e.ports(mine, "ether1", "ether2", "ether3")
+	e.saw(mine, time.Now(), store.NeighborRow{Protocol: "lldp", LocalPortID: p["ether1"], LocalPortName: "ether1",
+		RemotePort: "ether1", RemoteDeviceID: &peer.ID})
+	back := func(remote, local string, localID *int64) store.NeighborRow {
+		return store.NeighborRow{Protocol: "lldp", LocalPortName: remote, RemotePort: local, RemoteDeviceID: &mine.ID, RemotePortID: localID}
+	}
+	// Same port; a second cable on ether2; an unknown port.
+	e.saw(peer, time.Now(), back("ether1", "ether1", p["ether1"]), back("ether2", "ether2", p["ether2"]),
+		back("ether3", "mystery", nil))
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+
+	got, raw := e.neighbors(va, mine)
+	if len(got) != 2 || got[0].Direction != "out" || got[0].LocalPort != "ether1" ||
+		got[1].Direction != "in" || got[1].LocalPort != "ether2" {
+		t.Fatalf("%s", raw)
+	}
+}
+
+func TestNeighborsMergesProtocols(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	peer := e.device(e.tA.ID, "10.1.0.2")
+	p := e.ports(mine, "Gi0/1", "Gi0/2", "Gi0/3")
+	old, now := time.Now().Add(-time.Hour), time.Now()
+	row := func(proto, port, platform string, remote *int64) store.NeighborRow {
+		return store.NeighborRow{Protocol: proto, LocalPortID: p[port], LocalPortName: port, RemoteSysName: "sw.lab",
+			RemotePlatform: platform, RemoteDeviceID: remote}
+	}
+	// Gi0/2: the older LLDP row is missing, the CDP row is not.
+	e.saw(mine, old, row("lldp", "Gi0/2", "from-lldp", nil))
+	e.saw(mine, now,
+		row("cdp", "Gi0/1", "from-cdp", &peer.ID), row("lldp", "Gi0/1", "from-lldp", &peer.ID),
+		row("cdp", "Gi0/2", "from-cdp", nil),
+		row("mndp", "Gi0/3", "from-mndp", nil))
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	stored, err := e.st.Neighbors.ForDevice(context.Background(), store.Scope{All: true}, mine.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := func(proto, port string) int64 {
+		for _, n := range stored {
+			if n.Protocol == proto && n.LocalPortName == port {
+				return n.ID
+			}
+		}
+		t.Fatalf("no row %s %s", proto, port)
+		return 0
+	}
+
+	got, raw := e.neighbors(va, mine)
+	if len(got) != 3 {
+		t.Fatalf("%s", raw)
+	}
+	both := []string{"lldp", "cdp"}
+	// Same age: LLDP wins. Different age: the newest wins.
+	if n := got[0]; !slices.Equal(n.Protocols, both) || n.Protocol != "lldp" || n.ID != id("lldp", "Gi0/1") ||
+		n.RemotePlatform != "from-lldp" || n.Missing {
+		t.Fatalf("Gi0/1: %s", raw)
+	}
+	if n := got[1]; !slices.Equal(n.Protocols, both) || n.Protocol != "cdp" || n.ID != id("cdp", "Gi0/2") ||
+		n.RemotePlatform != "from-cdp" || n.Missing || n.LastSeen.Sub(now).Abs() > time.Millisecond {
+		t.Fatalf("Gi0/2: %s", raw)
+	}
+	if n := got[2]; !slices.Equal(n.Protocols, []string{"mndp"}) {
+		t.Fatalf("Gi0/3: %s", raw)
+	}
+
+	// Every row behind the entry must be missing for it to be missing.
+	e.saw(mine, now.Add(time.Minute))
+	got, raw = e.neighbors(va, mine)
+	for _, n := range got {
+		if !n.Missing {
+			t.Fatalf("after an empty collection: %s", raw)
+		}
+	}
+}
+
+func TestNeighborsSortedByPortNaturally(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	row := func(port, name string) store.NeighborRow {
+		return store.NeighborRow{Protocol: "lldp", LocalPortName: port, RemoteSysName: name, RemotePort: name}
+	}
+	e.saw(mine, time.Now(), row("ether10", "a"), row("ether2", "c"), row("ether2", "b"), row("ether1", "z"))
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+
+	got, raw := e.neighbors(va, mine)
+	var order []string
+	for _, n := range got {
+		order = append(order, n.LocalPort+" "+n.RemoteName)
+	}
+	if want := []string{"ether1 z", "ether2 b", "ether2 c", "ether10 a"}; !slices.Equal(order, want) {
+		t.Fatalf("%v: %s", order, raw)
+	}
+}
+
+func TestNeighborsMonitorURL(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	e.saw(mine, time.Now(),
+		store.NeighborRow{Protocol: "lldp", LocalPortName: "ether1", RemoteSysName: "AP-Gudang-02.lan", RemoteMgmtIP: "10.20.0.50"},
+		store.NeighborRow{Protocol: "lldp", LocalPortName: "ether2", RemoteChassisID: "aa:bb:cc:dd:ee:ff"},
+		store.NeighborRow{Protocol: "lldp", LocalPortName: "ether3", RemoteSysName: "a b&c", RemoteMgmtIP: "fe80::1"})
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	_, admA := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+
+	got, raw := e.neighbors(admA, mine)
+	tail := fmt.Sprintf("tenant=%d&parent=%d", e.tA.ID, mine.ID)
+	want := []string{
+		"/devices/new?ip=10.20.0.50&hostname=ap-gudang-02&" + tail,
+		"/devices/new?" + tail,
+		"/devices/new?ip=fe80%3A%3A1&hostname=a+b%26c&" + tail,
+	}
+	if len(got) != 3 || got[0].MonitorURL != want[0] || got[1].MonitorURL != want[1] || got[2].MonitorURL != want[2] {
+		t.Fatalf("admin: %s", raw)
+	}
+	if got[0].RemoteName != "AP-Gudang-02.lan" || got[1].RemoteName != "aa:bb:cc:dd:ee:ff" {
+		t.Fatalf("names: %s", raw)
+	}
+	if _, raw = e.neighbors(va, mine); strings.Contains(raw, "monitor_url") {
+		t.Fatalf("viewer: %s", raw)
+	}
+}
+
+func TestNeighborsScope404(t *testing.T) {
+	e := newEnv(t)
+	theirs := e.device(e.tB.ID, "10.2.0.1")
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	if code, body := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/neighbors", theirs.ID), nil); code != 404 {
+		t.Fatalf("got %d %s", code, body)
+	}
+}
