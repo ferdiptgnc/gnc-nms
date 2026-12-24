@@ -21,7 +21,7 @@ unit:
 
 integration: .dev/venv/bin/snmpsim-command-responder
 	bash scripts/dev-db.sh
-	go test -count=1 -tags integration ./internal/poller ./internal/custompoll ./internal/pollerpack -run Snmpsim -v
+	go test -count=1 -tags integration ./internal/poller ./internal/custompoll ./internal/pollerpack ./internal/neighbors -run Snmpsim -v
 
 test: unit integration webtest
 

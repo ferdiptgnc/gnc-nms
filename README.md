@@ -42,6 +42,9 @@ yang dipakai hanya fakta OID vendor.
   SSID) dan PoE standar. Poller hanya tampil di perangkat yang benar-benar
   mengirim datanya, dan tiap paket membawa aturan alert siap pakai yang
   tinggal dinyalakan pelanggan di halaman Aturan alert.
+- Tetangga dan topologi fisik dari LLDP, CDP dan neighbor MikroTik: tab
+  Tetangga per perangkat dan link di peta dengan nama port, status dan
+  utilisasi (lihat [Tetangga dan topologi](#tetangga-dan-topologi)).
 - Alert dengan anti-alert-palsu dan notifikasi Telegram, WhatsApp, e-mail, webhook.
 - Laporan ketersediaan (SLA) bulanan per pelanggan dan per perangkat, dengan
   ekspor CSV (lihat [Ketersediaan dan SLA](#ketersediaan-dan-sla)).
@@ -109,7 +112,7 @@ make dev
 Perintah ini menjalankan PostgreSQL lokal, mengunduh VictoriaMetrics, menjalankan
 simulator SNMP (snmpsim) untuk lima vendor di `127.0.0.11` sampai `127.0.0.15`
 port 1161 dan router tiruan RouterOS API di `127.0.0.12:8729` (sumber lease DHCP
-dan pool demo), lalu menjalankan GNC NMS di `http://127.0.0.1:8080` dengan data demo:
+dan pool demo, serta neighbor MikroTik), lalu menjalankan GNC NMS di `http://127.0.0.1:8080` dengan data demo:
 
 | Akun | Kata sandi | Peran |
 |---|---|---|
@@ -126,6 +129,14 @@ induk `mikrotik-edge-01`, `ruijie-dist-01`, `fortigate-hq-01` dan router CV
 Contoh Jaya (induk lintas pelanggan, hanya bisa dipasang admin platform), dan
 `fortigate-hq-01` menjadi induk `aruba-ap-lobby`. Pemantau CV Contoh Jaya hanya
 melihat "Jaringan GNC" di tempat induk itu.
+
+Simulator juga membawa data tetangga. Kabelnya: `cisco-core-01` Te1/1/1 ↔
+`mikrotik-edge-01` sfp-sfpplus1, Gi1/0/1 ↔ `ruijie-dist-01` GigabitEthernet 0/1
+(LLDP dan CDP), Gi1/0/2 ↔ `fortigate-hq-01` port1, dan `fortigate-hq-01` port2 ↔
+`aruba-ap-lobby` bond0. `mikrotik-edge-01` ether2 tersambung ke "ap-gudang-02"
+(10.20.0.50) yang sengaja belum dipantau. Berkas `testdata/snmprec/` dibuat oleh
+`scripts/gen-snmprec.py` (`python3 scripts/gen-snmprec.py testdata/snmprec`);
+jangan diubah langsung. Baris untuk paket poller ada di `scripts/snmprec-extra/`.
 
 ```bash
 make stop     # hentikan stack
@@ -152,7 +163,8 @@ pada 1920×1080 dan 1366×768 dengan nama `page-<nama>-<ukuran>.png`:
 | `page-devices-*.png` | Perangkat (`/devices`) |
 | `page-devices-new-*.png` | Tambah perangkat (`/devices/new`) |
 | `page-device-cisco-*.png` | Detail perangkat `cisco-core-01` |
-| `page-map-*.png` | Peta jaringan (`/map`) |
+| `page-map-[0-9]*.png` | Peta jaringan (`/map`) |
+| `page-map-util-*.png` | Peta jaringan tampilan Utilisasi |
 | `page-alerts-*.png` | Alert (`/alerts`) |
 | `page-clients-*.png` | Cari klien (`/clients`) |
 | `page-rules-*.png` | Aturan alert (`/rules`) |
@@ -169,7 +181,8 @@ pada 1920×1080 dan 1366×768 dengan nama `page-<nama>-<ukuran>.png`:
 | `page-noc-3-*.png` | Layar NOC ketersediaan (`/noc?layar=3`) |
 
 Berkas lain di folder itu merekam langkah smoke test, termasuk tampilan
-pemantau pelanggan (`13-viewer-map-external.png`, `13c-viewer-noc-map.png`).
+pemantau pelanggan (`13-viewer-map-external.png`, `13c-viewer-noc-map.png`) dan
+tab Tetangga `cisco-core-01` (`10b-neighbors.png`).
 
 ## Ketersediaan dan SLA
 
@@ -262,6 +275,49 @@ beberapa minggu). Bila riwayat demo berumur 12 jam atau lebih, `make smoke` hany
 memeriksa item pool. Untuk demo yang segar, hentikan stack, hapus `.dev/vm`, lalu
 jalankan lagi.
 
+## Tetangga dan topologi
+
+GNC NMS mencari tahu perangkat mana tersambung ke port mana, lalu menampilkannya
+di tab **Tetangga** halaman perangkat dan sebagai link fisik di Peta jaringan.
+
+| Sumber | Dibaca dari |
+|---|---|
+| LLDP (semua vendor) | LLDP-MIB lewat SNMP |
+| CDP (Cisco) | CISCO-CDP-MIB lewat SNMP |
+| MikroTik | RouterOS API `/ip/neighbor` bila perangkat punya kredensial RouterOS API (menggantikan hasil LLDP dari SNMP), selain itu `mtxrNeighborTable` (MIKROTIK-MIB) lewat SNMP, ditampilkan sebagai MNDP |
+
+Perangkatnya sendiri harus menjalankan protokol tersebut di port yang dipakai.
+Di MikroTik, aktifkan dengan:
+
+```routeros
+/ip neighbor discovery-settings set protocol=cdp,lldp,mndp
+```
+
+**Jadwal.** Pengambilan pertama 1 menit setelah server mulai, lalu setiap
+`GNC_TOPOLOGY_INTERVAL` (bawaan `30m`, minimal `5m`). "Polling sekarang" di
+halaman perangkat juga mengambil ulang tetangga perangkat itu di latar belakang.
+Perangkat yang dinonaktifkan, down atau tak terjangkau dilewati.
+
+**Pencocokan.** Tetangga dicocokkan ke perangkat yang dipantau lewat IP
+manajemen, lalu MAC chassis atau port, lalu sysName tanpa nama domain. Kunci
+yang dimiliki lebih dari satu perangkat tidak dipakai.
+
+**Tetangga yang hilang.** Tetangga yang tidak terlihat lagi pada pengambilan
+berhasil ditandai "Hilang sejak {waktu}" (di peta: garis putus abu-abu), dan
+dihapus setelah 7 hari. Pengambilan yang gagal tidak mengubah data lama.
+
+**Pantau.** Tetangga yang belum ada di GNC NMS bertanda "Belum dipantau". Admin
+platform dan admin pelanggan mendapat tombol "Pantau", yang membuka form Tambah
+perangkat berisi IP, nama, pelanggan dan perangkat induknya. Pilih kredensial
+SNMP lalu simpan; setelah polling pertama, tekan "Polling sekarang" di perangkat
+yang melaporkannya agar link langsung tersambung (atau tunggu jadwal
+berikutnya). Di peta, tetangga ini baru tampil setelah "Tampilkan tetangga yang
+belum dipantau" dicentang.
+
+**Lintas pelanggan.** Bila tetangga adalah perangkat di luar akses pengguna,
+yang tampil hanya apa yang dilaporkan perangkatnya sendiri (nama, port, IP),
+tanpa status, tautan atau tombol "Pantau"; di peta ia menjadi "Jaringan GNC".
+
 ## Layar NOC
 
 `/noc` adalah tampilan gelap untuk layar dinding, tanpa menu aplikasi. Ada tiga
@@ -301,6 +357,7 @@ dibiarkan menyala tetap masuk karena ia mengambil data secara berkala.
 | `GNC_POLL_INTERVAL` | | `60s` | Interval polling |
 | `GNC_TIMEZONE` | | `Asia/Jakarta` | Zona waktu batas hari dan bulan laporan ketersediaan. Dengan Docker Compose, isi di `deploy/.env`. |
 | `GNC_FORECAST_INTERVAL` | | `1h` | Jarak antar perhitungan [Prediksi kapasitas](#prediksi-kapasitas) (minimal 15m). Dengan Docker Compose, isi di `deploy/.env`. |
+| `GNC_TOPOLOGY_INTERVAL` | | `30m` | Jarak antar pengambilan [tetangga](#tetangga-dan-topologi) (minimal 5m). Dengan Docker Compose, isi di `deploy/.env`. |
 | `GNC_POLL_WORKERS` | | `64` | Jumlah worker polling paralel |
 | `GNC_CUSTOM_WORKERS` | | `8` | Jumlah sesi SNMP paralel untuk poller buatan sendiri (minimal 1) |
 | `GNC_POLLER_MAX_SERIES` | | `2000` | Batas seri metrik poller buatan sendiri per perangkat; baris tabel di atas batas tidak digrafikkan dan ditandai "dibatasi" (minimal 100) |
@@ -310,17 +367,20 @@ dibiarkan menyala tetap masuk karena ia mengambil data secara berkala.
 Migrasi database berjalan otomatis saat server mulai; bisa juga dijalankan
 terpisah dengan `gncnms migrate`.
 
-## RouterOS API (klien DHCP)
+## RouterOS API (klien DHCP dan tetangga)
 
 Daftar lease DHCP dan pemakaian pool dibaca dari router MikroTik lewat RouterOS
 API, tiap 5 menit, hanya untuk perangkat yang diberi kredensial RouterOS API.
-GNC NMS hanya menjalankan tiga perintah baca, masing-masing hanya meminta
-properti yang dipakai (kalimat RouterOS API):
+Daftar tetangganya dibaca lewat jalur yang sama setiap `GNC_TOPOLOGY_INTERVAL`
+(lihat [Tetangga dan topologi](#tetangga-dan-topologi)). GNC NMS hanya
+menjalankan empat perintah baca, masing-masing hanya meminta properti yang
+dipakai (kalimat RouterOS API):
 
 ```
 /ip/dhcp-server/lease/print =.proplist=active-address,address,active-mac-address,mac-address,host-name,comment,status,server,expires-after
 /ip/pool/print =.proplist=name,ranges
 /ip/pool/used/print =.proplist=pool
+/ip/neighbor/print =.proplist=interface,address,mac-address,identity,platform,interface-name,discovered-by
 ```
 
 Tab Klien di halaman perangkat menampilkan pemakaian tiap pool ("10 dari 11
@@ -412,6 +472,8 @@ Ganti nilainya lalu jalankan `make build`.
 cmd/gncnms/          binary: perintah server dan migrate
 internal/api/        REST API, SSE, penyajian UI
 internal/poller/     polling ICMP/SNMP dan penjadwal
+internal/neighbors/  tetangga LLDP/CDP/MikroTik dan pencocokannya
+internal/topology/   graf peta jaringan
 internal/custompoll/ poller SNMP buatan sendiri: definisi, rumus, penjadwal
 internal/mib/        indeks MIB (bawaan dan unggahan) untuk nama OID
 internal/vendor/     deteksi dan driver per vendor
@@ -429,7 +491,6 @@ docs/superpowers/    desain dan rencana implementasi
 
 - Paket poller controller ArubaOS dan switch AOS-CX (sasaran OS untuk paket sudah ada).
 - Collector remote (binary yang sama, mode `collector`) dengan buffer saat WAN putus.
-- Topologi otomatis (LLDP/CDP/MNDP) dan peta dengan warna utilisasi link.
 - Driver API vendor: RouterOS API (CAPsMAN, queue, PPPoE/hotspot), FortiGate
   REST (SD-WAN, VPN), Aruba (AP dan client).
 - Backup konfigurasi dengan diff, NetFlow/sFlow/IPFIX, laporan SLA PDF,

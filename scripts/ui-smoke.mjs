@@ -3,10 +3,11 @@
 // graphs, Tabel, ports),
 // Alerts, SNMP pollers and the ready-made rules of the demo tenant, the
 // clients read from the fake router (Kredensial, the Klien tab and its DHCP
-// pools, the pinned certificate, Cari klien, the pool alert), the network
-// map and the NOC wall screen, then saves
+// pools, the pinned certificate, Cari klien, the pool alert), the neighbours of
+// the core switch, the network map and the NOC wall screen, then saves
 // every page, the availability and capacity reports and NOC screen 3 included, at 1920x1080
-// and 1366x768 (page-<name>-<size>.png), and checks what a customer viewer must
+// and 1366x768 (page-<name>-<size>.png, the map in Utilisasi mode as
+// page-map-util-<size>.png), and checks what a customer viewer must
 // not see, another customer's availability included;
 // saves screenshots to .dev/screens/ and fails on console errors or if the
 // device table does not show the five simulated devices.
@@ -134,6 +135,20 @@ try {
     if (!names.includes(text)) throw new Error(`the device table never says ${text}`);
   }
   if (/aruba-instant|iosxe|rgos RGOS|,build/.test(names)) throw new Error("the device table shows a raw system id");
+  // Neighbours are matched by what GNC NMS already knows of the other devices,
+  // and the first collection of a fresh stack may run before it knows all of
+  // them. Every device has its name by now, so "Polling sekarang" on each, which
+  // also collects its neighbours, settles them without waiting for the schedule.
+  const polled = await (await ctx.request.get(`${base}/api/v1/devices`)).json();
+  for (const d of polled.filter((d) => SIMULATED.includes(d.hostname))) {
+    // Refused while the scheduled poll of that device is still running.
+    for (let tries = 1; ; tries++) {
+      const res = await ctx.request.post(`${base}/api/v1/devices/${d.id}/poll`);
+      if (res.ok()) break;
+      if (tries === 10) throw new Error(`polling ${d.hostname} failed: ${res.status()} ${await res.text()}`);
+      await page.waitForTimeout(2000);
+    }
+  }
   await page.waitForTimeout(800);
   await shot("03-devices");
   for (const [width, height] of [[1920, 1080], [1366, 768]]) {
@@ -370,6 +385,23 @@ try {
   await shot("10-bell");
   await page.keyboard.press("Escape");
 
+  // The core switch is cabled to three monitored devices. Ruijie answers over
+  // LLDP and CDP and is still one entry.
+  const core = (await (await ctx.request.get(`${base}/api/v1/devices`)).json()).find((d) => d.hostname === "cisco-core-01");
+  await page.goto(`${base}/devices/${core.id}?tab=neighbors`);
+  const neighbours = page.locator(".table tbody tr");
+  await waitReloading(neighbours.filter({ hasText: "ruijie-dist-01" }).filter({ hasText: "CDP" }), "ruijie-dist-01 over CDP in the Tetangga tab", 60_000);
+  for (const host of ["mikrotik-edge-01", "ruijie-dist-01", "fortigate-hq-01"]) {
+    await waitReloading(neighbours.getByRole("link", { name: host, exact: true }), `${host} in the Tetangga tab`, 60_000);
+  }
+  const entries = await neighbours.allInnerTexts();
+  if (entries.length !== 3 || entries.some((r) => r.includes("Belum dipantau"))) {
+    throw new Error(`cisco-core-01 should have 3 matched neighbours:\n${entries.join("\n")}`);
+  }
+  const ruijie = entries.find((r) => r.includes("ruijie-dist-01"));
+  if (!ruijie.includes("LLDP") || !ruijie.includes("CDP")) throw new Error(`ruijie-dist-01 is not one LLDP and CDP entry: ${ruijie}`);
+  await shot("10b-neighbors");
+
   await page.getByRole("link", { name: "Peta jaringan", exact: true }).click();
   await page.getByRole("heading", { name: "Peta jaringan", level: 1 }).waitFor();
   for (const host of SIMULATED) await page.locator(".map-node", { hasText: host }).waitFor();
@@ -469,6 +501,17 @@ try {
         if (spill.length) throw new Error(`site names spill out of their boxes: ${spill.join("; ")}`);
       }
     }
+    // The map coloured by use: the four cables of the demo are on it, the
+    // unmonitored neighbour is hidden.
+    await page.goto(`${base}/map`);
+    const util = page.getByRole("button", { name: "Utilisasi", exact: true });
+    await waitReloading(util, "the Utilisasi mode of the map");
+    await util.click();
+    await page.locator('.map-edge[data-edge^="n:"]').first().waitFor();
+    const cables = await page.locator('.map-edge[data-edge^="n:"]').count();
+    if (cables !== 4) throw new Error(`the map draws ${cables} physical links, want 4`);
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: join(out, `page-map-util-${width}x${height}.png`), fullPage: true });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
