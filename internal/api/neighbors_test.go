@@ -607,3 +607,60 @@ func TestNeighborsLinkOwnRowToReporter(t *testing.T) {
 		})
 	}
 }
+
+// R24e: addresses are matched before names, and a name never puts two chassis
+// into one entry.
+func TestNeighborsNameFoldKeepsChassisApart(t *testing.T) {
+	const macX, macY, macZ = "aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02", "aa:bb:cc:00:00:03"
+	row := func(proto, chassis, ip string, remote *int64) store.NeighborRow {
+		return store.NeighborRow{Protocol: proto, LocalPortName: "ether1", RemoteSysName: "MikroTik",
+			RemoteChassisID: chassis, RemoteMgmtIP: ip, RemoteDeviceID: remote}
+	}
+	for _, tc := range []struct {
+		name   string
+		masked bool
+		rows   func(matched *int64) []store.NeighborRow
+		want   []string // "chassis of an unmatched entry" or "matched", then its protocols
+	}{
+		{"IP before name", false, func(m *int64) []store.NeighborRow {
+			return []store.NeighborRow{row("lldp", macX, "10.0.0.1", m), row("mndp", macY, "", nil), row("cdp", "", "10.0.0.1", nil)}
+		}, []string{"matched [lldp cdp]", macY + " [mndp]"}},
+		{"IP before name, masked", true, func(m *int64) []store.NeighborRow {
+			return []store.NeighborRow{row("lldp", macX, "10.0.0.1", m), row("mndp", macY, "", nil), row("cdp", "", "10.0.0.1", nil)}
+		}, []string{"matched [lldp cdp]", macY + " [mndp]"}},
+		{"two chassis, one name", false, func(m *int64) []store.NeighborRow {
+			return []store.NeighborRow{row("cdp", "", "", m), row("lldp", macY, "", nil), row("mndp", macZ, "", nil)}
+		}, []string{"matched [cdp]", macY + " [lldp]", macZ + " [mndp]"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			mine := e.device(e.tA.ID, "10.1.0.1")
+			tenant := e.tA.ID
+			if tc.masked {
+				tenant = e.tB.ID
+			}
+			peer := e.device(tenant, "10.1.0.2")
+			e.saw(mine, time.Now(), tc.rows(&peer.ID)...)
+			_, admA := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+
+			got, raw := e.neighbors(admA, mine)
+			var entries []string
+			for _, n := range got {
+				who := n.RemoteChassisID
+				if n.RemoteDeviceID != nil || n.RemoteOutsideScope {
+					who = "matched"
+					check(t, "matched monitor_url", n.MonitorURL, "")
+				} else {
+					check(t, who+" has monitor_url", n.MonitorURL != "", true)
+				}
+				entries = append(entries, fmt.Sprintf("%s %v", who, n.Protocols))
+			}
+			slices.Sort(entries)
+			slices.Sort(tc.want)
+			check(t, "entries", entries, tc.want)
+			if t.Failed() {
+				t.Log(raw)
+			}
+		})
+	}
+}

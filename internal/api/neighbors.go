@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -248,33 +249,6 @@ func reportedByUs(rows []store.Neighbor, self int64, in store.Neighbor) bool {
 	})
 }
 
-// identity is what a group of rows says about its neighbour.
-type identity struct{ macs, ips, names map[string]bool }
-
-func identityOf(group []link) identity {
-	id := identity{map[string]bool{}, map[string]bool{}, map[string]bool{}}
-	add := func(set map[string]bool, v string) {
-		if v != "" {
-			set[v] = true
-		}
-	}
-	for _, l := range group {
-		add(id.macs, neighbors.MACKey(l.RemoteChassisID))
-		add(id.ips, l.RemoteMgmtIP)
-		add(id.names, neighbors.NormalizeName(l.RemoteSysName))
-	}
-	return id
-}
-
-func overlaps(a, b map[string]bool) bool {
-	for k := range a {
-		if b[k] {
-			return true
-		}
-	}
-	return false
-}
-
 // place is the direction and local port of a link; only links of one place are
 // merged.
 func (l link) place() string {
@@ -288,10 +262,85 @@ func (l link) place() string {
 // remote, or the reporter of a reverse row.
 func (l link) matched() bool { return l.direction == dirIn || l.RemoteDeviceID != nil }
 
+// grouping is a union-find over links that knows the MAC chassis of each group.
+type grouping struct {
+	parent []int
+	macs   []map[string]bool // by root
+}
+
+func newGrouping(links []link) *grouping {
+	g := &grouping{make([]int, len(links)), make([]map[string]bool, len(links))}
+	for i, l := range links {
+		g.parent[i], g.macs[i] = i, map[string]bool{}
+		if mac := neighbors.MACKey(l.RemoteChassisID); mac != "" {
+			g.macs[i][mac] = true
+		}
+	}
+	return g
+}
+
+func (g *grouping) find(i int) int {
+	for g.parent[i] != i {
+		g.parent[i] = g.parent[g.parent[i]]
+		i = g.parent[i]
+	}
+	return i
+}
+
+// union joins the group of i into the group of j, whose root stays.
+func (g *grouping) union(i, j int) {
+	ri, rj := g.find(i), g.find(j)
+	if ri != rj {
+		g.parent[ri] = rj
+		maps.Copy(g.macs[rj], g.macs[ri])
+	}
+}
+
+// chassisCount is the number of distinct MAC chassis in the groups together.
+func (g *grouping) chassisCount(roots ...int) int {
+	all := map[string]bool{}
+	for _, r := range roots {
+		maps.Copy(all, g.macs[g.find(r)])
+	}
+	return len(all)
+}
+
+// identity is the management IPs and names a group reports for its neighbour.
+type identity struct{ ips, names map[string]bool }
+
+func overlaps(a, b map[string]bool) bool {
+	for k := range a {
+		if b[k] {
+			return true
+		}
+	}
+	return false
+}
+
+// identities collects the identity of each group, by root.
+func (g *grouping) identities(links []link) map[int]identity {
+	out := map[int]identity{}
+	for i, l := range links {
+		root := g.find(i)
+		id, ok := out[root]
+		if !ok {
+			id = identity{map[string]bool{}, map[string]bool{}}
+			out[root] = id
+		}
+		if l.RemoteMgmtIP != "" {
+			id.ips[l.RemoteMgmtIP] = true
+		}
+		if name := neighbors.NormalizeName(l.RemoteSysName); name != "" {
+			id.names[name] = true
+		}
+	}
+	return out
+}
+
 // groupLinks groups the rows that describe one neighbour on one local port.
-// Matched rows go by device. Unmatched rows join on a MAC chassis or management
-// IP, then on a name unless that would put different chassis together, and
-// then fold into the matched group they describe. A group lists its matched
+// Matched rows go by device. Unmatched rows join each other, and then fold into
+// matched groups, by MAC chassis or management IP before anything goes by name.
+// A name never brings two different chassis together. A group lists its matched
 // rows first, newest first, then by preferred protocol.
 func groupLinks(links []link) [][]link {
 	slices.SortFunc(links, func(a, b link) int {
@@ -300,33 +349,45 @@ func groupLinks(links []link) [][]link {
 			cmp.Compare(slices.Index(protocolOrder, a.Protocol), slices.Index(protocolOrder, b.Protocol)),
 			cmp.Compare(a.ID, b.ID))
 	})
-	// Union-find over the indexes of links.
-	parent := make([]int, len(links))
-	for i := range parent {
-		parent[i] = i
-	}
-	find := func(i int) int {
-		for parent[i] != i {
-			parent[i] = parent[parent[i]]
-			i = parent[i]
-		}
-		return i
-	}
-	union := func(i, j int) { parent[find(i)] = find(j) }
-	members := func(root int) []link {
-		var out []link
-		for i, l := range links {
-			if find(i) == root {
-				out = append(out, l)
-			}
-		}
-		return out
-	}
+	g := newGrouping(links)
+	g.joinByAddress(links)
+	ambiguous := g.foldByAddress(links)
+	g.joinByName(links, ambiguous)
+	g.foldByName(links, ambiguous)
 
+	var groups [][]link
+	at := map[int]int{} // root to index in groups
+	for i, l := range links {
+		root := g.find(i)
+		n, ok := at[root]
+		if !ok {
+			n = len(groups)
+			at[root] = n
+			groups = append(groups, nil)
+		}
+		groups[n] = append(groups[n], l)
+	}
+	for _, group := range groups {
+		slices.SortStableFunc(group, func(a, b link) int {
+			switch {
+			case a.matched() == b.matched():
+				return 0
+			case a.matched():
+				return -1
+			}
+			return 1
+		})
+	}
+	return groups
+}
+
+// joinByAddress groups matched rows by device, and unmatched rows by MAC
+// chassis and management IP.
+func (g *grouping) joinByAddress(links []link) {
 	holder := map[string]int{} // key to the first link that has it
 	join := func(i int, key string) {
 		if j, ok := holder[key]; ok {
-			union(i, j)
+			g.union(i, j)
 		} else {
 			holder[key] = i
 		}
@@ -347,7 +408,58 @@ func groupLinks(links []link) [][]link {
 			join(i, l.place()+"|ip:"+l.RemoteMgmtIP)
 		}
 	}
+}
 
+// roots splits the group roots, in order of first appearance, into matched and
+// unmatched ones.
+func (g *grouping) roots(links []link) (matched, unmatched []int) {
+	seen := map[int]bool{}
+	for i := range links {
+		root := g.find(i)
+		switch {
+		case seen[root]:
+		case links[root].matched():
+			matched = append(matched, root)
+		default:
+			unmatched = append(unmatched, root)
+		}
+		seen[root] = true
+	}
+	return matched, unmatched
+}
+
+// foldByAddress folds each unmatched group into the matched group on its port
+// that shares its MAC chassis or management IP. It returns the groups that fit
+// several: those stay on their own.
+func (g *grouping) foldByAddress(links []link) (ambiguous map[int]bool) {
+	matched, unmatched := g.roots(links)
+	ids := g.identities(links)
+	folds := map[int]int{}
+	ambiguous = map[int]bool{}
+	for _, u := range unmatched {
+		var fits []int
+		for _, m := range matched {
+			if links[m].place() == links[u].place() &&
+				(overlaps(g.macs[u], g.macs[m]) || overlaps(ids[u].ips, ids[m].ips)) {
+				fits = append(fits, m)
+			}
+		}
+		switch {
+		case len(fits) == 1:
+			folds[u] = fits[0]
+		case len(fits) > 1:
+			ambiguous[u] = true
+		}
+	}
+	for u, m := range folds {
+		g.union(u, m)
+	}
+	return ambiguous
+}
+
+// joinByName joins the unmatched groups left over that share a name on a port,
+// as far as that does not put two chassis together.
+func (g *grouping) joinByName(links []link, ambiguous map[int]bool) {
 	var names []string // in order of first appearance, for a stable result
 	named := map[string][]int{}
 	for i, l := range links {
@@ -362,83 +474,76 @@ func groupLinks(links []link) [][]link {
 	for _, key := range names {
 		var withMAC, without []int // roots
 		for _, i := range named[key] {
-			root := find(i)
-			if slices.Contains(withMAC, root) || slices.Contains(without, root) {
+			root := g.find(i)
+			if links[root].matched() || ambiguous[root] || slices.Contains(withMAC, root) || slices.Contains(without, root) {
 				continue
 			}
-			if len(identityOf(members(root)).macs) > 0 {
+			if len(g.macs[root]) > 0 {
 				withMAC = append(withMAC, root)
 			} else {
 				without = append(without, root)
 			}
 		}
-		// Groups with a chassis that are still apart have different ones, so
-		// a row without one could belong to any of them.
-		if len(withMAC) == 1 {
+		// With several chassis around, a row without one could belong to any.
+		if len(withMAC) == 1 && g.chassisCount(withMAC[0]) == 1 {
 			without = append(without, withMAC[0])
 		}
 		for _, root := range without {
-			union(root, without[0])
+			g.union(root, without[0])
 		}
 	}
-
-	var groups [][]link
-	at := map[int]int{} // root to index in groups
-	for i, l := range links {
-		root := find(i)
-		g, ok := at[root]
-		if !ok {
-			g = len(groups)
-			at[root] = g
-			groups = append(groups, nil)
-		}
-		groups[g] = append(groups[g], l)
-	}
-	return foldUnmatched(groups)
 }
 
-// foldUnmatched appends each unmatched group to the matched group on its port
-// that shares its MAC chassis or management IP, else its name (unless both
-// carry different chassis). A group that fits several stays on its own.
-func foldUnmatched(groups [][]link) [][]link {
-	var matched, unmatched [][]link
-	for _, g := range groups {
-		if g[0].matched() {
-			matched = append(matched, g)
-		} else {
-			unmatched = append(unmatched, g)
+// foldByName folds each unmatched group left over into the one matched group on
+// its port that shares its name without adding a second chassis. When different
+// chassis claim the same matched group, only one of them could be it, so none
+// of them folds.
+func (g *grouping) foldByName(links []link, ambiguous map[int]bool) {
+	matched, unmatched := g.roots(links)
+	// A matched group is known by what its matched rows say, not by what has
+	// been folded into it.
+	names := map[int]map[string]bool{} // by matched root
+	for i, l := range links {
+		if !l.matched() {
+			continue
 		}
+		root := g.find(i)
+		if names[root] == nil {
+			names[root] = map[string]bool{}
+		}
+		names[root][neighbors.NormalizeName(l.RemoteSysName)] = true
 	}
-	// Compare with the matched rows only, not with what has been folded in.
-	ids := make([]identity, len(matched))
-	for i, g := range matched {
-		ids[i] = identityOf(g)
-	}
-	var alone [][]link
-	for _, g := range unmatched {
-		u := identityOf(g)
-		var strong, byName []int
-		for i, m := range matched {
-			if m[0].place() != g[0].place() {
-				continue
+	ids := g.identities(links)
+	folds := map[int]int{}
+	claims := map[int][]int{} // matched root to the groups with a chassis that fit it
+	for _, u := range unmatched {
+		if ambiguous[u] {
+			continue
+		}
+		var fits []int
+		for _, m := range matched {
+			if links[m].place() == links[u].place() && overlaps(ids[u].names, names[m]) && g.chassisCount(u, m) < 2 {
+				fits = append(fits, m)
 			}
-			switch {
-			case overlaps(u.macs, ids[i].macs) || overlaps(u.ips, ids[i].ips):
-				strong = append(strong, i)
-			case overlaps(u.names, ids[i].names) && (len(u.macs) == 0 || len(ids[i].macs) == 0):
-				byName = append(byName, i)
-			}
 		}
-		if len(strong) == 0 {
-			strong = byName
+		if len(fits) != 1 {
+			continue
 		}
-		if len(strong) == 1 {
-			matched[strong[0]] = append(matched[strong[0]], g...)
-		} else {
-			alone = append(alone, g)
+		folds[u] = fits[0]
+		if len(g.macs[u]) > 0 {
+			claims[fits[0]] = append(claims[fits[0]], u)
 		}
 	}
-	return append(matched, alone...)
+	for _, rivals := range claims {
+		if g.chassisCount(rivals...) > 1 {
+			for _, u := range rivals {
+				delete(folds, u)
+			}
+		}
+	}
+	for u, m := range folds {
+		g.union(u, m)
+	}
 }
 
 // mergeLinks makes one row of a group: its first row, with each reported field
