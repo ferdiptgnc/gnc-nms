@@ -29,7 +29,7 @@
   - Every message ends with:
 
     ```
-    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Co-Authored-By: <the attribution line your harness gives>
     Claude-Session: https://claude.ai/code/session_012xMYtvuSQGaAT8uMtnpxyd
     ```
 

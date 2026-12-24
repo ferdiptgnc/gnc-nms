@@ -122,7 +122,7 @@ The 1c design (§6) leaves these to the builder.
 - Commit by path: `git add -- <paths> && git commit -q -m "<msg>" -- <paths>`. Every message ends with:
 
   ```
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Co-Authored-By: <the attribution line your harness gives>
   Claude-Session: https://claude.ai/code/session_012xMYtvuSQGaAT8uMtnpxyd
   ```
 
@@ -279,7 +279,7 @@ The 1c design (§6) leaves these to the builder.
   git add -- internal/db/migrations/0007_clients.sql internal/store/apicredentials.go internal/store/apicredentials_test.go internal/store/clients.go internal/store/store.go internal/store/devices.go
   git commit -q -m "feat: RouterOS credentials, device pin columns and client tables
 
-  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Co-Authored-By: <the attribution line your harness gives>
   Claude-Session: https://claude.ai/code/session_012xMYtvuSQGaAT8uMtnpxyd" -- internal/db/migrations/0007_clients.sql internal/store/apicredentials.go internal/store/apicredentials_test.go internal/store/clients.go internal/store/store.go internal/store/devices.go
   ```
 
