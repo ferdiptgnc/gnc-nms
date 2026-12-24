@@ -79,6 +79,25 @@ func migrate(ctx context.Context, log *slog.Logger) error {
 	return nil
 }
 
+// collectAndAnnounce collects a polled device's neighbours, then publishes a
+// device event, so that an open page reads them again. The poll's own events
+// come before the neighbours are stored, and a healthy device has none.
+func collectAndAnnounce(ctx context.Context, id int64, collect func(context.Context, int64) error,
+	find func(context.Context, int64) (store.Device, error), publish func(api.Event)) error {
+	if err := collect(ctx, id); err != nil {
+		return err
+	}
+	d, err := find(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil // deleted meanwhile
+	}
+	if err != nil {
+		return err
+	}
+	publish(api.Event{Type: "device", TenantID: d.TenantID, Data: map[string]any{"id": d.ID}})
+	return nil
+}
+
 func server(ctx context.Context, log *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -184,7 +203,8 @@ func server(ctx context.Context, log *slog.Logger) error {
 			_, err := sched.PollNow(pctx, id)
 			// Neighbours follow in the background, until the app shuts down.
 			go func() {
-				if err := neighborCollector.CollectDevice(ctx, id); err != nil && ctx.Err() == nil {
+				err := collectAndAnnounce(ctx, id, neighborCollector.CollectDevice, st.Devices.ByID, hub.Publish)
+				if err != nil && ctx.Err() == nil {
 					log.Warn("neighbors: collect", "device", id, "err", err)
 				}
 			}()
