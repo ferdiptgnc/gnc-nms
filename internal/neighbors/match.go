@@ -108,10 +108,15 @@ func matchPort(ports []store.Port, remote string) int64 {
 	return 0
 }
 
-// NormalizeName reduces a device name to its lowercase host part.
+// NormalizeName reduces a device name to its lowercase host part. A name that
+// is an IP address is kept whole.
 func NormalizeName(s string) string {
-	s, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(s)), ".")
-	return s
+	s = strings.ToLower(strings.TrimSpace(s))
+	if _, err := netip.ParseAddr(s); err == nil {
+		return s
+	}
+	host, _, _ := strings.Cut(s, ".")
+	return host
 }
 
 // ipKey is the canonical form of an address, or "".
@@ -123,8 +128,12 @@ func ipKey(s string) string {
 	return mgmtAddr(ip)
 }
 
-// macKey is the canonical form of a MAC-48 address, or "".
+// macKey is the canonical form of a MAC-48 address, or "". The all-zero and
+// broadcast addresses identify no device, so they are "" too.
 func macKey(s string) string {
 	mac, _ := clients.NormalizeMAC(strings.TrimSpace(s))
+	if mac == "00:00:00:00:00:00" || mac == "ff:ff:ff:ff:ff:ff" {
+		return ""
+	}
 	return mac
 }

@@ -179,3 +179,29 @@ func TestSelfDoesNotMakeKeyAmbiguous(t *testing.T) {
 		matchCase{name: "{self} moves on", n: Neighbor{RemoteMgmtIP: "10.0.0.3", RemoteSysName: "d"}, self: 3, dev: 4},
 	)
 }
+
+// R10: an IP used as a name is not cut at its first dot.
+func TestIPNameKeptWhole(t *testing.T) {
+	if got := NormalizeName(" 10.1.1.1 "); got != "10.1.1.1" {
+		t.Errorf("NormalizeName = %q, want 10.1.1.1", got)
+	}
+	runMatch(t, []store.Device{{ID: 1, Hostname: "10.1.1.1"}}, nil,
+		matchCase{name: "another address as sysName", n: Neighbor{RemoteSysName: "10.2.2.2"}, self: 9},
+		matchCase{name: "the same address", n: Neighbor{RemoteSysName: "10.1.1.1"}, self: 9, dev: 1},
+	)
+}
+
+// R10: the all-zero and broadcast MACs identify nothing.
+func TestNullMACsIgnored(t *testing.T) {
+	runMatch(t,
+		[]store.Device{{ID: 2, SysName: "b"}},
+		[]store.Port{
+			{ID: 20, DeviceID: 2, MAC: "00:00:00:00:00:00"},
+			{ID: 21, DeviceID: 2, MAC: "ff:ff:ff:ff:ff:ff"},
+		},
+		matchCase{name: "all-zero chassis", n: Neighbor{RemoteChassisID: "00:00:00:00:00:00"}, self: 9},
+		matchCase{name: "broadcast chassis", n: Neighbor{RemoteChassisID: "FF-FF-FF-FF-FF-FF"}, self: 9},
+		matchCase{name: "all-zero port", n: Neighbor{RemoteSysName: "b", RemotePort: "0000.0000.0000"}, self: 9, dev: 2},
+		matchCase{name: "broadcast port", n: Neighbor{RemoteSysName: "b", RemotePort: "ff:ff:ff:ff:ff:ff"}, self: 9, dev: 2},
+	)
+}
