@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gncnms/internal/store"
 )
@@ -135,5 +136,281 @@ func TestBuildEmpty(t *testing.T) {
 	b, _ := json.Marshal(Build(nil, nil, store.Scope{All: true}, true))
 	if string(b) != `{"nodes":[],"edges":[],"sites":[]}` {
 		t.Fatalf("got %s", b)
+	}
+}
+
+var t0 = time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+
+func id64(v int64) *int64 { return &v }
+
+func port(id, tenant, device int64, name string) store.Port {
+	return store.Port{ID: id, TenantID: tenant, DeviceID: device, Name: name, SpeedBps: 1e9, OperStatus: 1}
+}
+
+func portMap(ps ...store.Port) map[int64]store.Port {
+	m := map[int64]store.Port{}
+	for _, p := range ps {
+		m[p.ID] = p
+	}
+	return m
+}
+
+// seen is a neighbour row of reporter about the monitored device remote (0:
+// unmatched). Port IDs of 0 are unresolved.
+func seen(proto string, reporter, localPort int64, localName string, remote, remotePort int64, remoteName string) store.Neighbor {
+	n := store.Neighbor{TenantID: 1, DeviceID: reporter, LastSeen: t0}
+	n.Protocol, n.LocalPortName, n.RemotePort = proto, localName, remoteName
+	if localPort != 0 {
+		n.LocalPortID = id64(localPort)
+	}
+	if remote != 0 {
+		n.RemoteDeviceID, n.RemoteTenantID = id64(remote), 1
+	}
+	if remotePort != 0 {
+		n.RemotePortID = id64(remotePort)
+	}
+	return n
+}
+
+var (
+	scopeA  = store.Scope{TenantIDs: []int64{1}}
+	portsAB = portMap(port(11, 1, 1, "Gi1/0/1"), port(21, 1, 2, "ether1"))
+)
+
+// graphAB is two unrelated devices of tenant A.
+func graphAB() Graph {
+	return Build([]store.Device{dev(1, 1, "a", "up", 0), dev(2, 1, "b", "up", 0)}, nil, scopeA, false)
+}
+
+func physical(t *testing.T, ns []store.Neighbor, ports map[int64]store.Port) Edge {
+	t.Helper()
+	g := graphAB()
+	AddNeighbors(&g, ns, ports, scopeA)
+	if len(g.Edges) != 1 {
+		t.Fatalf("want one edge, got %+v", g.Edges)
+	}
+	return g.Edges[0]
+}
+
+func TestNeighborEdgesMergeBothDirections(t *testing.T) {
+	rows := []store.Neighbor{
+		seen("lldp", 2, 21, "ether1", 1, 11, "Gi1/0/1"),
+		seen("cdp", 1, 11, "Gi1/0/1", 2, 21, "ether1"),
+		seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1"),
+	}
+	e := physical(t, rows, portsAB)
+	want := Edge{ID: "n:1:2:id:11|id:21", From: "d:1", To: "d:2", Kind: "lldp", FromPort: "Gi1/0/1", ToPort: "ether1",
+		Status: "up", Util: e.Util, SpeedBps: 1e9}
+	if e != want || e.Util == nil || *e.Util != 0 {
+		t.Fatalf("edge %+v, want %+v", e, want)
+	}
+
+	// The newest row names the protocol; CDP beats MNDP when seen together.
+	rows[1].LastSeen = t0.Add(time.Minute)
+	if e := physical(t, rows, portsAB); e.Kind != "cdp" {
+		t.Fatalf("kind %q", e.Kind)
+	}
+	mndp := seen("mndp", 2, 21, "ether1", 1, 11, "Gi1/0/1")
+	if e := physical(t, []store.Neighbor{mndp, seen("cdp", 1, 11, "Gi1/0/1", 2, 21, "ether1")}, portsAB); e.Kind != "cdp" {
+		t.Fatalf("kind %q", e.Kind)
+	}
+}
+
+func TestNeighborEdgesMergeByPortName(t *testing.T) {
+	// One side knows the remote port by name only, the other has its ID.
+	e := physical(t, []store.Neighbor{
+		seen("lldp", 1, 11, "Gi1/0/1", 2, 0, " Ether1 "),
+		seen("lldp", 2, 21, "ether1", 1, 0, "unknown-port"),
+	}, portsAB)
+	if e.ID != "n:1:2:id:11|id:21" || e.FromPort != "Gi1/0/1" || e.ToPort != "ether1" {
+		t.Fatalf("edge %+v", e)
+	}
+	// Without a matched port the name is the key and the reported text the label.
+	e = physical(t, []store.Neighbor{seen("cdp", 1, 0, " Gi9 ", 2, 0, "Eth9")}, nil)
+	if e.ID != "n:1:2:name:eth9|name:gi9" || e.FromPort != " Gi9 " || e.ToPort != "Eth9" || e.Util != nil {
+		t.Fatalf("edge %+v", e)
+	}
+}
+
+func TestParallelCablesStayApart(t *testing.T) {
+	g := graphAB()
+	AddNeighbors(&g, []store.Neighbor{
+		seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1"),
+		seen("lldp", 1, 12, "Gi1/0/2", 2, 22, "ether2"),
+		seen("cdp", 2, 22, "ether2", 1, 12, "Gi1/0/2"),
+		// Unknown remote ports must not join cables.
+		seen("lldp", 1, 13, "Gi1/0/3", 2, 0, ""),
+		seen("lldp", 1, 14, "Gi1/0/4", 2, 0, ""),
+	}, portMap(port(11, 1, 1, "Gi1/0/1"), port(12, 1, 1, "Gi1/0/2"), port(21, 1, 2, "ether1"), port(22, 1, 2, "ether2")), scopeA)
+	want := []string{"n:1:2:id:11|id:21 d:1 d:2 lldp up", "n:1:2:id:12|id:22 d:1 d:2 lldp up",
+		"n:1:2:|id:13 d:1 d:2 lldp up", "n:1:2:|id:14 d:1 d:2 lldp up"}
+	if got := edges(g); !slices.Equal(got, want) {
+		t.Fatalf("edges %q, want %q", got, want)
+	}
+}
+
+func TestNeighborReplacesParentEdge(t *testing.T) {
+	a, b := dev(1, 1, "a", "up", 0), dev(2, 1, "b", "up", 1)
+	g := Build([]store.Device{a, b}, map[int64]store.Device{1: a}, scopeA, false)
+	AddNeighbors(&g, []store.Neighbor{
+		seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1"),
+		seen("lldp", 1, 12, "Gi1/0/2", 2, 22, "ether2"),
+	}, portsAB, scopeA)
+	if len(g.Edges) != 2 || !g.Edges[0].Parent || !g.Edges[1].Parent || g.Edges[0].Kind != "lldp" || g.Edges[1].Kind != "lldp" {
+		t.Fatalf("edges %+v", g.Edges)
+	}
+	b2, _ := json.Marshal(g)
+	for _, key := range []string{`"parent":true`, `"unmonitored":false`} {
+		if !strings.Contains(string(b2), key) {
+			t.Errorf("JSON lacks %s: %s", key, b2)
+		}
+	}
+}
+
+func TestNeighborReplacesExternalParentEdge(t *testing.T) {
+	a := dev(1, 1, "a", "up", 9)
+	g := Build([]store.Device{a}, map[int64]store.Device{9: dev(9, 2, "gnc-core", "up", 0)}, scopeA, false)
+	row := seen("lldp", 1, 11, "Gi1/0/1", 9, 0, "xe-0")
+	row.RemoteTenantID = 2
+	AddNeighbors(&g, []store.Neighbor{row}, portsAB, scopeA)
+	if got := edges(g); !slices.Equal(got, []string{"n:1:ext:id:11 d:1 ext:gnc lldp up"}) || !g.Edges[0].Parent || len(g.Nodes) != 2 {
+		t.Fatalf("edges %q nodes %+v", got, g.Nodes)
+	}
+}
+
+func TestEdgeUtilFromPorts(t *testing.T) {
+	local := port(11, 1, 1, "Gi1/0/1")
+	local.InBps, local.OutBps = 100e6, 850e6
+	remote := port(21, 1, 2, "ether1")
+	remote.SpeedBps, remote.InBps = 10e9, 850e6
+	row := []store.Neighbor{seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")}
+	e := physical(t, row, portMap(local, remote))
+	if e.Util == nil || *e.Util != 85 || e.SpeedBps != 1e9 || e.InBps != 100e6 || e.OutBps != 850e6 {
+		t.Fatalf("edge %+v util %v", e, e.Util)
+	}
+	// Without the From port the To port gives the figures.
+	e = physical(t, row, portMap(remote))
+	if e.Util == nil || *e.Util != 8.5 || e.SpeedBps != 10e9 || e.InBps != 850e6 {
+		t.Fatalf("edge %+v util %v", e, e.Util)
+	}
+	// A port of a tenant outside the scope counts for nothing.
+	local.TenantID, local.OperStatus, local.Name = 2, 2, "secret"
+	e = physical(t, row, portMap(local, remote))
+	if *e.Util != 8.5 || e.Status != "up" || e.FromPort != "Gi1/0/1" || e.SpeedBps != 10e9 {
+		t.Fatalf("edge %+v", e)
+	}
+}
+
+func TestEdgeUtilNilWhenNoSpeed(t *testing.T) {
+	a, b := port(11, 1, 1, "Gi1/0/1"), port(21, 1, 2, "ether1")
+	a.SpeedBps, b.SpeedBps, a.OutBps = 0, 0, 5e6
+	e := physical(t, []store.Neighbor{seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")}, portMap(a, b))
+	if e.Util != nil {
+		t.Fatalf("util %v", *e.Util)
+	}
+}
+
+func TestEdgeStatus(t *testing.T) {
+	rows := func(missA, missB bool) []store.Neighbor {
+		ns := []store.Neighbor{seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1"), seen("lldp", 2, 21, "ether1", 1, 11, "Gi1/0/1")}
+		ns[0].Missing, ns[1].Missing = missA, missB
+		return ns
+	}
+	for id := range portsAB {
+		ports := portMap(portsAB[11], portsAB[21])
+		p := ports[id]
+		p.OperStatus = 2
+		ports[id] = p
+		if e := physical(t, rows(true, true), ports); e.Status != "down" {
+			t.Fatalf("port %d down: %q", id, e.Status)
+		}
+	}
+	if e := physical(t, rows(true, true), portsAB); e.Status != "stale" {
+		t.Fatalf("all missing: %q", e.Status)
+	}
+	if e := physical(t, rows(true, false), portsAB); e.Status != "up" {
+		t.Fatalf("one missing: %q", e.Status)
+	}
+}
+
+func TestNeighborOutOfScopeGoesToExternal(t *testing.T) {
+	g := graphAB()
+	lldp := seen("lldp", 1, 11, "Gi1/0/1", 9, 91, "xe-reported")
+	cdp := seen("cdp", 1, 0, "gi1/0/1", 9, 0, "xe-reported")
+	for _, n := range []*store.Neighbor{&lldp, &cdp} {
+		n.RemoteTenantID, n.RemoteDeviceName = 2, "gnc-core"
+	}
+	remote := port(91, 2, 9, "xe-secret")
+	remote.SpeedBps, remote.OperStatus, remote.OutBps = 123456789000, 2, 987654
+	AddNeighbors(&g, []store.Neighbor{lldp, cdp}, portMap(portsAB[11], remote), scopeA)
+
+	if got := edges(g); !slices.Equal(got, []string{"n:1:ext:id:11 d:1 ext:gnc lldp up"}) {
+		t.Fatalf("edges %q", got)
+	}
+	if e := g.Edges[0]; e.FromPort != "Gi1/0/1" || e.ToPort != "" || e.SpeedBps != 1e9 || e.Parent {
+		t.Fatalf("edge %+v", e)
+	}
+	want := Node{ID: "ext:gnc", Name: "Jaringan GNC", External: true}
+	if len(g.Nodes) != 3 || g.Nodes[2] != want {
+		t.Fatalf("nodes %+v", g.Nodes)
+	}
+	b, _ := json.Marshal(g)
+	for _, secret := range []string{"gnc-core", "xe-secret", "123456789000", "987654", "PT B"} {
+		if strings.Contains(string(b), secret) {
+			t.Fatalf("output reveals %q: %s", secret, b)
+		}
+	}
+}
+
+func TestUnmonitoredNeighborsShareNode(t *testing.T) {
+	a, b := dev(1, 1, "a", "up", 0), dev(2, 1, "b", "up", 0)
+	a.Location = "Gudang"
+	g := Build([]store.Device{a, b}, nil, scopeA, false)
+	unmatched := func(reporter, localPort int64, chassis, ip, name string) store.Neighbor {
+		n := seen("lldp", reporter, localPort, "p", 0, 0, "eth0")
+		n.RemoteChassisID, n.RemoteMgmtIP, n.RemoteSysName = chassis, ip, name
+		return n
+	}
+	cdp := unmatched(1, 11, "", "", "AP.example.net") // LLDP and CDP of one cable
+	cdp.Protocol = "cdp"
+	AddNeighbors(&g, []store.Neighbor{
+		unmatched(2, 21, "aa:bb:cc:dd:ee:ff", "10.9.0.1", ""),
+		cdp,
+		unmatched(1, 11, "aa:bb:cc:dd:ee:ff", "", "ap"),
+		unmatched(1, 12, "", "10.9.0.2", ""),
+		unmatched(2, 22, "", "", "Printer.lan"),
+		unmatched(2, 23, "", "", ""), // nothing to identify it by
+	}, portsAB, scopeA)
+
+	want := []string{
+		"n:1:u:10.9.0.2:id:12 d:1 u:10.9.0.2 lldp up",
+		"n:1:u:aa:bb:cc:dd:ee:ff:id:11 d:1 u:aa:bb:cc:dd:ee:ff lldp up",
+		"n:2:u:aa:bb:cc:dd:ee:ff:id:21 d:2 u:aa:bb:cc:dd:ee:ff lldp up",
+		"n:2:u:printer:id:22 d:2 u:printer lldp up",
+	}
+	if got := edges(g); !slices.Equal(got, want) {
+		t.Fatalf("edges %q, want %q", got, want)
+	}
+	wantNodes := []Node{
+		{ID: "u:10.9.0.2", Name: "10.9.0.2", IP: "10.9.0.2", Site: "1|Gudang", Unmonitored: true},
+		{ID: "u:aa:bb:cc:dd:ee:ff", Name: "AP.example.net", IP: "10.9.0.1", Site: "1|Gudang", Unmonitored: true},
+		{ID: "u:printer", Name: "Printer.lan", Site: "1|", Unmonitored: true},
+	}
+	if len(g.Nodes) != 5 || !slices.Equal(g.Nodes[2:], wantNodes) {
+		t.Fatalf("nodes %+v", g.Nodes)
+	}
+	if g.Edges[1].ToPort != "eth0" {
+		t.Fatalf("edge %+v", g.Edges[1])
+	}
+}
+
+func TestNeighborsOfHiddenDevicesAreSkipped(t *testing.T) {
+	g := graphAB()
+	AddNeighbors(&g, []store.Neighbor{
+		seen("lldp", 7, 0, "x", 1, 11, "Gi1/0/1"), // reporter not on the map
+		seen("lldp", 1, 11, "Gi1/0/1", 7, 0, "x"), // in-scope remote not on the map
+	}, portsAB, scopeA)
+	if len(g.Edges) != 0 || len(g.Nodes) != 2 {
+		t.Fatalf("graph %+v", g)
 	}
 }

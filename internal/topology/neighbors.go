@@ -1,0 +1,402 @@
+package topology
+
+import (
+	"cmp"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gncnms/internal/store"
+)
+
+// protocolRank breaks ties between rows seen at the same time.
+var protocolRank = map[string]int{"lldp": 3, "cdp": 2, "mndp": 1}
+
+// end is one device's port as neighbour rows name it: "id:<port id>" when the
+// port is known, else "name:<port name>".
+type end struct {
+	device int64
+	port   string
+}
+
+// ports resolves the port ends of the rows. It holds only ports inside the
+// viewer's scope, so nothing of any other port reaches the graph.
+type ports struct {
+	byEnd  map[end]store.Port
+	byName map[end]int64 // the only port of the device with that name, or 0
+}
+
+func newPorts(all map[int64]store.Port, sc store.Scope) ports {
+	ps := ports{byEnd: map[end]store.Port{}, byName: map[end]int64{}}
+	for id, p := range all {
+		if !sc.Allows(p.TenantID) {
+			continue
+		}
+		ps.byEnd[end{p.DeviceID, idKey(id)}] = p
+		if name := portName(p.Name); name != "" {
+			e := end{p.DeviceID, name}
+			if _, dup := ps.byName[e]; dup {
+				ps.byName[e] = 0
+			} else {
+				ps.byName[e] = id
+			}
+		}
+	}
+	return ps
+}
+
+func idKey(id int64) string { return "id:" + strconv.FormatInt(id, 10) }
+
+// portName is the name key of a port, or "".
+func portName(s string) string {
+	if s = strings.ToLower(strings.TrimSpace(s)); s != "" {
+		return "name:" + s
+	}
+	return ""
+}
+
+// end returns the end a row means, or "" when it names no port. A name that
+// is a known port's current name counts as that port.
+func (ps ports) end(device int64, id *int64, name string) string {
+	if id != nil {
+		return idKey(*id)
+	}
+	key := portName(name)
+	if p := ps.byName[end{device, key}]; p != 0 {
+		return idKey(p)
+	}
+	return key
+}
+
+// side is one end of a link.
+type side struct {
+	node   string
+	device int64    // 0 unless the node is a monitored device
+	keys   []string // the port ends of the rows
+	own    []string // port names the side itself reported
+	seen   []string // port names its neighbour reported for it
+}
+
+// key is the side's port in edge IDs: an ID key if there is one, as those
+// sort before name keys.
+func (s side) key() string {
+	if len(s.keys) == 0 {
+		return ""
+	}
+	return slices.Min(s.keys)
+}
+
+func (s side) label(ps ports) string {
+	if p, ok := ps.byEnd[end{s.device, s.key()}]; ok && p.Name != "" {
+		return p.Name
+	}
+	for _, name := range slices.Concat(s.own, s.seen) {
+		if name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+// link is one edge in the making: the rows that describe one cable.
+type link struct {
+	id    string // empty for a link between two devices until all rows are in
+	sides [2]side
+	rows  []store.Neighbor
+}
+
+// add records a row reported by side i. localKey and remoteKey are the port
+// ends of the reporter and of the neighbour.
+func (l *link) add(i int, n store.Neighbor, localKey, remoteKey string) {
+	l.rows = append(l.rows, n)
+	local, remote := &l.sides[i], &l.sides[1-i]
+	if localKey != "" {
+		local.keys = append(local.keys, localKey)
+	}
+	local.own = append(local.own, n.LocalPortName)
+	if remoteKey != "" {
+		remote.keys = append(remote.keys, remoteKey)
+	}
+	remote.seen = append(remote.seen, n.RemotePort)
+}
+
+func (l *link) edge(ps ports) Edge {
+	from, to := l.sides[0], l.sides[1]
+	newest := slices.MaxFunc(l.rows, func(a, b store.Neighbor) int {
+		return cmp.Or(a.LastSeen.Compare(b.LastSeen), cmp.Compare(protocolRank[a.Protocol], protocolRank[b.Protocol]))
+	})
+	e := Edge{ID: l.id, From: from.node, To: to.node, Kind: newest.Protocol,
+		FromPort: from.label(ps), ToPort: to.label(ps), Status: "up"}
+	if !slices.ContainsFunc(l.rows, func(n store.Neighbor) bool { return !n.Missing }) {
+		e.Status = "stale"
+	}
+	for _, s := range l.sides {
+		for _, key := range s.keys {
+			p, ok := ps.byEnd[end{s.device, key}]
+			if !ok {
+				continue
+			}
+			if p.OperStatus != 1 {
+				e.Status = "down"
+			}
+			if p.SpeedBps > 0 {
+				util := max(p.InBps, p.OutBps) / float64(p.SpeedBps) * 100
+				if e.Util == nil || util > *e.Util {
+					e.Util = &util
+				}
+			}
+		}
+	}
+	for _, s := range l.sides {
+		if p, ok := ps.byEnd[end{s.device, s.key()}]; ok {
+			e.SpeedBps, e.InBps, e.OutBps = p.SpeedBps, p.InBps, p.OutBps
+			break
+		}
+	}
+	return e
+}
+
+// AddNeighbors draws the physical links that the neighbour rows describe. Only
+// rows reported by a device on the map are drawn. A neighbour outside sc goes
+// to the external node, with nothing but what the reporter's own port shows. A
+// parent edge between the two nodes of a physical link is replaced by it.
+func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc store.Scope) {
+	onMap := map[int64]Node{}
+	for _, n := range g.Nodes {
+		if n.DeviceID != 0 {
+			onMap[n.DeviceID] = n
+		}
+	}
+	rows := slices.Clone(ns)
+	slices.SortStableFunc(rows, func(a, b store.Neighbor) int {
+		return cmp.Or(cmp.Compare(a.DeviceID, b.DeviceID), cmp.Compare(a.ID, b.ID))
+	})
+	ps := newPorts(all, sc)
+
+	var direct, outside, unmatched []store.Neighbor
+	for _, n := range rows {
+		if _, ok := onMap[n.DeviceID]; !ok {
+			continue
+		}
+		switch {
+		case n.RemoteDeviceID == nil:
+			unmatched = append(unmatched, n)
+		case !sc.Allows(n.RemoteTenantID):
+			outside = append(outside, n)
+		default:
+			if _, ok := onMap[*n.RemoteDeviceID]; ok {
+				direct = append(direct, n)
+			}
+		}
+	}
+
+	links := directLinks(direct, ps)
+	byID := map[string]*link{}
+	// oneEnded adds a row to the link of its reporter port and the far node.
+	oneEnded := func(n store.Neighbor, node, idPart, remotePort string) {
+		key := ps.end(n.DeviceID, n.LocalPortID, n.LocalPortName)
+		id := fmt.Sprintf("n:%d:%s:%s", n.DeviceID, idPart, key)
+		l := byID[id]
+		if l == nil {
+			l = &link{id: id, sides: [2]side{{node: nodeID(n.DeviceID), device: n.DeviceID}, {node: node}}}
+			byID[id] = l
+			links = append(links, l)
+		}
+		n.RemotePort = remotePort
+		l.add(0, n, key, "")
+	}
+	for _, n := range outside {
+		oneEnded(n, externalID, "ext", "")
+	}
+	if len(outside) > 0 && !slices.ContainsFunc(g.Nodes, func(n Node) bool { return n.ID == externalID }) {
+		g.Nodes = append(g.Nodes, Node{ID: externalID, Name: externalName, External: true})
+	}
+	keys := unmonitoredKeys(unmatched, ps)
+	g.Nodes = append(g.Nodes, unmonitoredNodes(unmatched, keys, onMap)...)
+	for i, n := range unmatched {
+		if keys[i] != "" {
+			oneEnded(n, "u:"+keys[i], "u:"+keys[i], n.RemotePort)
+		}
+	}
+
+	pair := func(a, b string) [2]string { return [2]string{min(a, b), max(a, b)} }
+	physical := map[[2]string]bool{}
+	for _, l := range links {
+		physical[pair(l.sides[0].node, l.sides[1].node)] = true
+	}
+	replaced := map[[2]string]bool{}
+	g.Edges = slices.DeleteFunc(g.Edges, func(e Edge) bool {
+		p := pair(e.From, e.To)
+		if e.Kind != "parent" || !physical[p] {
+			return false
+		}
+		replaced[p] = true
+		return true
+	})
+	for _, l := range links {
+		e := l.edge(ps)
+		e.Parent = replaced[pair(e.From, e.To)]
+		g.Edges = append(g.Edges, e)
+	}
+	slices.SortFunc(g.Nodes, func(a, b Node) int { return cmp.Compare(a.ID, b.ID) })
+	slices.SortFunc(g.Edges, func(a, b Edge) int { return cmp.Compare(a.ID, b.ID) })
+}
+
+// directLinks groups the rows between two monitored devices into cables: rows
+// of one device pair that share a port end are one link, so both directions
+// and every protocol of a cable collapse, and parallel cables stay apart.
+func directLinks(rows []store.Neighbor, ps ports) []*link {
+	type point struct {
+		low, high int64 // the device pair
+		end
+	}
+	parent := map[point]point{}
+	var find func(point) point
+	find = func(p point) point {
+		up, ok := parent[p]
+		if !ok || up == p {
+			return p
+		}
+		root := find(up)
+		parent[p] = root
+		return root
+	}
+	at := make([]point, len(rows)) // one end of each row
+	localKeys, remoteKeys := make([]string, len(rows)), make([]string, len(rows))
+	for i, n := range rows {
+		remote := *n.RemoteDeviceID
+		low, high := min(n.DeviceID, remote), max(n.DeviceID, remote)
+		localKeys[i] = ps.end(n.DeviceID, n.LocalPortID, n.LocalPortName)
+		remoteKeys[i] = ps.end(remote, n.RemotePortID, n.RemotePort)
+		local := point{low, high, end{n.DeviceID, localKeys[i]}}
+		far := point{low, high, end{remote, remoteKeys[i]}}
+		switch {
+		case localKeys[i] != "" && remoteKeys[i] != "":
+			parent[find(local)] = find(far)
+			at[i] = local
+		case localKeys[i] != "":
+			at[i] = local
+		case remoteKeys[i] != "":
+			at[i] = far
+		default: // no port at all: a link of its own
+			at[i] = point{low, high, end{int64(-i - 1), ""}}
+		}
+	}
+	var links []*link
+	byRoot := map[point]*link{}
+	for i, n := range rows {
+		root := find(at[i])
+		l := byRoot[root]
+		if l == nil {
+			l = &link{sides: [2]side{{node: nodeID(root.low), device: root.low}, {node: nodeID(root.high), device: root.high}}}
+			byRoot[root] = l
+			links = append(links, l)
+		}
+		from := 0
+		if n.DeviceID != root.low {
+			from = 1
+		}
+		l.add(from, n, localKeys[i], remoteKeys[i])
+	}
+	used := map[string]int{}
+	for _, l := range links {
+		a, b := l.sides[0].key(), l.sides[1].key()
+		l.id = fmt.Sprintf("n:%d:%d:%s|%s", l.sides[0].device, l.sides[1].device, min(a, b), max(a, b))
+		// Ports known by name only can give two cables the same sorted keys.
+		if used[l.id]++; used[l.id] > 1 {
+			l.id += fmt.Sprintf("#%d", used[l.id])
+		}
+	}
+	return links
+}
+
+// unmonitoredKeys returns the node key of each unmatched row, "" when the row
+// identifies nothing. Rows of one reporter port that share a chassis ID,
+// management IP or name describe one box, so that LLDP and CDP give one node
+// even when only one of them carries the chassis ID.
+func unmonitoredKeys(rows []store.Neighbor, ps ports) []string {
+	type box struct {
+		chassis, ip, name string
+		ips, names        []string
+		rows              []int
+	}
+	boxes := map[end][]*box{}
+	var all []*box
+	for _, withChassis := range []bool{true, false} {
+		for i, n := range rows {
+			if (n.RemoteChassisID != "") != withChassis {
+				continue
+			}
+			at := end{n.DeviceID, ps.end(n.DeviceID, n.LocalPortID, n.LocalPortName)}
+			name := normalizeName(n.RemoteSysName)
+			j := slices.IndexFunc(boxes[at], func(b *box) bool {
+				if withChassis {
+					return b.chassis == n.RemoteChassisID
+				}
+				return n.RemoteMgmtIP != "" && slices.Contains(b.ips, n.RemoteMgmtIP) ||
+					name != "" && slices.Contains(b.names, name)
+			})
+			var b *box
+			if j >= 0 {
+				b = boxes[at][j]
+			} else {
+				b = &box{chassis: n.RemoteChassisID}
+				boxes[at] = append(boxes[at], b)
+				all = append(all, b)
+			}
+			b.rows = append(b.rows, i)
+			if n.RemoteMgmtIP != "" {
+				b.ips, b.ip = append(b.ips, n.RemoteMgmtIP), cmp.Or(b.ip, n.RemoteMgmtIP)
+			}
+			if name != "" {
+				b.names, b.name = append(b.names, name), cmp.Or(b.name, name)
+			}
+		}
+	}
+	keys := make([]string, len(rows))
+	for _, b := range all {
+		for _, i := range b.rows {
+			keys[i] = cmp.Or(b.chassis, b.ip, b.name)
+		}
+	}
+	return keys
+}
+
+// unmonitoredNodes makes one node per key, placed at the site of its first
+// reporter.
+func unmonitoredNodes(rows []store.Neighbor, keys []string, onMap map[int64]Node) []Node {
+	var nodes []Node
+	index := map[string]int{}
+	for i, n := range rows {
+		if keys[i] == "" {
+			continue
+		}
+		j, ok := index[keys[i]]
+		if !ok {
+			j = len(nodes)
+			index[keys[i]] = j
+			nodes = append(nodes, Node{ID: "u:" + keys[i], Site: onMap[n.DeviceID].Site, Unmonitored: true})
+		}
+		nodes[j].Name = cmp.Or(nodes[j].Name, n.RemoteSysName)
+		nodes[j].IP = cmp.Or(nodes[j].IP, n.RemoteMgmtIP)
+	}
+	for i := range nodes {
+		key := strings.TrimPrefix(nodes[i].ID, "u:")
+		nodes[i].Name = cmp.Or(nodes[i].Name, key)
+	}
+	return nodes
+}
+
+// normalizeName is neighbors.NormalizeName, copied so that the map does not
+// depend on the collector: the lowercase host part of a name, or the whole of
+// an IP address.
+func normalizeName(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if _, err := netip.ParseAddr(s); err == nil {
+		return s
+	}
+	host, _, _ := strings.Cut(s, ".")
+	return host
+}

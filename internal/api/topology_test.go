@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gncnms/internal/auth"
 	"gncnms/internal/store"
@@ -193,5 +194,60 @@ func TestTopologyHidesCrossTenantParent(t *testing.T) {
 	_, raw = e.topology(root, fmt.Sprintf("?tenant=%d", e.tA.ID))
 	if strings.Contains(raw, "gnc-core") || !strings.Contains(raw, "Jaringan GNC") {
 		t.Fatalf("admin ?tenant: %s", raw)
+	}
+}
+
+func TestTopologyDrawsNeighbors(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	sw := e.device(e.tA.ID, "10.1.0.1")
+	core := e.device(e.tB.ID, "10.2.0.1")
+	portID := func(d store.Device, name string) *int64 {
+		if err := e.st.Ports.Upsert(ctx, d.TenantID, d.ID, []store.Port{{IfIndex: 1, Name: name, SpeedBps: 1e9, OperStatus: 1}}); err != nil {
+			t.Fatal(err)
+		}
+		ports, err := e.st.Ports.ListByDevice(ctx, store.Scope{All: true}, d.ID)
+		if err != nil || len(ports) != 1 {
+			t.Fatalf("ports: %v %v", ports, err)
+		}
+		return &ports[0].ID
+	}
+	rows := []store.NeighborRow{
+		{Protocol: "lldp", LocalPortID: portID(sw, "ether1"), LocalPortName: "ether1", RemoteSysName: "reported-core",
+			RemotePort: "xe-reported", RemoteDeviceID: &core.ID, RemotePortID: portID(core, "xe-secret")},
+		{Protocol: "lldp", LocalPortName: "ether2", RemoteChassisID: "aa:bb:cc:dd:ee:ff", RemoteSysName: "ap"},
+	}
+	if err := e.st.Neighbors.Save(ctx, sw.ID, e.tA.ID, rows, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	_, noc := e.user("noc@gnc.example", auth.RoleNOC, nil, e.tA.ID)
+	_, root := e.user("admin@gnc.example", auth.RolePlatformAdmin, nil)
+
+	got, raw := e.topology(va, "")
+	for _, secret := range []string{"xe-secret", "dev-10.2.0.1"} {
+		if strings.Contains(raw, secret) {
+			t.Fatalf("viewer sees %q: %s", secret, raw)
+		}
+	}
+	node := "u:aa:bb:cc:dd:ee:ff"
+	if ids := field(got.Nodes, "id"); !slices.Equal(ids, []string{fmt.Sprintf("d:%d", sw.ID), "ext:gnc", node}) {
+		t.Fatalf("viewer nodes: %s", raw)
+	}
+	if labels := field(got.Edges, "from_port"); !slices.Equal(labels, []string{"ether1", "ether2"}) {
+		t.Fatalf("viewer edges: %s", raw)
+	}
+	got, raw = e.topology(root, "")
+	if !slices.Contains(field(got.Edges, "to_port"), "xe-secret") {
+		t.Fatalf("admin: %s", raw)
+	}
+
+	// A neighbour node's position is kept, including by staff with a limited
+	// scope on the shared layout.
+	if code := e.putLayout(noc, "all", map[string][2]float64{node: {3, 4}}); code != 204 {
+		t.Fatalf("put: %d", code)
+	}
+	if got, raw = e.topology(root, ""); got.Positions[node] != [2]float64{3, 4} {
+		t.Fatalf("positions: %s", raw)
 	}
 }

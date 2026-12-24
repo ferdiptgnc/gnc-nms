@@ -8,10 +8,11 @@ import (
 	"gncnms/internal/store"
 )
 
-// Node is a device on the map, or the external node that stands for every
-// parent outside the viewer's scope.
+// Node is a device on the map, a neighbour that is not monitored, or the
+// external node that stands for every parent and neighbour outside the
+// viewer's scope.
 type Node struct {
-	ID         string  `json:"id"` // "d:<deviceId>" or "ext:gnc"
+	ID         string  `json:"id"` // "d:<deviceId>", "u:<key>" or "ext:gnc"
 	DeviceID   int64   `json:"device_id,omitempty"`
 	Name       string  `json:"name"`
 	IP         string  `json:"ip"`
@@ -24,6 +25,9 @@ type Node struct {
 	Site       string  `json:"site"` // site key
 	RTTms      float64 `json:"rtt_ms"`
 	External   bool    `json:"external"`
+	// Unmonitored: a neighbour no monitored device matches. Its Name and IP are
+	// what the neighbours reported, and it has no status.
+	Unmonitored bool `json:"unmonitored"`
 }
 
 // Site is one location of one tenant; the map draws it as a box.
@@ -38,7 +42,7 @@ type Edge struct {
 	ID       string   `json:"id"`
 	From     string   `json:"from"` // the parent, for Kind "parent"
 	To       string   `json:"to"`
-	Kind     string   `json:"kind"` // "parent"
+	Kind     string   `json:"kind"` // "parent" | "lldp" | "cdp" | "mndp"
 	FromPort string   `json:"from_port"`
 	ToPort   string   `json:"to_port"`
 	Status   string   `json:"status"` // "up" | "down" | "stale"
@@ -46,6 +50,7 @@ type Edge struct {
 	SpeedBps int64    `json:"speed_bps"`
 	InBps    float64  `json:"in_bps"`
 	OutBps   float64  `json:"out_bps"`
+	Parent   bool     `json:"parent"` // a physical link that replaces a parent edge
 }
 
 // Graph is the whole map.

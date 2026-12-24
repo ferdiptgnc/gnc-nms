@@ -26,8 +26,9 @@ type topologyResponse struct {
 	CanEditLayout bool                  `json:"can_edit_layout"`
 }
 
-// buildTopology draws the devices in sc. Parents outside sc are loaded
-// unscoped; topology.Build shows nothing of them.
+// buildTopology draws the devices in sc and the links their neighbours show.
+// Parents outside sc and the ports of neighbour rows are loaded unscoped;
+// topology shows nothing of what is outside sc.
 func (s *Server) buildTopology(ctx context.Context, sc store.Scope, multiTenant bool) (topology.Graph, error) {
 	devices, err := s.Store.Devices.List(ctx, sc, store.DeviceFilter{})
 	if err != nil {
@@ -54,7 +55,31 @@ func (s *Server) buildTopology(ctx context.Context, sc store.Scope, multiTenant 
 		}
 		parents[p.ID] = p
 	}
-	return topology.Build(devices, parents, sc, multiTenant), nil
+	g := topology.Build(devices, parents, sc, multiTenant)
+	ns, err := s.Store.Neighbors.ForScope(ctx, sc)
+	if err != nil {
+		return topology.Graph{}, err
+	}
+	var portIDs []int64
+	for _, n := range ns {
+		for _, id := range []*int64{n.LocalPortID, n.RemotePortID} {
+			if id != nil {
+				portIDs = append(portIDs, *id)
+			}
+		}
+	}
+	ports := map[int64]store.Port{}
+	if len(portIDs) > 0 {
+		list, err := s.Store.Ports.ByIDs(ctx, portIDs)
+		if err != nil {
+			return topology.Graph{}, err
+		}
+		for _, p := range list {
+			ports[p.ID] = p
+		}
+	}
+	topology.AddNeighbors(&g, ns, ports, sc)
+	return g, nil
 }
 
 // positionKeys lists the keys a layout may hold for what g shows.

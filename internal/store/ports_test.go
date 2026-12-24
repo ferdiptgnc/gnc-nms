@@ -45,3 +45,28 @@ func TestPortsBusiestByUtilisation(t *testing.T) {
 		t.Fatalf("limit = %v", got)
 	}
 }
+
+func TestPortsByIDs(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	a, b := twoTenants(t, s)
+	for _, tn := range []store.Tenant{a, b} {
+		d := newDevice(t, s, tn.ID, tn.Slug+"-sw", "10.0.0.1")
+		if err := s.Ports.Upsert(ctx, tn.ID, d.ID, []store.Port{{IfIndex: 1, Name: tn.Slug + "-1"}, {IfIndex: 2, Name: tn.Slug + "-2"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := s.Ports.All(ctx)
+	if err != nil || len(all) != 4 {
+		t.Fatalf("all: %d %v", len(all), err)
+	}
+	// Unscoped, and ids that match nothing are left out.
+	got, err := s.Ports.ByIDs(ctx, []int64{all[3].ID, all[0].ID, 999999})
+	if err != nil || len(got) != 2 || got[0].ID != min(all[0].ID, all[3].ID) || got[1].ID != max(all[0].ID, all[3].ID) ||
+		got[0].TenantID == got[1].TenantID || got[0].DeviceName == "" {
+		t.Fatalf("by ids: %+v %v", got, err)
+	}
+	if got, err := s.Ports.ByIDs(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids: %+v %v", got, err)
+	}
+}

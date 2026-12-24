@@ -77,6 +77,13 @@ func (r *Ports) All(ctx context.Context) ([]Port, error) {
 		ORDER BY p.device_id, p.if_index`))
 }
 
+// ByIDs returns the ports with the given IDs across tenants: the caller must
+// not use a port outside its user's scope.
+func (r *Ports) ByIDs(ctx context.Context, ids []int64) ([]Port, error) {
+	return many[Port](r.pool.Query(ctx, "SELECT "+portCols+` FROM ports p JOIN devices d ON d.id=p.device_id
+		WHERE p.id = ANY($1) ORDER BY p.id`, ids))
+}
+
 // Top returns the busiest ports in the scope by max(in,out) bps.
 func (r *Ports) Top(ctx context.Context, sc Scope, limit int) ([]Port, error) {
 	all, ids := sc.args()
