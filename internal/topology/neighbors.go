@@ -2,7 +2,9 @@ package topology
 
 import (
 	"cmp"
+	"encoding/hex"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -192,6 +194,7 @@ func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc st
 		}
 	}
 
+	unmatched = joinMatched(unmatched, ps, &direct, &outside)
 	links := directLinks(direct, ps)
 	byID := map[string]*link{}
 	// oneEnded adds a row to the link of its reporter port and the far node.
@@ -213,7 +216,7 @@ func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc st
 	if len(outside) > 0 && !slices.ContainsFunc(g.Nodes, func(n Node) bool { return n.ID == externalID }) {
 		g.Nodes = append(g.Nodes, Node{ID: externalID, Name: externalName, External: true})
 	}
-	keys := unmonitoredKeys(unmatched, ps)
+	keys := unmonitoredKeys(unmatched, onMap, ps)
 	g.Nodes = append(g.Nodes, unmonitoredNodes(unmatched, keys, onMap)...)
 	for i, n := range unmatched {
 		if keys[i] != "" {
@@ -244,80 +247,15 @@ func AddNeighbors(g *Graph, ns []store.Neighbor, all map[int64]store.Port, sc st
 	slices.SortFunc(g.Edges, func(a, b Edge) int { return cmp.Compare(a.ID, b.ID) })
 }
 
-// directLinks groups the rows between two monitored devices into cables: rows
-// of one device pair that share a port end are one link, so both directions
-// and every protocol of a cable collapse, and parallel cables stay apart.
-func directLinks(rows []store.Neighbor, ps ports) []*link {
-	type point struct {
-		low, high int64 // the device pair
-		end
-	}
-	parent := map[point]point{}
-	var find func(point) point
-	find = func(p point) point {
-		up, ok := parent[p]
-		if !ok || up == p {
-			return p
-		}
-		root := find(up)
-		parent[p] = root
-		return root
-	}
-	at := make([]point, len(rows)) // one end of each row
-	localKeys, remoteKeys := make([]string, len(rows)), make([]string, len(rows))
-	for i, n := range rows {
-		remote := *n.RemoteDeviceID
-		low, high := min(n.DeviceID, remote), max(n.DeviceID, remote)
-		localKeys[i] = ps.end(n.DeviceID, n.LocalPortID, n.LocalPortName)
-		remoteKeys[i] = ps.end(remote, n.RemotePortID, n.RemotePort)
-		local := point{low, high, end{n.DeviceID, localKeys[i]}}
-		far := point{low, high, end{remote, remoteKeys[i]}}
-		switch {
-		case localKeys[i] != "" && remoteKeys[i] != "":
-			parent[find(local)] = find(far)
-			at[i] = local
-		case localKeys[i] != "":
-			at[i] = local
-		case remoteKeys[i] != "":
-			at[i] = far
-		default: // no port at all: a link of its own
-			at[i] = point{low, high, end{int64(-i - 1), ""}}
-		}
-	}
-	var links []*link
-	byRoot := map[point]*link{}
-	for i, n := range rows {
-		root := find(at[i])
-		l := byRoot[root]
-		if l == nil {
-			l = &link{sides: [2]side{{node: nodeID(root.low), device: root.low}, {node: nodeID(root.high), device: root.high}}}
-			byRoot[root] = l
-			links = append(links, l)
-		}
-		from := 0
-		if n.DeviceID != root.low {
-			from = 1
-		}
-		l.add(from, n, localKeys[i], remoteKeys[i])
-	}
-	used := map[string]int{}
-	for _, l := range links {
-		a, b := l.sides[0].key(), l.sides[1].key()
-		l.id = fmt.Sprintf("n:%d:%d:%s|%s", l.sides[0].device, l.sides[1].device, min(a, b), max(a, b))
-		// Ports known by name only can give two cables the same sorted keys.
-		if used[l.id]++; used[l.id] > 1 {
-			l.id += fmt.Sprintf("#%d", used[l.id])
-		}
-	}
-	return links
-}
-
 // unmonitoredKeys returns the node key of each unmatched row, "" when the row
-// identifies nothing. Rows of one reporter port that share a chassis ID,
+// identifies nothing. Only a MAC chassis ID is the same box wherever it is
+// reported: other chassis IDs, addresses and names repeat across customers, so
+// their keys carry the reporter's tenant. Rows of one reporter port that share a chassis ID,
 // management IP or name describe one box, so that LLDP and CDP give one node
 // even when only one of them carries the chassis ID.
-func unmonitoredKeys(rows []store.Neighbor, ps ports) []string {
+func unmonitoredKeys(rows []store.Neighbor, onMap map[int64]Node, ps ports) []string {
 	type box struct {
+		tenant            int64
 		chassis, ip, name string
 		ips, names        []string
 		rows              []int
@@ -326,14 +264,18 @@ func unmonitoredKeys(rows []store.Neighbor, ps ports) []string {
 	var all []*box
 	for _, withChassis := range []bool{true, false} {
 		for i, n := range rows {
-			if (n.RemoteChassisID != "") != withChassis {
+			chassis := n.RemoteChassisID
+			if mac := macID(chassis); mac != "" {
+				chassis = mac
+			}
+			if (chassis != "") != withChassis {
 				continue
 			}
 			at := end{n.DeviceID, ps.end(n.DeviceID, n.LocalPortID, n.LocalPortName)}
 			name := normalizeName(n.RemoteSysName)
 			j := slices.IndexFunc(boxes[at], func(b *box) bool {
 				if withChassis {
-					return b.chassis == n.RemoteChassisID
+					return b.chassis == chassis
 				}
 				return n.RemoteMgmtIP != "" && slices.Contains(b.ips, n.RemoteMgmtIP) ||
 					name != "" && slices.Contains(b.names, name)
@@ -342,7 +284,7 @@ func unmonitoredKeys(rows []store.Neighbor, ps ports) []string {
 			if j >= 0 {
 				b = boxes[at][j]
 			} else {
-				b = &box{chassis: n.RemoteChassisID}
+				b = &box{tenant: onMap[n.DeviceID].TenantID, chassis: chassis}
 				boxes[at] = append(boxes[at], b)
 				all = append(all, b)
 			}
@@ -357,17 +299,29 @@ func unmonitoredKeys(rows []store.Neighbor, ps ports) []string {
 	}
 	keys := make([]string, len(rows))
 	for _, b := range all {
+		var key string
+		switch t := fmt.Sprintf("t%d:", b.tenant); {
+		case macID(b.chassis) != "":
+			key = b.chassis
+		case b.chassis != "":
+			key = t + "c:" + b.chassis
+		case b.ip != "":
+			key = t + "ip:" + b.ip
+		case b.name != "":
+			key = t + "n:" + b.name
+		}
 		for _, i := range b.rows {
-			keys[i] = cmp.Or(b.chassis, b.ip, b.name)
+			keys[i] = key
 		}
 	}
 	return keys
 }
 
 // unmonitoredNodes makes one node per key, placed at the site of its first
-// reporter.
+// reporter. It is named by its sysName, else chassis ID, else address.
 func unmonitoredNodes(rows []store.Neighbor, keys []string, onMap map[int64]Node) []Node {
 	var nodes []Node
+	var chassis []string // by node
 	index := map[string]int{}
 	for i, n := range rows {
 		if keys[i] == "" {
@@ -378,15 +332,31 @@ func unmonitoredNodes(rows []store.Neighbor, keys []string, onMap map[int64]Node
 			j = len(nodes)
 			index[keys[i]] = j
 			nodes = append(nodes, Node{ID: "u:" + keys[i], Site: onMap[n.DeviceID].Site, Unmonitored: true})
+			chassis = append(chassis, "")
 		}
 		nodes[j].Name = cmp.Or(nodes[j].Name, n.RemoteSysName)
 		nodes[j].IP = cmp.Or(nodes[j].IP, n.RemoteMgmtIP)
+		chassis[j] = cmp.Or(chassis[j], n.RemoteChassisID)
 	}
 	for i := range nodes {
-		key := strings.TrimPrefix(nodes[i].ID, "u:")
-		nodes[i].Name = cmp.Or(nodes[i].Name, key)
+		// A node with neither has a name, as its key came from one.
+		nodes[i].Name = cmp.Or(nodes[i].Name, chassis[i], nodes[i].IP)
 	}
 	return nodes
+}
+
+// macID is the lowercase colon form of a chassis ID that is a MAC-48 address,
+// or "". The all-zero and broadcast addresses identify nothing. It follows the
+// matcher's rule, without depending on the collector.
+func macID(s string) string {
+	b, err := hex.DecodeString(strings.NewReplacer(":", "", "-", "", ".", "").Replace(strings.TrimSpace(s)))
+	if err != nil || len(b) != 6 {
+		return ""
+	}
+	if mac := net.HardwareAddr(b).String(); mac != "00:00:00:00:00:00" && mac != "ff:ff:ff:ff:ff:ff" {
+		return mac
+	}
+	return ""
 }
 
 // normalizeName is neighbors.NormalizeName, copied so that the map does not

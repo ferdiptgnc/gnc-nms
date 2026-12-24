@@ -383,23 +383,23 @@ func TestUnmonitoredNeighborsShareNode(t *testing.T) {
 	}, portsAB, scopeA)
 
 	want := []string{
-		"n:1:u:10.9.0.2:id:12 d:1 u:10.9.0.2 lldp up",
 		"n:1:u:aa:bb:cc:dd:ee:ff:id:11 d:1 u:aa:bb:cc:dd:ee:ff lldp up",
+		"n:1:u:t1:ip:10.9.0.2:id:12 d:1 u:t1:ip:10.9.0.2 lldp up",
 		"n:2:u:aa:bb:cc:dd:ee:ff:id:21 d:2 u:aa:bb:cc:dd:ee:ff lldp up",
-		"n:2:u:printer:id:22 d:2 u:printer lldp up",
+		"n:2:u:t1:n:printer:id:22 d:2 u:t1:n:printer lldp up",
 	}
 	if got := edges(g); !slices.Equal(got, want) {
 		t.Fatalf("edges %q, want %q", got, want)
 	}
 	wantNodes := []Node{
-		{ID: "u:10.9.0.2", Name: "10.9.0.2", IP: "10.9.0.2", Site: "1|Gudang", Unmonitored: true},
 		{ID: "u:aa:bb:cc:dd:ee:ff", Name: "AP.example.net", IP: "10.9.0.1", Site: "1|Gudang", Unmonitored: true},
-		{ID: "u:printer", Name: "Printer.lan", Site: "1|", Unmonitored: true},
+		{ID: "u:t1:ip:10.9.0.2", Name: "10.9.0.2", IP: "10.9.0.2", Site: "1|Gudang", Unmonitored: true},
+		{ID: "u:t1:n:printer", Name: "Printer.lan", Site: "1|", Unmonitored: true},
 	}
 	if len(g.Nodes) != 5 || !slices.Equal(g.Nodes[2:], wantNodes) {
 		t.Fatalf("nodes %+v", g.Nodes)
 	}
-	if g.Edges[1].ToPort != "eth0" {
+	if g.Edges[0].ToPort != "eth0" {
 		t.Fatalf("edge %+v", g.Edges[1])
 	}
 }
@@ -412,5 +412,127 @@ func TestNeighborsOfHiddenDevicesAreSkipped(t *testing.T) {
 	}, portsAB, scopeA)
 	if len(g.Edges) != 0 || len(g.Nodes) != 2 {
 		t.Fatalf("graph %+v", g)
+	}
+}
+
+// unmatched is a row of reporter's local port about a neighbour no device matches.
+func unmatched(proto string, reporter, localPort int64, localName, chassis, ip, sysName string) store.Neighbor {
+	n := seen(proto, reporter, localPort, localName, 0, 0, "reported-port")
+	n.RemoteChassisID, n.RemoteMgmtIP, n.RemoteSysName = chassis, ip, sysName
+	return n
+}
+
+func TestUnmatchedRowJoinsMatchedLink(t *testing.T) {
+	lldp := seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")
+	lldp.RemoteSysName, lldp.RemoteChassisID, lldp.RemoteMgmtIP, lldp.Missing = "B.example.net", "aa:bb:cc:00:00:02", "10.0.0.2", true
+	for name, row := range map[string]store.Neighbor{
+		"name":    unmatched("cdp", 1, 0, "gi1/0/1", "", "", "b"),
+		"chassis": unmatched("cdp", 1, 11, "Gi1/0/1", "AABB.CC00.0002", "", ""),
+		"ip":      unmatched("cdp", 1, 11, "Gi1/0/1", "", "10.0.0.2", ""),
+	} {
+		g := graphAB()
+		row.LastSeen = t0.Add(time.Minute)
+		AddNeighbors(&g, []store.Neighbor{row, lldp}, portsAB, scopeA)
+		// The joined row counts for Kind and Missing.
+		if got := edges(g); !slices.Equal(got, []string{"n:1:2:id:11|id:21 d:1 d:2 cdp up"}) || len(g.Nodes) != 2 {
+			t.Fatalf("%s: edges %q nodes %+v", name, got, g.Nodes)
+		}
+		if g.Edges[0].ToPort != "ether1" {
+			t.Fatalf("%s: edge %+v", name, g.Edges[0])
+		}
+	}
+}
+
+func TestUnmatchedRowJoinsExternalLink(t *testing.T) {
+	g := graphAB()
+	lldp := seen("lldp", 1, 11, "Gi1/0/1", 9, 0, "xe-0")
+	lldp.RemoteTenantID, lldp.RemoteSysName, lldp.Missing = 2, "core", true
+	cdp := unmatched("cdp", 1, 11, "Gi1/0/1", "", "10.9.9.9", "Core")
+	cdp.LastSeen = t0.Add(time.Minute)
+	AddNeighbors(&g, []store.Neighbor{lldp, cdp}, portsAB, scopeA)
+	if got := edges(g); !slices.Equal(got, []string{"n:1:ext:id:11 d:1 ext:gnc cdp up"}) || len(g.Nodes) != 3 {
+		t.Fatalf("edges %q nodes %+v", got, g.Nodes)
+	}
+	b, _ := json.Marshal(g)
+	if g.Edges[0].ToPort != "" || strings.Contains(string(b), "reported-port") || strings.Contains(string(b), "10.9.9.9") {
+		t.Fatalf("output: %s", b)
+	}
+}
+
+func TestUnmatchedHubNeighborKeepsItsNode(t *testing.T) {
+	g := graphAB()
+	lldp := seen("lldp", 1, 11, "Gi1/0/1", 2, 21, "ether1")
+	lldp.RemoteSysName, lldp.RemoteChassisID = "b", "aa:bb:cc:00:00:02"
+	AddNeighbors(&g, []store.Neighbor{
+		lldp,
+		unmatched("lldp", 1, 11, "Gi1/0/1", "aa:bb:cc:00:00:99", "", "phone"),
+		unmatched("cdp", 1, 12, "Gi1/0/2", "", "", "b"), // another port
+	}, portsAB, scopeA)
+	want := []string{"n:1:2:id:11|id:21 d:1 d:2 lldp up",
+		"n:1:u:aa:bb:cc:00:00:99:id:11 d:1 u:aa:bb:cc:00:00:99 lldp up",
+		"n:1:u:t1:n:b:id:12 d:1 u:t1:n:b cdp up"}
+	if got := edges(g); !slices.Equal(got, want) || len(g.Nodes) != 4 {
+		t.Fatalf("edges %q nodes %+v", got, g.Nodes)
+	}
+}
+
+func TestUnresolvedEndsOfOneCablePair(t *testing.T) {
+	ports := portMap(port(11, 1, 1, "Gi1/0/1"), port(12, 1, 1, "Gi1/0/2"), port(21, 1, 2, "ether1"), port(22, 1, 2, "ether2"))
+	a1 := seen("lldp", 1, 11, "Gi1/0/1", 2, 0, "x1")
+	b1 := seen("lldp", 2, 21, "ether1", 1, 0, "y1")
+	a2 := seen("lldp", 1, 12, "Gi1/0/2", 2, 0, "x2")
+	b2 := seen("lldp", 2, 22, "ether2", 1, 0, "y2")
+	for _, tc := range []struct {
+		name string
+		rows []store.Neighbor
+		want []string
+	}{
+		{"one cable", []store.Neighbor{a1, b1}, []string{"n:1:2:id:11|id:21"}},
+		{"one cable, no remote port", []store.Neighbor{seen("cdp", 1, 11, "Gi1/0/1", 2, 0, ""), b1}, []string{"n:1:2:id:11|id:21"}},
+		// Which end belongs to which is unknown, so nothing is paired.
+		{"two cables", []store.Neighbor{a1, a2, b1, b2},
+			[]string{"n:1:2:id:11|name:x1", "n:1:2:id:12|name:x2", "n:1:2:id:21|name:y1", "n:1:2:id:22|name:y2"}},
+		{"two against one", []store.Neighbor{a1, a2, b1},
+			[]string{"n:1:2:id:11|name:x1", "n:1:2:id:12|name:x2", "n:1:2:id:21|name:y1"}},
+		// A cable resolved on both sides is no candidate.
+		{"beside a resolved cable", []store.Neighbor{seen("lldp", 1, 12, "Gi1/0/2", 2, 22, "ether2"), a1, b1},
+			[]string{"n:1:2:id:11|id:21", "n:1:2:id:12|id:22"}},
+		// Both rows from one side are two cables.
+		{"one side only", []store.Neighbor{a1, a2}, []string{"n:1:2:id:11|name:x1", "n:1:2:id:12|name:x2"}},
+	} {
+		g := graphAB()
+		AddNeighbors(&g, tc.rows, ports, scopeA)
+		got := []string{}
+		for _, e := range g.Edges {
+			got = append(got, e.ID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("%s: edges %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestDefaultIdentitiesStayPerTenant(t *testing.T) {
+	g := Build([]store.Device{dev(1, 1, "a", "up", 0), dev(2, 2, "b", "up", 0)}, nil, store.Scope{All: true}, true)
+	var rows []store.Neighbor
+	for _, reporter := range []int64{1, 2} {
+		for port, id := range [][3]string{{"", "192.168.88.1", ""}, {"", "", "MikroTik"}, {"ether1", "", ""}, {"00-00-5E-00-53-01", "", ""}} {
+			n := unmatched("lldp", reporter, 0, string(rune('a'+port)), id[0], id[1], id[2])
+			n.TenantID = reporter
+			rows = append(rows, n)
+		}
+	}
+	AddNeighbors(&g, rows, nil, store.Scope{All: true})
+	got := []string{}
+	for _, n := range g.Nodes {
+		if n.Unmonitored {
+			got = append(got, n.ID+" "+n.Name)
+		}
+	}
+	want := []string{"u:00:00:5e:00:53:01 00-00-5E-00-53-01",
+		"u:t1:c:ether1 ether1", "u:t1:ip:192.168.88.1 192.168.88.1", "u:t1:n:mikrotik MikroTik",
+		"u:t2:c:ether1 ether1", "u:t2:ip:192.168.88.1 192.168.88.1", "u:t2:n:mikrotik MikroTik"}
+	if !slices.Equal(got, want) || len(g.Edges) != 8 {
+		t.Fatalf("nodes %q, want %q; edges %d", got, want, len(g.Edges))
 	}
 }
