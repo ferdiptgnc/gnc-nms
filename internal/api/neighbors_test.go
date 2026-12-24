@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -298,5 +299,118 @@ func TestNeighborsScope404(t *testing.T) {
 	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
 	if code, body := e.do(va, "GET", fmt.Sprintf("/api/v1/devices/%d/neighbors", theirs.ID), nil); code != 404 {
 		t.Fatalf("got %d %s", code, body)
+	}
+}
+
+// check reports each mismatch on its own, so one run shows every failure.
+func check[T any](t *testing.T, what string, got, want T) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s = %v, want %v", what, got, want)
+	}
+}
+
+// R24a: LLDP and CDP of one unmonitored box make one entry with one "Pantau".
+func TestNeighborsMergesUnmatched(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	e.saw(mine, time.Now(),
+		store.NeighborRow{Protocol: "lldp", LocalPortName: "Gi0/1", RemoteChassisID: "aa:bb:cc:00:00:01", RemoteSysName: "AP-1"},
+		store.NeighborRow{Protocol: "cdp", LocalPortName: "Gi0/1", RemoteSysName: "AP-1.lan", RemoteMgmtIP: "10.20.0.9"})
+	_, admA := e.user("admin@alpha.example", auth.RoleTenantAdmin, &e.tA.ID)
+
+	got, raw := e.neighbors(admA, mine)
+	check(t, "entries", len(got), 1)
+	n := got[0]
+	check(t, "protocols", n.Protocols, []string{"lldp", "cdp"})
+	check(t, "remote_name", n.RemoteName, "AP-1")
+	check(t, "remote_mgmt_ip", n.RemoteMgmtIP, "10.20.0.9")
+	check(t, "monitor_url", n.MonitorURL,
+		fmt.Sprintf("/devices/new?ip=10.20.0.9&hostname=ap-1&tenant=%d&parent=%d", e.tA.ID, mine.ID))
+	if t.Failed() {
+		t.Log(raw)
+	}
+}
+
+// Each field comes from the newest row that has it; rows are joined through
+// any shared MAC chassis, management IP or name.
+func TestNeighborsMergeFillsFields(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	old, now := time.Now().Add(-time.Hour), time.Now()
+	// lldp and mndp share nothing; the cdp row links them by name and IP.
+	e.saw(mine, old,
+		store.NeighborRow{Protocol: "lldp", LocalPortName: "ether1", RemoteChassisID: "aa:bb:cc:00:00:02",
+			RemoteSysName: "sw-a", RemotePort: "p-lldp", RemotePlatform: "from-lldp"},
+		store.NeighborRow{Protocol: "mndp", LocalPortName: "ether1", RemoteMgmtIP: "10.20.0.7", RemotePlatform: "from-mndp"})
+	e.saw(mine, now,
+		store.NeighborRow{Protocol: "cdp", LocalPortName: "ether1", RemoteSysName: "SW-A.lab", RemoteMgmtIP: "10.20.0.7"})
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+	stored, err := e.st.Neighbors.ForDevice(context.Background(), store.Scope{All: true}, mine.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var newest int64
+	for _, n := range stored {
+		if n.Protocol == "cdp" {
+			newest = n.ID
+		}
+	}
+
+	got, raw := e.neighbors(va, mine)
+	check(t, "entries", len(got), 1)
+	n := got[0]
+	check(t, "protocols", n.Protocols, []string{"lldp", "cdp", "mndp"})
+	check(t, "id", n.ID, newest)
+	check(t, "protocol", n.Protocol, "cdp")
+	check(t, "remote_name", n.RemoteName, "SW-A.lab")
+	check(t, "remote_mgmt_ip", n.RemoteMgmtIP, "10.20.0.7")
+	check(t, "remote_port", n.RemotePort, "p-lldp")
+	check(t, "remote_platform", n.RemotePlatform, "from-lldp") // lldp beats mndp at the same age
+	check(t, "remote_chassis_id", n.RemoteChassisID, "aa:bb:cc:00:00:02")
+	check(t, "missing", n.Missing, false)
+	if t.Failed() {
+		t.Log(raw)
+	}
+}
+
+// Only a real MAC chassis joins rows, and only on one port.
+func TestNeighborsKeepsDistinctUnmatched(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	row := func(proto, port, chassis, name string) store.NeighborRow {
+		return store.NeighborRow{Protocol: proto, LocalPortName: port, RemoteChassisID: chassis, RemoteSysName: name}
+	}
+	e.saw(mine, time.Now(),
+		row("lldp", "ether1", "00:00:00:00:00:00", "a"), row("cdp", "ether1", "00:00:00:00:00:00", "b"),
+		row("lldp", "ether2", "ff:ff:ff:ff:ff:ff", "c"), row("cdp", "ether2", "ff:ff:ff:ff:ff:ff", "d"),
+		row("lldp", "ether3", "", "same"), row("cdp", "ether4", "", "same"),
+		row("lldp", "ether5", "AA-BB-CC-00-00-03", "e"), row("cdp", "ether5", "aa:bb:cc:00:00:03", "f"))
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+
+	got, raw := e.neighbors(va, mine)
+	var ports []string
+	for _, n := range got {
+		ports = append(ports, n.LocalPort)
+	}
+	check(t, "ports", ports, []string{"ether1", "ether1", "ether2", "ether2", "ether3", "ether4", "ether5"})
+	if t.Failed() {
+		t.Log(raw)
+	}
+}
+
+func TestNeighborsMaskedNamedByIP(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	other := e.device(e.tB.ID, "10.2.0.1")
+	e.saw(mine, time.Now(), store.NeighborRow{Protocol: "lldp", LocalPortName: "ether1", RemoteMgmtIP: "10.0.0.9", RemoteDeviceID: &other.ID})
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+
+	got, raw := e.neighbors(va, mine)
+	check(t, "entries", len(got), 1)
+	check(t, "remote_name", got[0].RemoteName, "10.0.0.9")
+	check(t, "remote_outside_scope", got[0].RemoteOutsideScope, true)
+	if t.Failed() {
+		t.Log(raw)
 	}
 }

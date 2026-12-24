@@ -42,9 +42,14 @@ type neighborView struct {
 	Missing            bool      `json:"missing"`
 	Direction          string    `json:"direction"`
 	MonitorURL         string    `json:"monitor_url,omitempty"`
+}
 
-	// remoteKey identifies the neighbour when merging rows.
-	remoteKey string
+// link is a stored row placed on a port of the device whose list is built.
+type link struct {
+	store.Neighbor
+	direction string
+	portID    *int64
+	port      string // current name of portID, else as reported
 }
 
 func (s *Server) deviceNeighbors(w http.ResponseWriter, r *http.Request) {
@@ -94,53 +99,54 @@ func (s *Server) neighborViews(ctx context.Context, p auth.Principal, d store.De
 		return dev, err
 	}
 
-	var views []neighborView
+	var links []link
 	for _, n := range rows {
-		v := neighborView{ID: n.ID, Protocol: n.Protocol, LastSeen: n.LastSeen, Missing: n.Missing}
 		switch {
-		case n.DeviceID != d.ID:
-			if reportedByUs(rows, d.ID, n) {
-				continue
-			}
+		case n.DeviceID == d.ID:
+			links = append(links, link{n, dirOut, n.LocalPortID, portName(n.LocalPortID, n.LocalPortName)})
+		case !reportedByUs(rows, d.ID, n):
+			links = append(links, link{n, dirIn, n.RemotePortID, portName(n.RemotePortID, n.RemotePort)})
+		}
+	}
+
+	var views []neighborView
+	for _, group := range groupLinks(links) {
+		n, protocols := mergeLinks(group)
+		v := neighborView{ID: n.ID, Protocol: n.Protocol, Protocols: protocols, LastSeen: n.LastSeen, Missing: n.Missing,
+			Direction: n.direction, LocalPortID: n.portID, LocalPort: n.port}
+		switch {
+		case n.direction == dirIn:
 			reporter, err := load(n.DeviceID)
 			if err != nil {
 				return nil, err
 			}
-			v.Direction = dirIn
-			v.LocalPortID, v.LocalPort = n.RemotePortID, portName(n.RemotePortID, n.RemotePort)
 			v.RemoteName, v.RemoteDeviceID, v.RemoteStatus = reporter.Hostname, &reporter.ID, reporter.Status
 			v.RemotePort, v.RemoteMgmtIP = n.LocalPortName, reporter.IP
 			v.RemotePlatform, v.RemoteChassisID = platformOf(reporter), reporter.LLDPChassisID
-			v.remoteKey = fmt.Sprintf("device:%d", reporter.ID)
-		default:
-			v.Direction = dirOut
-			v.LocalPortID, v.LocalPort = n.LocalPortID, portName(n.LocalPortID, n.LocalPortName)
+		case n.RemoteDeviceID == nil:
+			v.RemoteName = cmp.Or(n.RemoteSysName, n.RemoteChassisID, n.RemoteMgmtIP)
 			v.RemotePort, v.RemoteMgmtIP = n.RemotePort, n.RemoteMgmtIP
-			v.remoteKey = remoteKey(n)
-			switch {
-			case n.RemoteDeviceID == nil:
-				v.RemoteName = cmp.Or(n.RemoteSysName, n.RemoteChassisID, n.RemoteMgmtIP)
-				v.RemotePlatform, v.RemoteChassisID = n.RemotePlatform, n.RemoteChassisID
-				if auth.CanWrite(p, d.TenantID) {
-					v.MonitorURL = monitorURL(n, d)
-				}
-			case !p.Scope.Allows(n.RemoteTenantID):
-				// Only what d itself reported: nothing from our records.
-				v.RemoteName = cmp.Or(n.RemoteSysName, n.RemoteChassisID)
-				v.RemoteOutsideScope = true
-			default:
-				remote, err := load(*n.RemoteDeviceID)
-				if err != nil {
-					return nil, err
-				}
-				v.RemoteName, v.RemoteDeviceID, v.RemoteStatus = remote.Hostname, &remote.ID, remote.Status
-				v.RemotePlatform = cmp.Or(n.RemotePlatform, platformOf(remote))
-				v.RemoteChassisID = cmp.Or(n.RemoteChassisID, remote.LLDPChassisID)
+			v.RemotePlatform, v.RemoteChassisID = n.RemotePlatform, n.RemoteChassisID
+			if auth.CanWrite(p, d.TenantID) {
+				v.MonitorURL = monitorURL(n.Neighbor, d)
 			}
+		case !p.Scope.Allows(n.RemoteTenantID):
+			// Only what d itself reported: nothing from our records.
+			v.RemoteName = cmp.Or(n.RemoteSysName, n.RemoteChassisID, n.RemoteMgmtIP)
+			v.RemotePort, v.RemoteMgmtIP = n.RemotePort, n.RemoteMgmtIP
+			v.RemoteOutsideScope = true
+		default:
+			remote, err := load(*n.RemoteDeviceID)
+			if err != nil {
+				return nil, err
+			}
+			v.RemoteName, v.RemoteDeviceID, v.RemoteStatus = remote.Hostname, &remote.ID, remote.Status
+			v.RemotePort, v.RemoteMgmtIP = n.RemotePort, n.RemoteMgmtIP
+			v.RemotePlatform = cmp.Or(n.RemotePlatform, platformOf(remote))
+			v.RemoteChassisID = cmp.Or(n.RemoteChassisID, remote.LLDPChassisID)
 		}
 		views = append(views, v)
 	}
-	views = mergeNeighbors(views)
 	slices.SortFunc(views, func(a, b neighborView) int {
 		return cmp.Or(
 			cmp.Compare(b.Direction, a.Direction), // "out" before "in"
@@ -163,59 +169,102 @@ func reportedByUs(rows []store.Neighbor, self int64, in store.Neighbor) bool {
 	})
 }
 
-// remoteKey identifies the neighbour of a row, or is "" when the row says
-// nothing that does.
-func remoteKey(n store.Neighbor) string {
+// mergeKeys returns what identifies the neighbour of l. A matched neighbour is
+// known by its device (for a reverse row, the reporter); an unmatched one by
+// any of its chassis MAC, management IP and name.
+func (l link) mergeKeys() []string {
 	switch {
-	case n.RemoteDeviceID != nil:
-		return fmt.Sprintf("device:%d", *n.RemoteDeviceID)
-	case n.RemoteChassisID != "":
-		return "chassis:" + n.RemoteChassisID
-	case n.RemoteMgmtIP != "":
-		return "ip:" + n.RemoteMgmtIP
+	case l.direction == dirIn:
+		return []string{fmt.Sprintf("device:%d", l.DeviceID)}
+	case l.RemoteDeviceID != nil:
+		return []string{fmt.Sprintf("device:%d", *l.RemoteDeviceID)}
 	}
-	if name := neighbors.NormalizeName(n.RemoteSysName); name != "" {
-		return "name:" + name
+	var keys []string
+	if mac := neighbors.MACKey(l.RemoteChassisID); mac != "" {
+		keys = append(keys, "mac:"+mac)
 	}
-	return ""
+	if l.RemoteMgmtIP != "" {
+		keys = append(keys, "ip:"+l.RemoteMgmtIP)
+	}
+	if name := neighbors.NormalizeName(l.RemoteSysName); name != "" {
+		keys = append(keys, "name:"+name)
+	}
+	return keys
 }
 
-// mergeNeighbors joins the entries of one direction that share the local port
-// and the neighbour. The newest one supplies the fields, then the preferred
-// protocol.
-func mergeNeighbors(views []neighborView) []neighborView {
-	slices.SortStableFunc(views, func(a, b neighborView) int {
+// groupLinks groups the rows of one direction and local port that share a
+// merge key, directly or through other rows. Each group is ordered newest
+// first, then by preferred protocol.
+func groupLinks(links []link) [][]link {
+	slices.SortFunc(links, func(a, b link) int {
 		return cmp.Or(
 			b.LastSeen.Compare(a.LastSeen),
 			cmp.Compare(slices.Index(protocolOrder, a.Protocol), slices.Index(protocolOrder, b.Protocol)),
 			cmp.Compare(a.ID, b.ID))
 	})
-	var out []neighborView
-	at := map[string]int{} // merge key to index in out
-	for _, v := range views {
-		port := "name:" + strings.ToLower(v.LocalPort)
-		if v.LocalPortID != nil {
-			port = fmt.Sprintf("id:%d", *v.LocalPortID)
+	// Union-find over the indexes of links.
+	parent := make([]int, len(links))
+	find := func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
 		}
-		key := v.Direction + "|" + port + "|" + v.remoteKey
-		i, ok := at[key]
-		if !ok || v.remoteKey == "" {
-			at[key] = len(out)
-			v.Protocols = []string{v.Protocol}
-			out = append(out, v)
-			continue
+		return i
+	}
+	holder := map[string]int{} // scoped key to the first link that has it
+	for i, l := range links {
+		parent[i] = i
+		port := "name:" + strings.ToLower(l.port)
+		if l.portID != nil {
+			port = fmt.Sprintf("id:%d", *l.portID)
 		}
-		out[i].Missing = out[i].Missing && v.Missing
-		if !slices.Contains(out[i].Protocols, v.Protocol) {
-			out[i].Protocols = append(out[i].Protocols, v.Protocol)
+		for _, key := range l.mergeKeys() {
+			key = l.direction + "|" + port + "|" + key
+			if j, ok := holder[key]; ok {
+				parent[find(i)] = find(j)
+			} else {
+				holder[key] = i
+			}
 		}
 	}
-	for _, v := range out {
-		slices.SortFunc(v.Protocols, func(a, b string) int {
-			return cmp.Compare(slices.Index(protocolOrder, a), slices.Index(protocolOrder, b))
-		})
+	var groups [][]link
+	at := map[int]int{} // root to index in groups
+	for i, l := range links {
+		root := find(i)
+		g, ok := at[root]
+		if !ok {
+			g = len(groups)
+			at[root] = g
+			groups = append(groups, nil)
+		}
+		groups[g] = append(groups[g], l)
 	}
-	return out
+	return groups
+}
+
+// mergeLinks makes one row of a group: the newest row, with each reported field
+// it lacks taken from the newest row that has it. It is missing only when every
+// row is. The protocols behind it are listed in preference order.
+func mergeLinks(group []link) (link, []string) {
+	m := group[0]
+	seen := map[string]bool{}
+	for _, l := range group {
+		seen[l.Protocol] = true
+		m.LocalPortName = cmp.Or(m.LocalPortName, l.LocalPortName)
+		m.RemoteSysName = cmp.Or(m.RemoteSysName, l.RemoteSysName)
+		m.RemoteChassisID = cmp.Or(m.RemoteChassisID, l.RemoteChassisID)
+		m.RemotePort = cmp.Or(m.RemotePort, l.RemotePort)
+		m.RemoteMgmtIP = cmp.Or(m.RemoteMgmtIP, l.RemoteMgmtIP)
+		m.RemotePlatform = cmp.Or(m.RemotePlatform, l.RemotePlatform)
+		m.Missing = m.Missing && l.Missing
+	}
+	var protocols []string
+	for _, p := range protocolOrder {
+		if seen[p] {
+			protocols = append(protocols, p)
+		}
+	}
+	return m, protocols
 }
 
 func platformOf(d store.Device) string {

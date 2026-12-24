@@ -44,7 +44,7 @@ func NewIndex(devices []store.Device, ports []store.Port) *Index {
 	for _, d := range devices {
 		known[d.ID] = true
 		ix.byIP.add(ipKey(d.IP), d.ID)
-		ix.byMAC.add(macKey(d.LLDPChassisID), d.ID)
+		ix.byMAC.add(MACKey(d.LLDPChassisID), d.ID)
 		ix.byName.add(NormalizeName(d.SysName), d.ID)
 		ix.byName.add(NormalizeName(d.Hostname), d.ID)
 	}
@@ -52,7 +52,7 @@ func NewIndex(devices []store.Device, ports []store.Port) *Index {
 		if !known[p.DeviceID] {
 			continue
 		}
-		ix.byMAC.add(macKey(p.MAC), p.DeviceID)
+		ix.byMAC.add(MACKey(p.MAC), p.DeviceID)
 		ix.ports[p.DeviceID] = append(ix.ports[p.DeviceID], p)
 	}
 	return ix
@@ -71,7 +71,7 @@ func (ix *Index) Match(n Neighbor, selfID int64) (deviceID int64, portID int64, 
 		exclude int64
 	}{
 		{ix.byIP, ipKey(n.RemoteMgmtIP), selfID},
-		{ix.byMAC, macKey(n.RemoteChassisID), selfID},
+		{ix.byMAC, MACKey(n.RemoteChassisID), selfID},
 		{ix.byName, NormalizeName(n.RemoteSysName), 0},
 	} {
 		if id, ok := m.index.unique(m.key, m.exclude); ok && id != selfID {
@@ -92,7 +92,7 @@ func matchPort(ports []store.Port, remote string) int64 {
 		{fold, func(p store.Port) string { return p.Name }},
 		{fold, func(p store.Port) string { return p.Descr }},
 		{fold, func(p store.Port) string { return p.Alias }},
-		{macKey, func(p store.Port) string { return p.MAC }},
+		{MACKey, func(p store.Port) string { return p.MAC }},
 	} {
 		key := m.norm(remote)
 		if key == "" {
@@ -131,9 +131,9 @@ func ipKey(s string) string {
 	return mgmtAddr(ip)
 }
 
-// macKey is the canonical form of a MAC-48 address, or "". The all-zero and
+// MACKey is the canonical form of a MAC-48 address, or "". The all-zero and
 // broadcast addresses identify no device, so they are "" too.
-func macKey(s string) string {
+func MACKey(s string) string {
 	mac, _ := clients.NormalizeMAC(strings.TrimSpace(s))
 	if mac == "00:00:00:00:00:00" || mac == "ff:ff:ff:ff:ff:ff" {
 		return ""
