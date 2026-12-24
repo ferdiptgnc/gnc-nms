@@ -414,3 +414,125 @@ func TestNeighborsMaskedNamedByIP(t *testing.T) {
 		t.Log(raw)
 	}
 }
+
+// R24b: an unmatched report of a matched neighbour folds into its entry.
+func TestNeighborsFoldUnmatchedIntoMatched(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		masked bool
+	}{{"masked", true}, {"in scope", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			mine := e.device(e.tA.ID, "10.1.0.1")
+			tenant := e.tA.ID
+			if tc.masked {
+				tenant = e.tB.ID
+			}
+			core := e.device(tenant, "10.2.0.1")
+			e.identify(core, "down", "stored-vendor", "stored-model", "de:ad:be:ef:00:01")
+			old, now := time.Now().Add(-time.Hour), time.Now()
+			e.saw(mine, old, store.NeighborRow{Protocol: "lldp", LocalPortName: "ether1", RemoteChassisID: "aa:bb:cc:00:00:09",
+				RemoteSysName: "core", RemoteDeviceID: &core.ID})
+			// Newer, but unmatched: it only fills what the matched row lacks.
+			e.saw(mine, now, store.NeighborRow{Protocol: "cdp", LocalPortName: "ether1", RemoteSysName: "Core.lab",
+				RemoteMgmtIP: "10.0.0.1", RemotePort: "Gi0/1"})
+			// An admin could "Pantau" an unmatched entry, so ask as one too.
+			for _, role := range []string{auth.RoleTenantAdmin, auth.RoleTenantViewer} {
+				_, c := e.user(role+"@alpha.example", role, &e.tA.ID)
+				got, raw := e.neighbors(c, mine)
+				check(t, "entries", len(got), 1)
+				check(t, "monitor_url in body", strings.Contains(raw, "monitor_url"), false)
+				n := got[0]
+				check(t, "protocols", n.Protocols, []string{"lldp", "cdp"})
+				check(t, "protocol", n.Protocol, "lldp")
+				check(t, "remote_mgmt_ip", n.RemoteMgmtIP, "10.0.0.1")
+				check(t, "remote_port", n.RemotePort, "Gi0/1")
+				check(t, "last_seen is the newest", n.LastSeen.Sub(now).Abs() < time.Millisecond, true)
+				check(t, "missing", n.Missing, false)
+				check(t, "remote_outside_scope", n.RemoteOutsideScope, tc.masked)
+				if tc.masked {
+					check(t, "remote_name", n.RemoteName, "core")
+					check(t, "remote_status", n.RemoteStatus, "")
+					check(t, "remote_device_id", n.RemoteDeviceID, (*int64)(nil))
+					check(t, "stored data in body", strings.Contains(raw, "stored-") || strings.Contains(raw, "de:ad:be:ef"), false)
+				} else {
+					check(t, "remote_name", n.RemoteName, core.Hostname)
+					check(t, "remote_status", n.RemoteStatus, "down")
+					check(t, "linked", n.RemoteDeviceID != nil && *n.RemoteDeviceID == core.ID, true)
+				}
+				if t.Failed() {
+					t.Fatal(raw)
+				}
+			}
+		})
+	}
+}
+
+// A shared name does not join boxes with different MAC chassis, not even
+// through a row without one. A shared IP or MAC still folds.
+func TestNeighborsSameNameDifferentChassis(t *testing.T) {
+	e := newEnv(t)
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	peer := e.device(e.tA.ID, "10.1.0.2")
+	row := func(proto, port, chassis, ip string, remote *int64) store.NeighborRow {
+		return store.NeighborRow{Protocol: proto, LocalPortName: port, RemoteChassisID: chassis, RemoteSysName: "MikroTik",
+			RemoteMgmtIP: ip, RemotePort: chassis + ip, RemoteDeviceID: remote}
+	}
+	e.saw(mine, time.Now(),
+		// ether1: two boxes. ether2: two boxes and a report that could be either.
+		row("lldp", "ether1", "aa:bb:cc:00:00:01", "", nil), row("mndp", "ether1", "aa:bb:cc:00:00:02", "", nil),
+		row("lldp", "ether2", "aa:bb:cc:00:00:01", "", nil), row("mndp", "ether2", "aa:bb:cc:00:00:02", "", nil),
+		row("cdp", "ether2", "", "", nil),
+		// ether3: a monitored box and a second one with another chassis.
+		row("lldp", "ether3", "aa:bb:cc:00:00:01", "", &peer.ID), row("mndp", "ether3", "aa:bb:cc:00:00:02", "", nil),
+		// ether4: another chassis but the same IP as the monitored box.
+		row("lldp", "ether4", "aa:bb:cc:00:00:01", "10.0.0.4", &peer.ID), row("mndp", "ether4", "aa:bb:cc:00:00:02", "10.0.0.4", nil))
+	_, va := e.user("viewer@alpha.example", auth.RoleTenantViewer, &e.tA.ID)
+
+	got, raw := e.neighbors(va, mine)
+	count := map[string]int{}
+	for _, n := range got {
+		count[n.LocalPort]++
+	}
+	check(t, "entries per port", count, map[string]int{"ether1": 2, "ether2": 3, "ether3": 2, "ether4": 1})
+	if t.Failed() {
+		t.Log(raw)
+	}
+}
+
+// R24c: a remote or reporter that disappears after the rows were read.
+func TestNeighborsDeviceGoneAfterRead(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	all := store.Scope{All: true}
+	mine := e.device(e.tA.ID, "10.1.0.1")
+	remote := e.device(e.tA.ID, "10.1.0.2")
+	reporter := e.device(e.tA.ID, "10.1.0.3")
+	e.saw(mine, time.Now(), store.NeighborRow{Protocol: "lldp", LocalPortName: "ether1", RemoteSysName: "reported",
+		RemoteMgmtIP: "10.0.0.2", RemoteDeviceID: &remote.ID})
+	e.saw(reporter, time.Now(), store.NeighborRow{Protocol: "lldp", LocalPortName: "ether9", RemoteDeviceID: &mine.ID})
+	rows, err := e.st.Neighbors.ForDevice(ctx, all, mine.ID)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows: %v %v", rows, err)
+	}
+	for _, id := range []int64{remote.ID, reporter.ID} {
+		if err := e.st.Devices.Delete(ctx, all, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin := auth.Principal{User: store.User{Role: auth.RolePlatformAdmin}, Scope: all}
+	got, err := e.s.viewsOfRows(ctx, admin, mine, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	n := got[0]
+	check(t, "remote_name", n.RemoteName, "reported")
+	check(t, "remote_mgmt_ip", n.RemoteMgmtIP, "10.0.0.2")
+	check(t, "remote_outside_scope", n.RemoteOutsideScope, true)
+	check(t, "remote_device_id", n.RemoteDeviceID, (*int64)(nil))
+	check(t, "remote_status", n.RemoteStatus, "")
+	check(t, "monitor_url", n.MonitorURL, "")
+}
