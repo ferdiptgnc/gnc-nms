@@ -261,6 +261,17 @@ try {
   await page.waitForTimeout(1500);
   await shot("05-device-ports");
 
+  // Real-time traffic of the same port: two readings give a rate. The
+  // simulator counts 4 000 000 bytes a second into sfp-sfpplus1 (32 Mbps).
+  await page.locator(".port-chart").getByRole("button", { name: "Real-time" }).click();
+  await page.waitForFunction(() => /Mbps$/.test(document.querySelector(".chart-live .chart-legend strong")?.textContent ?? ""), null, { timeout: 15_000 });
+  const liveIn = parseFloat(await page.locator(".chart-live .chart-legend strong").first().innerText());
+  if (!(liveIn > 28 && liveIn < 36)) throw new Error(`real-time traffic in: ${liveIn} Mbps, want about 32`);
+  await page.waitForTimeout(4000);
+  await shot("05b-device-live");
+  await page.locator(".port-chart").getByRole("button", { name: "Real-time" }).click();
+  await page.locator(".port-chart .chart-live").waitFor({ state: "detached" });
+
   for (const [host, texts, name] of [
     ["ruijie-dist-01", ["TenGigabitEthernet 0/25", "TenGigabitEthernet 0/26"], "04c-ruijie-tables"],
     ["aruba-ap-lobby", ["AP-Lobby-1", "AP-Lobby-2"], "04d-aruba-tables"],

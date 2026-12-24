@@ -452,6 +452,65 @@
   visibility: hidden;
 }
 
+/* Live traffic: the toggle on a traffic card, and the line under the plot that
+   says why it is waiting or paused. The dot pulses only while reading. */
+.live-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--lineStrong);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+.live-toggle:hover {
+  color: var(--ink);
+  background: var(--sunken);
+}
+.live-toggle:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus);
+}
+.live-toggle.on {
+  border-color: color-mix(in srgb, var(--led-up) 45%, var(--lineStrong));
+  background: color-mix(in srgb, var(--led-up) 8%, var(--surface));
+  color: var(--ink);
+  font-weight: 600;
+}
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--led-unknown);
+}
+.live-toggle.on .live-dot {
+  background: var(--led-up);
+  box-shadow: none;
+  animation: live-pulse 2s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.live-note {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin: 6px 0 0;
+}
+.chart-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 /* ---------- device tabs: ports, graphs, clients, tables, SNMP walk ---------- */
 
 /* Port utilisation: a flat meter with the figure on top. It turns amber

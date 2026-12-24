@@ -11,6 +11,7 @@ import { canEditTenant, useSession } from "../session";
 import { useI18n, type Key } from "../i18n";
 import { fmtAgo, fmtBps, fmtClock, fmtDuration, fmtNum, fmtSpeed, fmtTime } from "../format";
 import { Chart, RangePicker, type RangeKey } from "../components/Chart";
+import { LiveToggle, LiveTraffic } from "../components/LiveTraffic";
 import { marks, type Marks } from "../components/chartMarks";
 import { Metrics } from "../components/Metrics";
 import { PollerTables } from "../components/PollerTables";
@@ -45,6 +46,8 @@ export function DeviceDetail() {
   const tab = (params.get("tab") as Tab) || "summary";
   const [range, setRange] = useState<RangeKey>("24h");
   const [polling, setPolling] = useState(false);
+  // The port whose overview card shows live traffic; picking another port ends it.
+  const [liveIf, setLiveIf] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [walking, setWalking] = useState(false);
@@ -255,9 +258,14 @@ export function DeviceDetail() {
                     {t("chart.traffic")} <span className="mono">{portName(picked)}</span>
                   </>
                 }
-                sub={t("range.24h")}
+                sub={liveIf === picked.if_index ? t("live.window") : t("range.24h")}
+                actions={<LiveToggle on={liveIf === picked.if_index} onChange={(on) => setLiveIf(on ? picked.if_index : null)} />}
               >
-                <Chart key={picked.if_index} deviceId={id} kind="traffic" ifIndex={picked.if_index} range="24h" height={260} mark={mark("traffic", picked)} />
+                {liveIf === picked.if_index ? (
+                  <LiveTraffic key={picked.if_index} deviceId={id} port={picked} height={260} />
+                ) : (
+                  <Chart key={picked.if_index} deviceId={id} kind="traffic" ifIndex={picked.if_index} range="24h" height={260} mark={mark("traffic", picked)} />
+                )}
               </Panel>
             )}
           </div>
@@ -435,10 +443,12 @@ function PortsTab({ deviceId, ports, error, selected, onPick, range, setRange, m
   deviceId: number; ports?: Port[]; error: unknown; selected: number; onPick: (ifIndex: number) => void; range: RangeKey; setRange: (r: RangeKey) => void; mark: Mark;
 }) {
   const { t } = useI18n();
+  const [liveIf, setLiveIf] = useState<number | null>(null);
   if (error) return <ErrorNote error={error} />;
   if (!ports) return <Loading />;
   if (ports.length === 0) return <Empty>{t("det.noPorts")}</Empty>;
   const picked = ports.find((p) => p.if_index === selected);
+  const live = picked !== undefined && liveIf === picked.if_index;
   return (
     <section className="ports">
       <div className="table-wrap">
@@ -491,12 +501,19 @@ function PortsTab({ deviceId, ports, error, selected, onPick, range, setRange, m
         {picked ? (
           <>
             <div className="chart-bar">
-              <h3>
-                {t("chart.traffic")} <span className="mono">{portName(picked)}</span>
-              </h3>
-              <RangePicker value={range} onChange={setRange} />
+              <div className="chart-head">
+                <h3>
+                  {t("chart.traffic")} <span className="mono">{portName(picked)}</span>
+                </h3>
+                <LiveToggle on={live} onChange={(on) => setLiveIf(on ? picked.if_index : null)} />
+              </div>
+              {live ? <span className="muted small">{t("live.window")}</span> : <RangePicker value={range} onChange={setRange} />}
             </div>
-            <Chart deviceId={deviceId} kind="traffic" ifIndex={picked.if_index} range={range} height={240} mark={mark("traffic", picked)} />
+            {live ? (
+              <LiveTraffic key={picked.if_index} deviceId={deviceId} port={picked} height={240} />
+            ) : (
+              <Chart deviceId={deviceId} kind="traffic" ifIndex={picked.if_index} range={range} height={240} mark={mark("traffic", picked)} />
+            )}
             <Chart deviceId={deviceId} kind="errors" ifIndex={picked.if_index} range={range} height={140} title={t("chart.errors")} mark={mark("errors", picked)} />
           </>
         ) : (

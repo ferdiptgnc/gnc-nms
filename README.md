@@ -30,6 +30,8 @@ yang dipakai hanya fakta OID vendor.
   error, CPU, memori, suhu, tegangan, sesi FortiGate.
 - Grafik per perangkat dan per port dengan preset 1 jam sampai 30 hari,
   seret untuk memperbesar, waktu dalam WIB.
+- Trafik port real-time: diperbarui tiap 2 detik, 5 menit terakhir (lihat
+  [Trafik real-time](#trafik-real-time)).
 - Poller SNMP buatan sendiri (tim GNC): ambil nilai tunggal atau tabel dari
   OID apa pun, dengan rumus, daftar nilai enum, uji langsung di perangkat,
   SNMP walk, dan MIB yang bisa diunggah. Hasilnya tampil sebagai grafik dan
@@ -344,6 +346,33 @@ belum dipantau" dicentang.
 **Lintas pelanggan.** Bila tetangga adalah perangkat di luar akses pengguna,
 yang tampil hanya apa yang dilaporkan perangkatnya sendiri (nama, port, IP),
 tanpa status, tautan atau tombol "Pantau"; di peta ia menjadi "Jaringan GNC".
+
+## Trafik real-time
+
+Tombol **Real-time** di kartu Trafik (tab Ringkasan dan tab Port) mengganti
+grafik riwayat dengan trafik port yang dibaca langsung dari perangkat tiap
+2 detik. Grafiknya menampilkan 5 menit terakhir, dengan nilai Masuk dan Keluar
+saat ini di atasnya. Klik tombol yang sama untuk kembali ke grafik riwayat.
+
+- Semua pengguna yang bisa melihat perangkat boleh memakainya, termasuk
+  pelanggan untuk perangkatnya sendiri.
+- Pembacaan berhenti sendiri saat tab browser tidak terlihat (lanjut lagi
+  saat terlihat) dan setelah 10 menit (klik **Lanjutkan** untuk 10 menit lagi),
+  supaya halaman yang terlupa tidak terus membaca perangkat.
+- Beban ke perangkat dibatasi di server: satu port dibaca paling sering sekali
+  per detik (penonton lain memakai hasil yang sama), paling banyak 4 port per
+  perangkat dipantau bersamaan, dan perangkat yang tidak menjawab dalam 2 detik
+  dilewati sampai pembacaan berikutnya.
+- Satu pembacaan adalah satu SNMP GET berisi counter 64-bit (ifHCInOctets,
+  ifHCOutOctets), counter 32-bit sebagai cadangan, dan ifOperStatus. Counter
+  32-bit yang berputar dihitung benar; counter yang ter-reset (perangkat
+  reboot) tidak digambar sebagai lonjakan.
+- Data real-time tidak disimpan. Riwayat tetap dari polling biasa
+  (`GNC_POLL_INTERVAL`, bawaan 60 detik).
+- Perlu kredensial SNMP di perangkat dan perangkat yang aktif.
+
+API-nya: `GET /api/v1/devices/{id}/ports/{ifIndex}/live`, jawabannya counter
+mentah (sebagai teks, karena 64-bit) dan waktu baca dalam milidetik.
 
 ## Layar NOC
 

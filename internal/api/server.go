@@ -79,6 +79,7 @@ type Server struct {
 	limiterOnce sync.Once
 	limiter     *loginLimiter
 	probes      *probeLimiter
+	live        *liveReads
 	mibMu       sync.Mutex // serialises MIB uploads and deletes
 }
 
@@ -91,7 +92,7 @@ func (s *Server) log() *slog.Logger {
 
 // Handler builds the HTTP handler.
 func (s *Server) Handler() http.Handler {
-	s.limiterOnce.Do(func() { s.limiter, s.probes = newLoginLimiter(), newProbeLimiter() })
+	s.limiterOnce.Do(func() { s.limiter, s.probes, s.live = newLoginLimiter(), newProbeLimiter(), newLiveReads() })
 	if s.Hub == nil {
 		s.Hub = NewHub()
 	}
@@ -137,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/devices/{id}/poll", s.pollDevice)
 			r.Post("/devices/{id}/api-pin/reset", s.resetAPIPin)
 			r.Get("/devices/{id}/ports", s.devicePorts)
+			r.Get("/devices/{id}/ports/{ifIndex}/live", s.portLive)
 			r.Get("/devices/{id}/neighbors", s.deviceNeighbors)
 			r.Get("/devices/{id}/sensors", s.deviceSensors)
 			r.Get("/devices/{id}/thresholds", s.deviceThresholds)
