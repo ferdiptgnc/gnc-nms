@@ -25,12 +25,12 @@ func (c candidates) add(key string, id int64) {
 	}
 }
 
-// unique returns the only device under key, not counting selfID.
-func (c candidates) unique(key string, selfID int64) (int64, bool) {
+// unique returns the only device under key, not counting exclude.
+func (c candidates) unique(key string, exclude int64) (int64, bool) {
 	var found int64
 	n := 0
 	for _, id := range c[key] {
-		if id != selfID {
+		if id != exclude {
 			found, n = id, n+1
 		}
 	}
@@ -60,18 +60,21 @@ func NewIndex(devices []store.Device, ports []store.Port) *Index {
 
 // Match finds the monitored device and port that n describes, as seen by the
 // device selfID, which is never the answer. It tries management IP, chassis MAC
-// and name; the first key held by exactly one device wins. portID is 0 when the
-// remote port is unknown.
+// and name; the first key held by exactly one device wins. selfID does not count
+// as a holder of an IP or MAC, but it does of a name: default names repeat across
+// customers, so sharing one with the reporting device is ambiguous. portID is 0
+// when the remote port is unknown.
 func (ix *Index) Match(n Neighbor, selfID int64) (deviceID int64, portID int64, ok bool) {
 	for _, m := range []struct {
-		index candidates
-		key   string
+		index   candidates
+		key     string
+		exclude int64
 	}{
-		{ix.byIP, ipKey(n.RemoteMgmtIP)},
-		{ix.byMAC, macKey(n.RemoteChassisID)},
-		{ix.byName, NormalizeName(n.RemoteSysName)},
+		{ix.byIP, ipKey(n.RemoteMgmtIP), selfID},
+		{ix.byMAC, macKey(n.RemoteChassisID), selfID},
+		{ix.byName, NormalizeName(n.RemoteSysName), 0},
 	} {
-		if id, ok := m.index.unique(m.key, selfID); ok {
+		if id, ok := m.index.unique(m.key, m.exclude); ok && id != selfID {
 			return id, matchPort(ix.ports[id], n.RemotePort), true
 		}
 	}

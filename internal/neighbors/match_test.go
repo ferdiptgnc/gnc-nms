@@ -205,3 +205,15 @@ func TestNullMACsIgnored(t *testing.T) {
 		matchCase{name: "broadcast port", n: Neighbor{RemoteSysName: "b", RemotePort: "ff:ff:ff:ff:ff:ff"}, self: 9, dev: 2},
 	)
 }
+
+// R7a: a name the reporting device shares is ambiguous, unlike an IP or MAC.
+func TestNameSharedWithSelfSkipped(t *testing.T) {
+	runMatch(t, []store.Device{
+		{ID: 1, TenantID: 1, Hostname: "core-sw"},
+		{ID: 2, TenantID: 2, Hostname: "core-sw"},
+		{ID: 3, TenantID: 1, Hostname: "alone"},
+	}, nil,
+		matchCase{name: "self and another core-sw", n: Neighbor{RemoteSysName: "core-sw"}, self: 1},
+		matchCase{name: "only self", n: Neighbor{RemoteSysName: "alone"}, self: 3},
+	)
+}
