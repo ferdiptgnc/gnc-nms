@@ -44,6 +44,8 @@ type Device struct {
 	APICredentialID  *int64          `json:"api_credential_id" db:"api_credential_id"`
 	// APICertSHA256 is the pinned API certificate; only SetAPIPin and ResetAPIPin write it.
 	APICertSHA256 string `json:"api_cert_sha256" db:"api_cert_sha256"`
+	// LLDPChassisID is the chassis ID the device announces over LLDP.
+	LLDPChassisID string `json:"lldp_chassis_id" db:"lldp_chassis_id"`
 	// ParentTenantID is read-only, for masking a parent outside the caller's scope.
 	ParentTenantID *int64 `json:"-" db:"parent_tenant_id"`
 	// ParentOutsideScope is set by the API when it hides ParentID.
